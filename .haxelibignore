@@ -1,0 +1,55 @@
+# Dev/editor/release automation
+.github/
+.vscode/
+
+# Local build state and scratch files
+.graphaxe/
+.graphaxe-project.xml
+.graphaxe_tmp_ProbeProgramPath.hx
+filter-debug.log
+project.video-temp.xml
+tmp_check.hx
+
+# Repo-only sample project surface
+Assets/
+demo/
+examples/
+tests/
+Graphaxe.hx
+project.xml
+
+# Generated/native build output
+lib/
+obj/
+
+# Repo-only docs and editor integration
+tools/vscode-extension/
+tools/build-docs.hxml
+tools/build-docs.n
+tools/BuildDocs.hx
+tools/rebuild-docs.ps1
+
+# Keep the asset/font pipeline tools, but trim non-essential vendor docs/samples
+tools/texture-tools/compressonator/bin/documents/
+tools/texture-tools/compressonator/bin/images/
+
+# Keep the default icon used by ProjectResolver, but not the extra branding exports
+templates/ico/graphaxe-icon-*.png
+
+# Generated API docs, doc archives, and maintainer-only fix notes
+docs/api/
+docs/api.zip
+docs/fixes/
+graphaxe-docs.zip
+
+# Native build output and local run artifacts
+out-cpp/
+results/
+.tmp/
+
+# Root-level scratch: showcase screenshots, logs, and one-off probes
+showcase-vulkan-*.png
+tmp-*.png
+tmp-*.txt
+tmp_*.hx
+*.log

@@ -1,0 +1,57 @@
+# Haxe / Lime build output
+.haxe/
+bin/
+obj/
+/out-cpp/
+/lib/
+export/
+graphaxe-build/
+node_modules/
+*.n
+*.obj
+*.pdb
+*.ilk
+*.pch
+
+# Per-sample native builds (including named QA build variants)
+/samples/*/bin*/
+
+# Graphaxe-owned generated paths (tool outputs, not source)
+.graphaxe/
+.graphaxe-project.xml
+.aedifex/
+.tmp/
+/tmp/
+/results/
+
+# Generated API docs and archives
+docs/api/
+docs/api.zip
+graphaxe-docs.zip
+
+# Scratch / run artifacts
+*.log
+showcase-vulkan-*.png
+tmp-*.png
+tmp-*.txt
+tmp_*.hx
+.graphaxe_tmp_*.hx
+filter-debug.log
+project.video-temp.xml
+
+# Provisioned host tools are recreated by the provision-* commands.
+/tools/font-tools/**/graphaxe-tool.json
+/tools/texture-tools/**/graphaxe-tool.json
+/tools/shader-tools/**/graphaxe-tool.json
+
+# Local credentials; keep documented example configuration available.
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

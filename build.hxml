@@ -1,0 +1,8 @@
+# Editor/display build for the Graphaxe library workspace itself.
+# Use sample-local builds when working inside samples/.
+-cp src
+-lib lime
+-main gx.tools.Run
+-cpp .haxe/display
+-D no-compilation
+--no-output

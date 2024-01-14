@@ -1,0 +1,7 @@
+# Normalize text in Git while allowing native platform checkout endings.
+* text=auto
+
+# Scripts with platform-sensitive line endings.
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
