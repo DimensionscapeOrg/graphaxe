@@ -1,0 +1,12 @@
+<xml>
+  <target id="haxe">
+    <lib name="opengl32.lib" if="windows" />
+  </target>
+  <files id="haxe">
+    <compilerflag value="-I${this_dir}" if="windows" />
+    <compilerflag value="-I${this_dir}/../../dependencies/nanovg/src" if="windows" />
+    <compilerflag value="-I${haxelib:lime}/project/lib/sdl/include" if="windows" />
+    <file name="${this_dir}/NanoVGBridge.cpp" if="windows" />
+    <file name="${this_dir}/../../dependencies/nanovg/src/nanovg.c" if="windows" />
+  </files>
+</xml>
