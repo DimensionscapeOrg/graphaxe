@@ -1,0 +1,91 @@
+package gx.rendering;
+
+import lime.utils.Float32Array;
+import lime.utils.UInt16Array;
+import gx.assets.PackedTextureVariantFamily;
+import gx.display.BlendMode;
+import gx.display.BitmapData;
+import gx.display.Mesh;
+import gx.display.MeshBatch;
+import gx.filters.FragmentFilter;
+import gx.gpu.GPUBackend;
+import gx.math.Matrix;
+import gx.math.Rectangle;
+import gx.runtime.Viewport;
+import gx.textures.Texture;
+import gx.textures.TextureArrayFamily;
+import gx.textures.TextureData;
+import gx.video.Video;
+import gx.rendering.TextureHandle;
+
+@:dox(hide)
+interface RenderContext
+{
+	function activateMask():Void;
+	function activateIsolatedMask():Void;
+	function beginExternalDraw(viewport:Viewport, interop:Bool = false):Void;
+	function beginMask():Void;
+	function beginIsolatedMask():Void;
+	function beginFrame(viewport:Viewport, hostTransform:Matrix, clearColor:Int, clearAlpha:Float, clear:Bool, ?target:RenderTarget):Void;
+	function beginOffscreenPass(viewport:Viewport, clearColor:Int, clearAlpha:Float, clear:Bool, target:RenderTarget, interop:Bool = false):Void;
+	function switchOffscreenPass(viewport:Viewport, clearColor:Int, clearAlpha:Float, clear:Bool, target:RenderTarget, interop:Bool = false):Void;
+	function beginRetainedFrameCapture(sceneRevision:Int):Void;
+	function canUseIsolatedMaskFastPath():Bool;
+	function copyCurrentRenderTargetToTexture(texture:Texture, sourceRect:Rectangle, ?out:Rectangle):Rectangle;
+	function captureRenderTarget(target:RenderTarget):BitmapData;
+	function captureTextureData(data:TextureData):BitmapData;
+	function copyRenderPhaseMetrics(target:RenderPhaseMetrics):Void;
+	function clearCurrentRenderTarget(clearColor:Int = 0, clearAlpha:Float = 0.0, includeDepthStencil:Bool = true, premultiplyColor:Bool = false):Void;
+	function drawTextureToTexture(targetTexture:Texture, sourceTexture:Texture, x:Float = 0.0, y:Float = 0.0, ?samplerState:SamplerState):Void;
+	function deactivateMask():Void;
+	function dispose():Void;
+	function drawDirectMesh(mesh:Mesh, transform:Matrix, alpha:Float):Bool;
+	function drawFastQuadMesh(mesh:Mesh, transform:Matrix, alpha:Float):Bool;
+	function drawVideo(video:Video, transform:Matrix, alpha:Float, blendMode:BlendMode):Void;
+	function drawProjectedVideo(video:Video, transform:Matrix, projection:Projection3D, alpha:Float, blendMode:BlendMode):Void;
+	function drawParticleBatch(instanceData:Float32Array, instanceCount:Int, blendMode:BlendMode, textureInfo:BatchTextureInfo, ?samplerState:SamplerState):Void;
+	function drawFilteredQuad(transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode, texture:Texture, filter:FragmentFilter):Void;
+	function drawTexturedQuad(transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode, texture:Texture, ?samplerState:SamplerState):Void;
+	function drawStandaloneMeshBatch(meshBatch:MeshBatch, transform:Matrix, alpha:Float):Bool;
+	function drawMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode, textureInfo:BatchTextureInfo, quadCount:Int,
+		useCanonicalQuadIndices:Bool = false, ?samplerState:SamplerState, ?material:Material, materialScale:Float = 1.0):Void;
+	function endFrame():Void;
+	function endExternalDraw(interop:Bool = false):Void;
+	function endOffscreenPass(interop:Bool = false):Void;
+	function endMask():Void;
+	function endIsolatedMask():Void;
+	function flushCommands():Void;
+	function getDetectedGraphicsProfile():GraphicsProfile;
+	function getGPUBackend():GPUBackend;
+	function getDrawCallCount():Int;
+	function getMaxBatchTextureSlots():Int;
+	function getMaxTextureSize():Int;
+	function getProfileTextureSlotCap():Int;
+	function getReportedTextureSlots():Int;
+	function getGraphicsProfileSummary():String;
+	function getMaxRenderTargetSamples():Int;
+	function getResolvedGraphicsProfile():GraphicsProfile;
+	function getVideoMemoryBytes():Float;
+	function getTextureUploadCount():Int;
+	function getTextureArraySupportReason():String;
+	function getRenderedQuadCount():Int;
+	function hasRetainedFrame(sceneRevision:Int):Bool;
+	function invalidate():Void;
+	function invalidateRenderStateCache():Void;
+	/** True inside a frame or a standalone offscreen rendering scope. */
+	function isFrameActive():Bool;
+	function popClipRect():Void;
+	function popRenderTarget():Void;
+	function prepareTexture(texture:Texture):TextureHandle;
+	function pushClipRect(rect:Rectangle):Void;
+	function pushRenderTarget(?target:RenderTarget, ?viewport:Viewport, clearColor:Int = 0, clearAlpha:Float = 0.0, clear:Bool = false):Void;
+	function releaseTextureData(data:TextureData):Void;
+	function releaseVideo(video:Video):Void;
+	function invalidateTextureArrayFamily(family:TextureArrayFamily):Void;
+	function replayRetainedFrame(sceneRevision:Int):Void;
+	function setGraphicsProfilePolicy(profile:GraphicsProfile, allowFallback:Bool):Void;
+	function supportsOpaqueNormalAdditiveBatching():Bool;
+	function supportsParticleInstancing():Bool;
+	function supportsPackedTextureFamily(family:PackedTextureVariantFamily):Bool;
+	function supportsTextureArrays():Bool;
+}
