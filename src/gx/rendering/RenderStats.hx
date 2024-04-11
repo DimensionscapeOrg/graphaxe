@@ -1,0 +1,57 @@
+package gx.rendering;
+
+#if telemetry
+import gx.rendering._internal.RenderBatchGroupTelemetry;
+#end
+
+/**
+ * High-level frame statistics produced by the painter and render context.
+ */
+class RenderStats
+{
+	/** Total draw calls submitted during the frame. */
+	public var drawCalls:Int = 0;
+	/** Approximate quad count rendered during the frame. */
+	public var quads:Int = 0;
+	/** Lower-level renderer phase metrics for the frame. */
+	public var rendererMetrics(default, null):RenderPhaseMetrics;
+	/** Number of texture uploads performed during the frame. */
+	public var textureUploads:Int = 0;
+	#if telemetry
+	/** Telemetry-only draw-call group snapshots captured for this frame. */
+	public var batchGroups:Array<RenderBatchGroupTelemetry>;
+	#end
+
+	/** Creates an empty render-stats container. */
+	public function new()
+	{
+		rendererMetrics = new RenderPhaseMetrics();
+		#if telemetry
+		batchGroups = [];
+		#end
+	}
+
+	/** Resets all counters back to zero. */
+	public function reset():Void
+	{
+		drawCalls = 0;
+		quads = 0;
+		rendererMetrics.reset();
+		textureUploads = 0;
+		#if telemetry
+		batchGroups.resize(0);
+		#end
+	}
+
+	/** Adds counters from another render-stats snapshot. */
+	public function addFrom(other:RenderStats):Void
+	{
+		drawCalls += other.drawCalls;
+		quads += other.quads;
+		textureUploads += other.textureUploads;
+		rendererMetrics.addFrom(other.rendererMetrics);
+		#if telemetry
+		if (other.batchGroups != null && other.batchGroups.length > 0) batchGroups = batchGroups.concat(RenderBatchGroupTelemetry.cloneArray(other.batchGroups));
+		#end
+	}
+}
