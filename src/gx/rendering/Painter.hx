@@ -1,0 +1,1680 @@
+package gx.rendering;
+import gx.display.BlendMode;
+import gx.display.Canvas;
+import gx.display.DisplayObjectContainer;
+import gx.display.DisplayObject;
+import gx.display.Mesh;
+import gx.display.MeshBatch;
+import gx.display.RenderView;
+import gx.display.Sprite;
+import gx.display.Stage;
+import gx.display.TileMap;
+import gx.display.TileMapView;
+import gx.display._internal.BackdropCompositeFilter;
+import gx.filters.FragmentFilter;
+import gx.math.Matrix;
+import gx.math.Point;
+import gx.math.Rectangle;
+import gx.rendering.Projection3D;
+import gx.runtime.Viewport;
+import gx.textures.RenderTexture;
+import gx.textures.Texture;
+import gx.utils.TimeTools;
+import gx.video.Video;
+import gx.rendering.Material;
+
+@:dox(hide)
+class Painter
+{
+
+	public var stats(default, null):RenderStats;
+	/** Coarse runtime sampling only; cumulative end-frame wall time, including nested passes. */
+	public var frameEndTimingEnabled:Bool=false;
+	public var frameEndSeconds(default,null):Float=0;
+	@:allow(gx.runtime.GraphaxeRuntime)
+	private function finishContextFrame(context:RenderContext):Void {
+		if(!frameEndTimingEnabled){context.endFrame();return;}
+		var start=TimeTools.nowSeconds();context.endFrame();frameEndSeconds+=TimeTools.nowSeconds()-start;
+	}
+	/** Optional higher-level resource observer. Unset in standalone GX. */
+	public var textureUsageObserver(default, set):ITextureUsageObserver;
+
+	private function set_textureUsageObserver(value:ITextureUsageObserver):ITextureUsageObserver {
+		textureUsageObserver = value;
+		batchProcessor.textureUsageObserver = value;
+		return value;
+	}
+
+	/** Rebuilds bindings after a residency change without discarding glyph geometry. */
+	public function invalidateRetainedScene():Void { lastRenderedSceneRevision = -1; }
+
+	private var batchProcessor:BatchProcessor;
+	private var inlineTargetActive:Bool = false;
+	private var inlineTargetClearAlpha:Float = 0.0;
+	private var inlineTargetClearColor:Int = 0;
+	private var inlineTargetClearDepthStencil:Bool = false;
+	private var inlineTargetClearPending:Bool = false;
+	private var inlineTargetClearPremultiplied:Bool = false;
+	private var inlineTargetInterop:Bool = false;
+	private var inlineTargetFinalizeInterop:Bool = false;
+	private var inlineTargetHeight:Int = 0;
+	private var inlineTargetWidth:Int = 0;
+	private var lastRenderedHostTransform:Matrix;
+	private var lastRenderedSceneRevision:Int = -1;
+	private var lastRenderedViewport:Viewport;
+	private var matrixStack:Array<Matrix>;
+	private var offscreenViewport:Viewport;
+	private var pointStack:Array<Point>;
+	private var projectionStack:Array<Projection3D>;
+	private var rectStack:Array<Rectangle>;
+	private var activeViewport:Viewport;
+	private var currentViewRect:Rectangle;
+	private var frameViewport:Viewport;
+	private var renderViewViewport:Viewport;
+	#if telemetry
+	private var telemetryCapture:RenderTelemetryCapture;
+	private var telemetryDetailCaptureEnabled:Bool = false;
+	#end
+	#if !disable_advanced_compositing
+	private var compositeFilter:BackdropCompositeFilter;
+	#end
+	#if advanced_stats
+	private var advancedBlendPassCount:Int = 0;
+	private var advancedBlendBackdropCopyCount:Int = 0;
+	private var advancedBlendCompositeUs:Float = 0.0;
+	#end
+	private var ignoredCompositeRoot:DisplayObject = null;
+	private var tempBounds:Rectangle;
+	private var tempMaskBounds:Rectangle;
+
+	public function new()
+	{
+		stats = new RenderStats();
+		batchProcessor = new BatchProcessor();
+		lastRenderedHostTransform = new Matrix();
+		lastRenderedViewport = new Viewport();
+		matrixStack = [];
+		offscreenViewport = new Viewport();
+		pointStack = [];
+		projectionStack = [];
+		rectStack = [];
+		activeViewport = new Viewport();
+		currentViewRect = new Rectangle();
+		frameViewport = new Viewport();
+		renderViewViewport = new Viewport();
+		tempBounds = new Rectangle();
+		tempMaskBounds = new Rectangle();
+		#if telemetry
+		telemetryCapture = new RenderTelemetryCapture();
+		#end
+		#if !disable_advanced_compositing
+		compositeFilter = new BackdropCompositeFilter();
+		#end
+	}
+
+	public function render(stage:Stage, context:RenderContext, viewport:Viewport, hostTransform:Matrix, clearColor:Int, clearAlpha:Float, clear:Bool,
+			allowRetainedReuse:Bool = true):RenderStats
+	{
+		if (textureUsageObserver != null) textureUsageObserver.beforeRender(context);
+		stats.reset();
+		#if telemetry
+		beginTelemetryFrame();
+		#end
+		#if advanced_stats
+		resetAdvancedBlendMetrics();
+		#end
+		var sceneRevision = stage.__consumeRenderRevision();
+		var repeatedFrame = allowRetainedReuse && canReuseScene(sceneRevision, viewport, hostTransform);
+		currentViewRect.setTo(0.0, 0.0, viewport.width, viewport.height);
+		copyViewport(frameViewport, viewport);
+		copyViewport(activeViewport, viewport);
+		var beginFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var beginFrameStartUs = nowUs();
+		context.beginFrame(viewport, hostTransform, clearColor, clearAlpha, clear, null);
+		beginFrameUs = nowUs() - beginFrameStartUs;
+		#else
+		context.beginFrame(viewport, hostTransform, clearColor, clearAlpha, clear, null);
+		#end
+		var sceneBuildStartUs = nowUs();
+
+		if (repeatedFrame && context.hasRetainedFrame(sceneRevision))
+		{
+			if (textureUsageObserver != null) textureUsageObserver.replayRetainedFrame();
+			context.replayRetainedFrame(sceneRevision);
+		}
+		else
+		{
+			if (repeatedFrame)
+			{
+				context.beginRetainedFrameCapture(sceneRevision);
+			}
+
+			batchProcessor.beginFrameMetrics();
+			batchProcessor.reset();
+			drawStageChildren(stage, context, hostTransform);
+			finishFrameBatch(context);
+		}
+		var sceneBuildUs = nowUs() - sceneBuildStartUs;
+		var endFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var endFrameStartUs = nowUs();
+		finishContextFrame(context);
+		endFrameUs = nowUs() - endFrameStartUs;
+		#else
+		finishContextFrame(context);
+		#end
+		lastRenderedSceneRevision = sceneRevision;
+		lastRenderedHostTransform.copyFrom(hostTransform);
+		copyViewport(lastRenderedViewport, viewport);
+		stats.drawCalls = context.getDrawCallCount();
+		stats.quads = context.getRenderedQuadCount();
+		context.copyRenderPhaseMetrics(stats.rendererMetrics);
+		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
+		stats.rendererMetrics.frameBeginUs = beginFrameUs;
+		stats.rendererMetrics.frameEndUs = endFrameUs;
+		stats.rendererMetrics.sceneBuildUs = sceneBuildUs;
+		#if advanced_stats
+		applyAdvancedBlendMetrics(stats.rendererMetrics);
+		#end
+		stats.textureUploads = context.getTextureUploadCount();
+		#if telemetry
+		finalizeTelemetryFrame();
+		#end
+		return stats;
+	}
+
+	public function renderToTarget(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float, clearColor:Int,
+			clearAlpha:Float, clear:Bool):RenderStats
+	{
+		stats.reset();
+		#if telemetry
+		beginTelemetryFrame();
+		#end
+		#if advanced_stats
+		resetAdvancedBlendMetrics();
+		#end
+		offscreenViewport.x = 0;
+		offscreenViewport.y = 0;
+		offscreenViewport.width = width;
+		offscreenViewport.height = height;
+		offscreenViewport.pixelRatio = 1.0;
+		currentViewRect.setTo(0.0, 0.0, width, height);
+		copyViewport(frameViewport, offscreenViewport);
+		copyViewport(activeViewport, offscreenViewport);
+
+		var beginFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var beginFrameStartUs = nowUs();
+		context.beginFrame(offscreenViewport, hostTransform, clearColor, clearAlpha, clear, target);
+		beginFrameUs = nowUs() - beginFrameStartUs;
+		#else
+		context.beginFrame(offscreenViewport, hostTransform, clearColor, clearAlpha, clear, target);
+		#end
+		var sceneBuildStartUs = nowUs();
+		batchProcessor.beginFrameMetrics();
+		batchProcessor.reset();
+
+		if (root != null)
+		{
+			drawObject(root, context, hostTransform, alpha, 0);
+		}
+
+		finishFrameBatch(context);
+		var sceneBuildUs = nowUs() - sceneBuildStartUs;
+		var endFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var endFrameStartUs = nowUs();
+		finishContextFrame(context);
+		endFrameUs = nowUs() - endFrameStartUs;
+		#else
+		finishContextFrame(context);
+		#end
+		stats.drawCalls = context.getDrawCallCount();
+		stats.quads = context.getRenderedQuadCount();
+		context.copyRenderPhaseMetrics(stats.rendererMetrics);
+		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
+		stats.rendererMetrics.frameBeginUs = beginFrameUs;
+		stats.rendererMetrics.frameEndUs = endFrameUs;
+		stats.rendererMetrics.sceneBuildUs = sceneBuildUs;
+		#if advanced_stats
+		applyAdvancedBlendMetrics(stats.rendererMetrics);
+		#end
+		stats.textureUploads = context.getTextureUploadCount();
+		#if telemetry
+		finalizeTelemetryFrame();
+		#end
+		return stats;
+	}
+
+	public function renderStageToTarget(stage:Stage, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, clearColor:Int, clearAlpha:Float,
+			clear:Bool):RenderStats
+	{
+		if (textureUsageObserver != null) textureUsageObserver.beforeRender(context);
+		stats.reset();
+		#if telemetry
+		beginTelemetryFrame();
+		#end
+		#if advanced_stats
+		resetAdvancedBlendMetrics();
+		#end
+		offscreenViewport.x = 0;
+		offscreenViewport.y = 0;
+		offscreenViewport.width = width;
+		offscreenViewport.height = height;
+		offscreenViewport.pixelRatio = 1.0;
+		currentViewRect.setTo(0.0, 0.0, width, height);
+		copyViewport(frameViewport, offscreenViewport);
+		copyViewport(activeViewport, offscreenViewport);
+
+		var beginFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var beginFrameStartUs = nowUs();
+		context.beginFrame(offscreenViewport, hostTransform, clearColor, clearAlpha, clear, target);
+		beginFrameUs = nowUs() - beginFrameStartUs;
+		#else
+		context.beginFrame(offscreenViewport, hostTransform, clearColor, clearAlpha, clear, target);
+		#end
+		var sceneBuildStartUs = nowUs();
+		batchProcessor.beginFrameMetrics();
+		batchProcessor.reset();
+
+		if (stage != null)
+		{
+			drawStageChildren(stage, context, hostTransform);
+		}
+
+		finishFrameBatch(context);
+		var sceneBuildUs = nowUs() - sceneBuildStartUs;
+		var endFrameUs = 0.0;
+		#if benchmark_phase_metrics
+		var endFrameStartUs = nowUs();
+		finishContextFrame(context);
+		endFrameUs = nowUs() - endFrameStartUs;
+		#else
+		finishContextFrame(context);
+		#end
+		stats.drawCalls = context.getDrawCallCount();
+		stats.quads = context.getRenderedQuadCount();
+		context.copyRenderPhaseMetrics(stats.rendererMetrics);
+		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
+		stats.rendererMetrics.frameBeginUs = beginFrameUs;
+		stats.rendererMetrics.frameEndUs = endFrameUs;
+		stats.rendererMetrics.sceneBuildUs = sceneBuildUs;
+		#if advanced_stats
+		applyAdvancedBlendMetrics(stats.rendererMetrics);
+		#end
+		stats.textureUploads = context.getTextureUploadCount();
+		#if telemetry
+		finalizeTelemetryFrame();
+		#end
+		return stats;
+	}
+
+	public function renderToTargetInline(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float,
+			clearColor:Int, clearAlpha:Float, clear:Bool, skipOwnTransform:Bool = false):Void
+	{
+		var previousViewRect = new Rectangle(currentViewRect.x, currentViewRect.y, currentViewRect.width, currentViewRect.height);
+		var previousActiveViewport = activeViewport.clone();
+		var previousMatrixStack = matrixStack;
+		var previousRectStack = rectStack;
+		var previousProjectionStack = projectionStack;
+		var previousPointStack = pointStack;
+		var caughtError:Dynamic = null;
+		var targetOpened:Bool = false;
+		matrixStack = [];
+		rectStack = [];
+		projectionStack = [];
+		pointStack = [];
+		beginTargetBundle(context, target, width, height, clearColor, clearAlpha, clear);
+		targetOpened = true;
+		try
+		{
+			drawInlineObject(root, context, hostTransform, alpha, skipOwnTransform);
+		}
+		catch (error:Dynamic)
+		{
+			caughtError = error;
+		}
+
+		if (targetOpened)
+		{
+			try
+			{
+				endInlineTargetBundle(context);
+			}
+			catch (error:Dynamic)
+			{
+				if (caughtError == null) caughtError = error;
+			}
+		}
+
+		currentViewRect.copyFrom(previousViewRect);
+		activeViewport.copyFrom(previousActiveViewport);
+		matrixStack = previousMatrixStack;
+		rectStack = previousRectStack;
+		projectionStack = previousProjectionStack;
+		pointStack = previousPointStack;
+		if (caughtError != null) throw caughtError;
+	}
+
+	#if telemetry
+	public inline function setTelemetryDetailCapture(enabled:Bool):Void
+	{
+		telemetryDetailCaptureEnabled = enabled;
+	}
+	#end
+
+	private inline function finishBatch(context:RenderContext):Void
+	{
+		batchProcessor.finish(context);
+	}
+
+	#if telemetry
+	private inline function finishFrameBatch(context:RenderContext):Void batchProcessor.finishWithReason(context, "frame_end");
+	private inline function finishOffscreenPassBatch(context:RenderContext):Void batchProcessor.finishWithReason(context, "offscreen_pass_end");
+	private inline function finishStandaloneMeshBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "standalone_mesh_batch");
+	private inline function finishClipRectBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "clip_rect");
+	private inline function finishMaskBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "mask_state");
+	private inline function finishFilterCaptureBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "filter_capture");
+	private inline function finishSourceCacheBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "source_cache");
+	private inline function finishCompositeBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "composite_pass");
+	private inline function finishFilterBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "filter_pass");
+	private inline function finishFlattenedSnapshotBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "flattened_snapshot");
+	private inline function finishRenderViewBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "render_view");
+	private inline function finishVideoBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "video");
+	#else
+	private inline function finishFrameBatch(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishOffscreenPassBatch(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishStandaloneMeshBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishClipRectBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishMaskBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishFilterCaptureBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishSourceCacheBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishCompositeBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishFilterBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishFlattenedSnapshotBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishRenderViewBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	private inline function finishVideoBarrier(context:RenderContext):Void batchProcessor.finish(context);
+	#end
+
+	public function beginTargetBundle(context:RenderContext, target:RenderTarget, width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, interop:Bool = false):Void
+	{
+		configureInlineTarget(width, height, clearColor, clearAlpha, clear, target);
+		copyViewport(activeViewport, offscreenViewport);
+		inlineTargetInterop = interop;
+		context.beginOffscreenPass(offscreenViewport, clearColor, clearAlpha, false, target, interop);
+		batchProcessor.reset();
+		inlineTargetActive = true;
+	}
+
+	public function switchTargetBundle(context:RenderContext, target:RenderTarget, width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, interop:Bool = false):Void
+	{
+		configureInlineTarget(width, height, clearColor, clearAlpha, clear, target);
+		copyViewport(activeViewport, offscreenViewport);
+		inlineTargetInterop = interop;
+		context.switchOffscreenPass(offscreenViewport, clearColor, clearAlpha, false, target, interop);
+		batchProcessor.reset();
+		inlineTargetActive = true;
+	}
+
+	public function drawInlineObject(root:DisplayObject, context:RenderContext, hostTransform:Matrix, alpha:Float, skipOwnTransform:Bool = false):Void
+	{
+		if (!inlineTargetActive) return;
+		if (root == null) return;
+		prepareInlineTargetForDraw(root, context, hostTransform, alpha);
+		var caughtInlineError:Dynamic = null;
+		var handledInline:Bool = false;
+		try
+		{
+			if (!skipOwnTransform) handledInline = tryDrawInlineSimpleObject(root, context, hostTransform, alpha);
+			if (!handledInline) drawObject(root, context, hostTransform, alpha, 0, skipOwnTransform);
+		}
+		catch (error:Dynamic)
+		{
+			caughtInlineError = error;
+		}
+		if (caughtInlineError != null) throw caughtInlineError;
+	}
+
+	public function endTargetBundle(context:RenderContext):Void
+	{
+		if (!inlineTargetActive) return;
+		suspendTargetBundle(context);
+		finalizeTargetBundle(context);
+	}
+
+	public function endInlineTargetBundle(context:RenderContext):Void
+	{
+		if (!inlineTargetActive) return;
+		flushPendingInlineTargetClear(context);
+		finishOffscreenPassBatch(context);
+		resetInlineTargetState();
+		copyViewport(activeViewport, frameViewport);
+		context.popRenderTarget();
+	}
+
+	public function suspendTargetBundle(context:RenderContext):Void
+	{
+		if (!inlineTargetActive) return;
+		flushPendingInlineTargetClear(context);
+		finishOffscreenPassBatch(context);
+		inlineTargetFinalizeInterop = inlineTargetInterop;
+		resetInlineTargetState();
+		copyViewport(activeViewport, frameViewport);
+	}
+
+	public function finalizeTargetBundle(context:RenderContext):Void
+	{
+		context.endOffscreenPass(inlineTargetFinalizeInterop);
+		inlineTargetFinalizeInterop = false;
+	}
+
+	private inline function flushPendingInlineTargetClear(context:RenderContext):Void
+	{
+		if (!inlineTargetClearPending) return;
+		context.clearCurrentRenderTarget(inlineTargetClearColor, inlineTargetClearAlpha, inlineTargetClearDepthStencil, inlineTargetClearPremultiplied);
+		inlineTargetClearPending = false;
+	}
+
+	private inline function configureInlineTarget(width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, target:RenderTarget):Void
+	{
+		offscreenViewport.x = 0;
+		offscreenViewport.y = 0;
+		offscreenViewport.width = width;
+		offscreenViewport.height = height;
+		offscreenViewport.pixelRatio = 1.0;
+		currentViewRect.setTo(0.0, 0.0, width, height);
+		inlineTargetClearColor = clearColor;
+		inlineTargetClearAlpha = clearAlpha;
+		inlineTargetClearDepthStencil = target != null ? target.useDepthStencil : true;
+		inlineTargetClearPremultiplied = target != null && target.texture != null && target.texture.data != null && target.texture.data.premultipliedAlpha;
+		inlineTargetClearPending = clear;
+		inlineTargetWidth = width;
+		inlineTargetHeight = height;
+	}
+
+	private function drawStageChildren(stage:Stage, context:RenderContext, hostTransform:Matrix):Void
+	{
+		if (stage == null) return;
+		var rootChildren = stage.__getChildrenUnsafe();
+		var childIndex = 0;
+		var childCount = rootChildren.length;
+		while (childIndex < childCount)
+		{
+			var child = rootChildren[childIndex];
+			drawObject(child, context, hostTransform, 1.0, 0);
+			childIndex++;
+		}
+	}
+
+	private inline function resetInlineTargetState():Void
+	{
+		inlineTargetActive = false;
+		inlineTargetClearPending = false;
+		inlineTargetInterop = false;
+		inlineTargetWidth = 0;
+		inlineTargetHeight = 0;
+	}
+
+	private inline function prepareInlineTargetForDraw(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float):Void
+	{
+		if (!inlineTargetClearPending) return;
+		if (object == null || !object.visible || object.alpha <= 0.0) return;
+		if (canSkipInlineTargetClear(object, parentTransform, parentAlpha))
+		{
+			inlineTargetClearPending = false;
+			return;
+		}
+
+		flushPendingInlineTargetClear(context);
+	}
+
+	private function tryDrawInlineSimpleObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float):Bool
+	{
+		#if telemetry
+		return withTelemetryObject(object, 0, function()
+		{
+		#end
+		if (!object.visible || object.alpha <= 0.0) return true;
+		if (object.clipRect != null || object.mask != null || object.filter != null) return false;
+		if (object._renderKind != DisplayObject.KIND_MESH) return false;
+
+		var mesh:Mesh = cast object;
+		var world = getMatrixAtDepth(0);
+		object.__copyConcatenatedMatrix(parentTransform, world);
+		var worldAlpha = parentAlpha * object.alpha;
+		var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+		if (canUseStandaloneMeshBatchFastPath(meshBatch))
+		{
+			if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+			finishStandaloneMeshBarrier(context);
+			context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+			#if telemetry
+			recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices, meshBatch.numIndices,
+				false, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null, "standalone mesh batch");
+			#end
+			return true;
+		}
+		else if (meshBatch != null && meshBatch.__usesPacketMeshes())
+		{
+			meshBatch.__enqueuePackets(batchProcessor, world, worldAlpha, null, context);
+		}
+		else
+		{
+			batchProcessor.addMesh(mesh, world, worldAlpha, context);
+		}
+
+		return true;
+		#if telemetry
+		});
+		#end
+	}
+
+	private inline function canUseStandaloneMeshBatchFastPath(meshBatch:MeshBatch, ?projection:Projection3D):Bool
+	{
+		return projection == null
+			&& meshBatch != null
+			&& !meshBatch.batchable
+			&& !meshBatch.__usesPacketMeshes()
+			&& meshBatch.material != null
+			&& meshBatch.material.supportsSingleFastPath()
+			&& (meshBatch.material.texture == null || meshBatch.material.texture.data.placement == null);
+	}
+
+	private function canSkipInlineTargetClear(object:DisplayObject, parentTransform:Matrix, parentAlpha:Float):Bool
+	{
+		if (object == null) return false;
+		if (object.clipRect != null || object.mask != null || object.filter != null) return false;
+		if (object._renderKind != DisplayObject.KIND_MESH) return false;
+		if (inlineTargetWidth <= 0 || inlineTargetHeight <= 0) return false;
+
+		var mesh:Mesh = cast object;
+		var material = mesh.material;
+		if (material == null || material.texture != null || !material.supportsSingleFastPath()) return false;
+		if (mesh.__getRenderBlendMode() != BlendMode.NORMAL) return false;
+
+		var worldAlpha = parentAlpha * object.alpha;
+		if (Math.abs(worldAlpha - 1.0) > 0.0001) return false;
+
+		var raw = mesh.vertexData != null ? mesh.vertexData.rawData : null;
+		if (raw == null) return false;
+		for (vertexID in 0...mesh.numVertices)
+		{
+			var alphaOffset = vertexID * VertexData.ELEMENTS_PER_VERTEX + 7;
+			if (Math.abs(raw[alphaOffset] - 1.0) > 0.0001) return false;
+		}
+
+		var world = getMatrixAtDepth(0);
+		object.__copyConcatenatedMatrix(parentTransform, world);
+		if (Math.abs(world.b) > 0.0001 || Math.abs(world.c) > 0.0001) return false;
+
+		var bounds = mesh.getLocalBounds(tempBounds);
+		if (bounds.width <= 0.0 || bounds.height <= 0.0) return false;
+
+		var left = world.a * bounds.x + world.tx;
+		var right = world.a * (bounds.x + bounds.width) + world.tx;
+		var top = world.d * bounds.y + world.ty;
+		var bottom = world.d * (bounds.y + bounds.height) + world.ty;
+		var minX = left < right ? left : right;
+		var maxX = left > right ? left : right;
+		var minY = top < bottom ? top : bottom;
+		var maxY = top > bottom ? top : bottom;
+
+		return Math.abs(minX) <= 0.0001
+			&& Math.abs(minY) <= 0.0001
+			&& Math.abs(maxX - inlineTargetWidth) <= 0.0001
+			&& Math.abs(maxY - inlineTargetHeight) <= 0.0001;
+	}
+
+	private function drawObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, skipOwnTransform:Bool = false,
+			ignoreCurrentFilter:Bool = false, ?projection:Projection3D):Void
+	{
+		#if telemetry
+		withTelemetryObject(object, depth, function()
+		{
+		#end
+		if (!object.visible || object.alpha <= 0.0) return;
+		// Display objects that are currently assigned as masks render through drawMaskTree
+		// and should not also appear in the normal scene traversal.
+		if (object.__isAssignedMask()) return;
+		var flattened = object._flattenTexture != null;
+
+		var world = getMatrixAtDepth(depth);
+		var renderKind = object._renderKind;
+		var projectedSprite:Sprite = renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
+		var activeProjection = projection;
+		if (projectedSprite != null && !projectedSprite.isFlat)
+		{
+			world.identity();
+			if (activeProjection == null) activeProjection = getProjectionAtDepth(depth).configureRoot(projectedSprite, parentTransform);
+			else activeProjection = getProjectionAtDepth(depth).configureNested(projectedSprite, activeProjection, parentTransform);
+			if (activeProjection.shouldCull(projectedSprite.cullMode)) return;
+		}
+		else if (skipOwnTransform)
+		{
+			if (parentTransform != null) world.copyFrom(parentTransform);
+			else world.identity();
+		}
+		else
+		{
+			object.__copyConcatenatedMatrix(parentTransform, world);
+		}
+
+		var worldAlpha = parentAlpha * object.alpha;
+		if (projection == null && renderKind == DisplayObject.KIND_CONTAINER)
+		{
+			var directContainer:DisplayObjectContainer = cast object;
+			if (directContainer.__canUseDirectChildTraversal(ignoreCurrentFilter)
+				&& (object == ignoredCompositeRoot || !BlendMode.requiresBackdrop(object.blendMode)))
+			{
+				drawContainerChildren(directContainer, context, world, worldAlpha, depth, null);
+				return;
+			}
+		}
+
+		var clipRect = !flattened ? object.clipRect : null;
+		if (clipRect != null)
+		{
+			finishClipRectBarrier(context);
+			context.pushClipRect(activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth)));
+		}
+
+		var mask = !flattened ? object.mask : null;
+		var rectangularMaskBounds = mask != null ? getRectangularMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds) : null;
+		var useRectangularMask = rectangularMaskBounds != null;
+		var isolatedMaskBounds = !useRectangularMask && mask != null && context.canUseIsolatedMaskFastPath()
+			? getIsolatedMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds)
+			: null;
+		var useIsolatedMask = isolatedMaskBounds != null;
+		if (mask != null)
+		{
+			finishMaskBarrier(context);
+			if (useRectangularMask)
+			{
+				context.pushClipRect(rectangularMaskBounds);
+			}
+			else if (useIsolatedMask)
+			{
+				context.pushClipRect(isolatedMaskBounds);
+				context.beginIsolatedMask();
+				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
+				finishMaskBarrier(context);
+				context.activateIsolatedMask();
+			}
+			else
+			{
+				context.beginMask();
+				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
+				finishMaskBarrier(context);
+				context.activateMask();
+			}
+		}
+
+		renderObjectContents(object, context, world, worldAlpha, depth, ignoreCurrentFilter, activeProjection);
+
+		if (mask != null)
+		{
+			finishMaskBarrier(context);
+			if (useRectangularMask)
+			{
+				context.popClipRect();
+			}
+			else if (useIsolatedMask)
+			{
+				context.endIsolatedMask();
+				context.popClipRect();
+			}
+			else
+			{
+				context.deactivateMask();
+				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
+				finishMaskBarrier(context);
+				context.endMask();
+			}
+		}
+
+		if (clipRect != null)
+		{
+			finishClipRectBarrier(context);
+			context.popClipRect();
+		}
+		#if telemetry
+		});
+		#end
+	}
+
+	private function drawFilteredObject(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
+	{
+		var bounds = object.getLocalBounds(tempBounds);
+		var objectClipRect = object.clipRect;
+		if (objectClipRect != null)
+		{
+			bounds = bounds.intersection(objectClipRect, tempBounds);
+		}
+
+		var filterScale = object.runtime != null && object.runtime.config != null ? object.runtime.config.contentScaleFactor : 1.0;
+		var paddingLeft = filter.getPaddingLeftForScale(filterScale);
+		var paddingRight = filter.getPaddingRightForScale(filterScale);
+		var paddingTop = filter.getPaddingTopForScale(filterScale);
+		var paddingBottom = filter.getPaddingBottomForScale(filterScale);
+		if (paddingLeft != 0.0 || paddingRight != 0.0 || paddingTop != 0.0 || paddingBottom != 0.0)
+		{
+			bounds.x -= paddingLeft;
+			bounds.y -= paddingTop;
+			bounds.width += paddingLeft + paddingRight;
+			bounds.height += paddingTop + paddingBottom;
+		}
+
+		// Keep filter capture textures stable while animated children nudge local bounds
+		// by tiny subpixel amounts from frame to frame.
+		extendRectangleToWholePixels(bounds, filterScale);
+
+		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+		if (object.runtime == null) return;
+
+		var renderWidth = snappedPixelLength(bounds.width, filterScale);
+		var renderHeight = snappedPixelLength(bounds.height, filterScale);
+		if (renderWidth <= 0 || renderHeight <= 0) return;
+
+		var filterTexture = filter.getCacheTexture(object.runtime, renderWidth, renderHeight);
+		var translation = getMatrixAtDepth(depth);
+		translation.setTo(filterScale, 0.0, 0.0, filterScale, -bounds.x * filterScale, -bounds.y * filterScale);
+
+		offscreenViewport.x = 0;
+		offscreenViewport.y = 0;
+		offscreenViewport.width = renderWidth;
+		offscreenViewport.height = renderHeight;
+		offscreenViewport.pixelRatio = 1.0;
+
+		context.pushRenderTarget(filterTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
+		drawObject(object, context, translation, 1.0, depth, true, true);
+		finishFilterCaptureBarrier(context);
+		context.popRenderTarget();
+
+		var directFilter = filter.getDirectPass(object.runtime, renderWidth, renderHeight);
+		var filteredTransform = getMatrixAtDepth(depth + 1);
+		filteredTransform.copyFrom(worldTransform);
+		appendTranslation(filteredTransform, bounds.x, bounds.y);
+		var filteredAlpha = object.alpha > 0.0 ? worldAlpha / object.alpha : worldAlpha;
+		if (directFilter != null)
+		{
+			context.drawFilteredQuad(filteredTransform, bounds.width, bounds.height, filteredAlpha, object.__getRenderBlendMode(), filterTexture, directFilter);
+			#if telemetry
+			recordDirectDrawGroup("filtered_quad", object.__getRenderBlendMode(), 1, 4, 6, false, null, filterTexture, null,
+				describeClassInstance(directFilter, "direct filter"));
+			#end
+			filter.releaseCacheTexture();
+		}
+		else
+		{
+			var resultTexture = filter.process(context, object.runtime, filterTexture, renderWidth, renderHeight);
+			context.drawTexturedQuad(filteredTransform, bounds.width, bounds.height, filteredAlpha, object.__getRenderBlendMode(), resultTexture);
+			#if telemetry
+			recordDirectDrawGroup("filtered_quad", object.__getRenderBlendMode(), 1, 4, 6, false, null, resultTexture, null,
+				describeClassInstance(filter, "processed filter"));
+			#end
+			filter.releaseCacheTexture();
+		}
+	}
+
+	private function prepareSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, depth:Int, ?projection:Projection3D):Bool
+	{
+		if (projection != null || container == null || !container.__supportsSourceCache()) return false;
+		if (container.runtime == null) return false;
+
+		var bounds = container.getLocalBounds(tempBounds);
+		if (bounds.width <= 0.0 || bounds.height <= 0.0)
+		{
+			container.__clearSourceCache();
+			return true;
+		}
+
+		var runtimeScale = container.runtime != null && container.runtime.config != null ? container.runtime.config.contentScaleFactor : 1.0;
+		extendRectangleToWholePixels(bounds, runtimeScale);
+		if (bounds.width <= 0.0 || bounds.height <= 0.0)
+		{
+			container.__clearSourceCache();
+			return true;
+		}
+
+		var rebuildCache = container.__isSourceCacheDirty() || !container.__matchesSourceCacheBounds(bounds, runtimeScale);
+		if (rebuildCache && !container.__isSourceCacheCompatible())
+		{
+			container.__clearSourceCache();
+			return false;
+		}
+
+		finishSourceCacheBarrier(context);
+
+		var sourceTexture = container._sourceCacheTexture;
+		if (rebuildCache)
+		{
+			if (sourceTexture != null && (!container.__matchesSourceCacheBounds(bounds, runtimeScale) || sourceTexture.runtime != container.runtime))
+			{
+				container.__clearSourceCache();
+				sourceTexture = null;
+			}
+
+			if (sourceTexture == null)
+			{
+				sourceTexture = container.runtime.createRenderTexture(bounds.width, bounds.height, true, true, runtimeScale);
+				container._sourceCacheTexture = sourceTexture;
+			}
+
+			var sourceWidth = snappedPixelLength(bounds.width, runtimeScale);
+			var sourceHeight = snappedPixelLength(bounds.height, runtimeScale);
+			var sourceTranslation = getMatrixAtDepth(depth);
+			sourceTranslation.setTo(runtimeScale, 0.0, 0.0, runtimeScale, -bounds.x * runtimeScale, -bounds.y * runtimeScale);
+
+			offscreenViewport.x = 0;
+			offscreenViewport.y = 0;
+			offscreenViewport.width = sourceWidth;
+			offscreenViewport.height = sourceHeight;
+			offscreenViewport.pixelRatio = 1.0;
+
+			context.pushRenderTarget(sourceTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
+			var children = container.__getChildrenUnsafe();
+			var childIndex = 0;
+			var childCount = children.length;
+			while (childIndex < childCount)
+			{
+				var child = children[childIndex];
+				drawObject(child, context, sourceTranslation, 1.0, depth + 1);
+				childIndex++;
+			}
+			finishSourceCacheBarrier(context);
+			context.popRenderTarget();
+			container.__markSourceCacheClean(bounds);
+		}
+
+		return true;
+	}
+
+	private function drawSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int,
+			?projection:Projection3D, forMask:Bool = false):Bool
+	{
+		if (!prepareSourceCachedContainer(container, context, depth + 1, projection)) return false;
+
+		var sourceTexture = container._sourceCacheTexture;
+		if (sourceTexture == null) return true;
+
+		var bounds = container._sourceCacheBounds;
+		var finalTransform = getMatrixAtDepth(depth + 2);
+		finalTransform.copyFrom(worldTransform);
+		appendTranslation(finalTransform, bounds.x, bounds.y);
+		var renderBlendMode = forMask ? BlendMode.NORMAL : container.__getRenderBlendMode();
+		batchProcessor.addTexturedQuad(sourceTexture, finalTransform, bounds.width, bounds.height, worldAlpha, renderBlendMode, context);
+		return true;
+	}
+
+	#if !disable_advanced_compositing
+	private function drawCompositeObject(object:DisplayObject, mode:BlendMode, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float,
+			depth:Int):Void
+	{
+		var flattened = object._flattenTexture != null;
+		var cachedContainer:DisplayObjectContainer = !flattened && object.clipRect == null ? Std.downcast(object, DisplayObjectContainer) : null;
+		var useSourceCache = cachedContainer != null && prepareSourceCachedContainer(cachedContainer, context, depth + 21);
+		var cachedSourceBounds = useSourceCache ? getRectAtDepth(depth + 23).copyFrom(cachedContainer._sourceCacheBounds) : null;
+		var bounds = flattened ? tempBounds.copyFrom(object._flattenBounds) : (useSourceCache ? tempBounds.copyFrom(cachedSourceBounds) : object.getLocalBounds(tempBounds));
+		var objectClipRect = !flattened ? object.clipRect : null;
+		if (objectClipRect != null)
+		{
+			bounds = bounds.intersection(objectClipRect, tempBounds);
+		}
+
+		if (bounds.width <= 0.0 || bounds.height <= 0.0 || object.runtime == null) return;
+
+		var filterScale = object.runtime != null && object.runtime.config != null ? object.runtime.config.contentScaleFactor : 1.0;
+		if (filter != null)
+		{
+			var paddingLeft = filter.getPaddingLeftForScale(filterScale);
+			var paddingRight = filter.getPaddingRightForScale(filterScale);
+			var paddingTop = filter.getPaddingTopForScale(filterScale);
+			var paddingBottom = filter.getPaddingBottomForScale(filterScale);
+			if (paddingLeft != 0.0 || paddingRight != 0.0 || paddingTop != 0.0 || paddingBottom != 0.0)
+			{
+				bounds.x -= paddingLeft;
+				bounds.y -= paddingTop;
+				bounds.width += paddingLeft + paddingRight;
+				bounds.height += paddingTop + paddingBottom;
+			}
+		}
+
+		extendRectangleToWholePixels(bounds, filterScale);
+		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+
+		var sourceWidth = snappedPixelLength(bounds.width, filterScale);
+		var sourceHeight = snappedPixelLength(bounds.height, filterScale);
+		if (sourceWidth <= 0 || sourceHeight <= 0) return;
+
+		var screenBounds = transformRectangle(worldTransform, bounds, getRectAtDepth(depth + 16));
+		extendRectangleToWholePixels(screenBounds, 1.0);
+		var backdropBounds = screenBounds.intersection(currentViewRect, getRectAtDepth(depth + 17));
+		if (backdropBounds.width <= 0.0 || backdropBounds.height <= 0.0) return;
+		extendRectangleToWholePixels(backdropBounds, 1.0);
+
+		var backdropWidth = snappedPixelLength(backdropBounds.width, 1.0);
+		var backdropHeight = snappedPixelLength(backdropBounds.height, 1.0);
+		if (backdropWidth <= 0 || backdropHeight <= 0) return;
+		#if advanced_stats
+		var compositeStartUs = nowUs();
+		advancedBlendPassCount++;
+		#end
+
+		var compositor = compositeFilter;
+		var rawSourceTexture:RenderTexture = null;
+		var backdropTexture:RenderTexture = null;
+		var sourceTexture:Texture = useSourceCache ? cachedContainer._sourceCacheTexture : null;
+		var sourceTranslation = getMatrixAtDepth(depth + 18);
+		var finalTransform = getMatrixAtDepth(depth + 19);
+		var backdropRect = getRectAtDepth(depth + 20);
+		var caughtError:Dynamic = null;
+		var sourceRenderTargetPushed:Bool = false;
+
+		try
+		{
+			backdropTexture = compositor.getCacheTexture(object.runtime, backdropWidth, backdropHeight);
+			if (!useSourceCache)
+			{
+				rawSourceTexture = compositor.getCacheTexture(object.runtime, sourceWidth, sourceHeight);
+			}
+
+			finishCompositeBarrier(context);
+			#if advanced_stats
+			advancedBlendBackdropCopyCount++;
+			#end
+			context.copyCurrentRenderTargetToTexture(backdropTexture, backdropBounds, backdropRect);
+
+			if (!useSourceCache || filter != null)
+			{
+				if (rawSourceTexture == null)
+				{
+					rawSourceTexture = compositor.getCacheTexture(object.runtime, sourceWidth, sourceHeight);
+				}
+
+				sourceTranslation.setTo(filterScale, 0.0, 0.0, filterScale, -bounds.x * filterScale, -bounds.y * filterScale);
+				context.pushRenderTarget(rawSourceTexture.renderTarget, offscreenViewport.setTo(0, 0, sourceWidth, sourceHeight, 1.0), 0x000000, 0.0, true);
+				sourceRenderTargetPushed = true;
+
+				if (useSourceCache)
+				{
+					var sourceTransform = getMatrixAtDepth(depth + 22);
+					sourceTransform.setTo(
+						filterScale,
+						0.0,
+						0.0,
+						filterScale,
+						(cachedSourceBounds.x - bounds.x) * filterScale,
+						(cachedSourceBounds.y - bounds.y) * filterScale
+					);
+					context.drawTexturedQuad(sourceTransform, cachedSourceBounds.width, cachedSourceBounds.height, 1.0, BlendMode.NORMAL, sourceTexture);
+					#if telemetry
+					recordDirectDrawGroup("source_cache_quad", BlendMode.NORMAL, 1, 4, 6, false, null, sourceTexture, null, "source cache");
+					#end
+				}
+				else
+				{
+					var previousIgnoredCompositeRoot = ignoredCompositeRoot;
+					var previousRenderBlendOverride = object.__renderBlendOverride;
+					ignoredCompositeRoot = object;
+					object.__renderBlendOverride = BlendMode.NORMAL;
+					try
+					{
+						drawObject(object, context, sourceTranslation, 1.0, depth, true, true);
+					}
+					catch (error:Dynamic)
+					{
+						ignoredCompositeRoot = previousIgnoredCompositeRoot;
+						object.__renderBlendOverride = previousRenderBlendOverride;
+						throw error;
+					}
+					ignoredCompositeRoot = previousIgnoredCompositeRoot;
+					object.__renderBlendOverride = previousRenderBlendOverride;
+				}
+
+				finishCompositeBarrier(context);
+				context.popRenderTarget();
+				sourceRenderTargetPushed = false;
+				sourceTexture = rawSourceTexture;
+			}
+
+			if (filter != null)
+			{
+				sourceTexture = filter.process(context, object.runtime, rawSourceTexture, sourceWidth, sourceHeight);
+				compositor.releaseCacheTexture(rawSourceTexture);
+				rawSourceTexture = null;
+			}
+
+			compositor.configure(mode, backdropTexture, backdropRect);
+			finalTransform.copyFrom(worldTransform);
+			appendTranslation(finalTransform, bounds.x, bounds.y);
+			var finalAlpha = object.alpha > 0.0 ? worldAlpha / object.alpha : worldAlpha;
+			context.drawFilteredQuad(finalTransform, bounds.width, bounds.height, finalAlpha, BlendMode.NONE, sourceTexture, compositor);
+			#if telemetry
+			recordDirectDrawGroup("composite_quad", BlendMode.NONE, 1, 4, 6, false, null, sourceTexture, null, "backdrop composite");
+			#end
+		}
+		catch (error:Dynamic)
+		{
+			caughtError = error;
+		}
+
+		compositor.clearBackdrop();
+		if (sourceRenderTargetPushed)
+		{
+			finishCompositeBarrier(context);
+			context.popRenderTarget();
+		}
+		if (filter != null && sourceTexture != null && sourceTexture != rawSourceTexture)
+		{
+			filter.releaseCacheTexture(sourceTexture);
+		}
+		if (rawSourceTexture != null)
+		{
+			compositor.releaseCacheTexture(rawSourceTexture);
+		}
+		if (backdropTexture != null)
+		{
+			compositor.releaseCacheTexture(backdropTexture);
+		}
+		#if advanced_stats
+		advancedBlendCompositeUs += nowUs() - compositeStartUs;
+		#end
+		if (caughtError != null)
+		{
+			throw caughtError;
+		}
+	}
+	#end
+
+	private function renderObjectContents(object:DisplayObject, context:RenderContext, world:Matrix, worldAlpha:Float, depth:Int, ignoreCurrentFilter:Bool,
+			?projection:Projection3D):Void
+	{
+		var renderKind = object._renderKind;
+		var projectedSprite:Sprite = renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
+		var flattened = object._flattenTexture != null;
+		var filter = !ignoreCurrentFilter && !flattened ? object.filter : null;
+		var blendMode = object != ignoredCompositeRoot ? object.blendMode : BlendMode.NORMAL;
+		if (projection != null || (projectedSprite != null && !projectedSprite.isFlat))
+		{
+			filter = null;
+			blendMode = BlendMode.NORMAL;
+		}
+
+		#if !disable_advanced_compositing
+		if (BlendMode.requiresBackdrop(blendMode))
+		{
+			finishCompositeBarrier(context);
+			drawCompositeObject(object, blendMode, filter, context, world, worldAlpha, depth + 1);
+			return;
+		}
+		#end
+
+		if (filter != null)
+		{
+			finishFilterBarrier(context);
+			drawFilteredObject(object, filter, context, world, worldAlpha, depth + 1);
+			return;
+		}
+
+		if (flattened)
+		{
+			finishFlattenedSnapshotBarrier(context);
+			drawFlattenedSnapshot(object, context, world, worldAlpha, object.__getRenderBlendMode(), depth + 1);
+			return;
+		}
+
+		var tileMap:TileMap = renderKind == DisplayObject.KIND_TILE_MAP ? cast object : null;
+		var tileMapView:TileMapView = renderKind == DisplayObject.KIND_TILE_MAP_VIEW ? cast object : null;
+		var canvas:Canvas = renderKind == DisplayObject.KIND_CANVAS ? cast object : null;
+		var renderView:RenderView = renderKind == DisplayObject.KIND_RENDER_VIEW ? cast object : null;
+		var video:Video = renderKind == DisplayObject.KIND_VIDEO ? cast object : null;
+		if (tileMap != null)
+		{
+			tileMap.__enqueue(batchProcessor, context, world, worldAlpha, currentViewRect, projection);
+			return;
+		}
+		if (tileMapView != null)
+		{
+			tileMapView.__enqueue(batchProcessor, context, world, worldAlpha, currentViewRect, projection);
+			return;
+		}
+		if (canvas != null)
+		{
+			canvas.__enqueue(batchProcessor, context, world, worldAlpha, projection);
+			return;
+		}
+		if (renderView != null)
+		{
+			finishRenderViewBarrier(context);
+			renderView.__render(context, world, worldAlpha, resolveRenderViewDirectViewport(renderView, world, worldAlpha, projection));
+			#if telemetry
+			recordOpaqueDirectDrawGroup("render_view", renderView.__getRenderBlendMode(), 1, "RenderView");
+			#end
+			finishRenderViewBarrier(context);
+			return;
+		}
+		if (video != null)
+		{
+			finishVideoBarrier(context);
+			video.__render(context, world, worldAlpha, projection);
+			#if telemetry
+			recordOpaqueDirectDrawGroup("video", video.__getRenderBlendMode(), 1, projection != null ? "projected video" : "video");
+			#end
+			finishVideoBarrier(context);
+			return;
+		}
+
+		var mesh:Mesh = renderKind == DisplayObject.KIND_MESH ? cast object : null;
+		if (mesh != null)
+		{
+			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+			if (canUseStandaloneMeshBatchFastPath(meshBatch, projection))
+			{
+				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+				finishStandaloneMeshBarrier(context);
+				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+				#if telemetry
+				recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices,
+					meshBatch.numIndices, false, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null, "standalone mesh batch");
+				#end
+			}
+			else if (meshBatch != null && meshBatch.__usesPacketMeshes())
+			{
+				meshBatch.__enqueuePackets(batchProcessor, world, worldAlpha, projection, context);
+			}
+			else if (projection != null) batchProcessor.addMeshProjected(mesh, world, worldAlpha, projection, context);
+			else batchProcessor.addMesh(mesh, world, worldAlpha, context);
+		}
+
+		var container:DisplayObjectContainer = (renderKind == DisplayObject.KIND_CONTAINER || renderKind == DisplayObject.KIND_PROJECTED_SPRITE) ? cast object : null;
+		if (container != null)
+		{
+			if (drawSourceCachedContainer(container, context, world, worldAlpha, depth + 1, projection))
+			{
+				return;
+			}
+
+			drawContainerChildren(container, context, world, worldAlpha, depth, projection);
+		}
+	}
+
+	private inline function drawContainerChildren(container:DisplayObjectContainer, context:RenderContext, world:Matrix, worldAlpha:Float, depth:Int, ?projection:Projection3D):Void
+	{
+		var children = container.__getChildrenUnsafe();
+		var childIndex = 0;
+		var childCount = children.length;
+		while (childIndex < childCount)
+		{
+			var child = children[childIndex];
+			drawObject(child, context, world, worldAlpha, depth + 1, false, false, projection);
+			childIndex++;
+		}
+	}
+
+	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void
+	{
+		#if telemetry
+		withTelemetryObject(object, depth, function()
+		{
+		#end
+		if (!object.visible || object.alpha <= 0.0) return;
+		var flattened = object._flattenTexture != null;
+
+		var world = getMatrixAtDepth(depth);
+		var renderKind = object._renderKind;
+		var projectedSprite:Sprite = renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
+		var activeProjection = projection;
+		if (projectedSprite != null && !projectedSprite.isFlat)
+		{
+			world.identity();
+			if (activeProjection == null) activeProjection = getProjectionAtDepth(depth).configureRoot(projectedSprite, parentTransform);
+			else activeProjection = getProjectionAtDepth(depth).configureNested(projectedSprite, activeProjection, parentTransform);
+			if (activeProjection.shouldCull(projectedSprite.cullMode)) return;
+		}
+		else
+		{
+			object.__copyConcatenatedMatrix(parentTransform, world);
+		}
+
+		var worldAlpha = parentAlpha * object.alpha;
+		var clipRect = !flattened ? object.clipRect : null;
+		if (clipRect != null)
+		{
+			finishClipRectBarrier(context);
+			context.pushClipRect(activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth)));
+		}
+
+		if (flattened)
+		{
+			finishFlattenedSnapshotBarrier(context);
+			drawFlattenedSnapshot(object, context, world, worldAlpha, BlendMode.NORMAL, depth + 1);
+			if (clipRect != null)
+			{
+				finishClipRectBarrier(context);
+				context.popClipRect();
+			}
+			return;
+		}
+
+		var tileMap:TileMap = renderKind == DisplayObject.KIND_TILE_MAP ? cast object : null;
+		var tileMapView:TileMapView = renderKind == DisplayObject.KIND_TILE_MAP_VIEW ? cast object : null;
+		var canvas:Canvas = renderKind == DisplayObject.KIND_CANVAS ? cast object : null;
+		var renderView:RenderView = renderKind == DisplayObject.KIND_RENDER_VIEW ? cast object : null;
+		var video:Video = renderKind == DisplayObject.KIND_VIDEO ? cast object : null;
+		if (tileMap != null)
+		{
+			tileMap.__enqueue(batchProcessor, context, world, worldAlpha, currentViewRect, activeProjection);
+		}
+		else if (tileMapView != null)
+		{
+			tileMapView.__enqueue(batchProcessor, context, world, worldAlpha, currentViewRect, activeProjection);
+		}
+		else if (canvas != null)
+		{
+			canvas.__enqueue(batchProcessor, context, world, worldAlpha, activeProjection);
+		}
+		else if (renderView != null)
+		{
+			finishRenderViewBarrier(context);
+			renderView.__render(context, world, worldAlpha);
+			#if telemetry
+			recordOpaqueDirectDrawGroup("render_view", renderView.__getRenderBlendMode(), 1, "RenderView");
+			#end
+			finishRenderViewBarrier(context);
+		}
+		else if (video != null)
+		{
+			finishVideoBarrier(context);
+			video.__render(context, world, worldAlpha, activeProjection);
+			#if telemetry
+			recordOpaqueDirectDrawGroup("video", video.__getRenderBlendMode(), 1, activeProjection != null ? "projected video" : "video");
+			#end
+			finishVideoBarrier(context);
+		}
+
+		var mesh:Mesh = renderKind == DisplayObject.KIND_MESH ? cast object : null;
+		if (mesh != null)
+		{
+			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+			if (canUseStandaloneMeshBatchFastPath(meshBatch, activeProjection))
+			{
+				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+				finishStandaloneMeshBarrier(context);
+				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+				#if telemetry
+				recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices,
+					meshBatch.numIndices, activeProjection != null, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null,
+					"standalone mesh batch");
+				#end
+			}
+			else if (meshBatch != null && meshBatch.__usesPacketMeshes())
+			{
+				meshBatch.__enqueuePackets(batchProcessor, world, worldAlpha, activeProjection, context);
+			}
+			else if (activeProjection != null) batchProcessor.addMeshProjected(mesh, world, worldAlpha, activeProjection, context);
+			else batchProcessor.addMesh(mesh, world, worldAlpha, context);
+		}
+
+		var container:DisplayObjectContainer = (renderKind == DisplayObject.KIND_CONTAINER || renderKind == DisplayObject.KIND_PROJECTED_SPRITE) ? cast object : null;
+		if (container != null)
+		{
+			if (drawSourceCachedContainer(container, context, world, worldAlpha, depth + 1, activeProjection, true))
+			{
+				if (clipRect != null)
+				{
+					finishClipRectBarrier(context);
+					context.popClipRect();
+				}
+				return;
+			}
+
+			var children = container.__getChildrenUnsafe();
+			var childIndex = 0;
+			var childCount = children.length;
+			while (childIndex < childCount)
+			{
+				var child = children[childIndex];
+				drawMaskTree(child, context, world, worldAlpha, depth + 1, activeProjection);
+				childIndex++;
+			}
+		}
+
+		if (clipRect != null)
+		{
+			finishClipRectBarrier(context);
+			context.popClipRect();
+		}
+		#if telemetry
+		});
+		#end
+	}
+
+	#if telemetry
+	private inline function beginTelemetryFrame():Void
+	{
+		if (!telemetryDetailCaptureEnabled)
+		{
+			stats.batchGroups.resize(0);
+			batchProcessor.endTelemetryCapture();
+			return;
+		}
+		telemetryCapture.reset();
+		batchProcessor.beginTelemetryCapture(telemetryCapture);
+	}
+
+	private inline function finalizeTelemetryFrame():Void
+	{
+		if (telemetryDetailCaptureEnabled)
+		{
+			stats.batchGroups = telemetryCapture.copyGroups();
+			batchProcessor.endTelemetryCapture();
+		}
+		else
+		{
+			stats.batchGroups.resize(0);
+		}
+	}
+
+	private function withTelemetryObject<T>(object:DisplayObject, depth:Int, callback:Void->T):T
+	{
+		if (telemetryCapture == null || !telemetryDetailCaptureEnabled) return callback();
+
+		telemetryCapture.pushObject(object, depth);
+		var caughtError:Dynamic = null;
+		var result:T = null;
+		try
+		{
+			result = callback();
+		}
+		catch (error:Dynamic)
+		{
+			caughtError = error;
+		}
+		telemetryCapture.popObject();
+		if (caughtError != null) throw caughtError;
+		return result;
+	}
+
+	private inline function recordDirectDrawGroup(kind:String, blendMode:BlendMode, quadCount:Int, vertexCount:Int, indexCount:Int, projected:Bool,
+			material:Material, ?texture:Texture, ?textures:Array<Texture>, ?detail:String):Void
+	{
+		if (telemetryCapture == null || !telemetryDetailCaptureEnabled) return;
+		var textureItems:Array<gx.rendering._internal.RenderBatchTextureTelemetry> = [];
+		if (textures != null)
+		{
+			for (candidate in textures)
+			{
+				var info = RenderTelemetryCapture.captureTexture(candidate);
+				if (info != null) textureItems.push(info);
+			}
+		}
+		else if (texture != null)
+		{
+			var info = RenderTelemetryCapture.captureTexture(texture);
+			if (info != null) textureItems.push(info);
+		}
+		telemetryCapture.recordDirectGroup(kind, "DIRECT", blendMode, quadCount, vertexCount, indexCount, projected,
+			RenderTelemetryCapture.describeMaterial(material), textureItems.length, textureItems.length, null, textureItems, detail);
+	}
+
+	private inline function recordOpaqueDirectDrawGroup(kind:String, blendMode:BlendMode, quadCount:Int, detail:String):Void
+	{
+		if (telemetryCapture == null || !telemetryDetailCaptureEnabled) return;
+		telemetryCapture.recordDirectGroup(kind, "DIRECT", blendMode, quadCount, quadCount * 4, quadCount * 6, false, "opaque", 0, 0, null, [], detail);
+	}
+
+	private static function describeClassInstance(value:Dynamic, fallback:String):String
+	{
+		if (value == null) return fallback;
+		var cls = Type.getClass(value);
+		var className = cls != null ? Type.getClassName(cls) : null;
+		if (className == null || className.length == 0) return fallback;
+		var lastDot = className.lastIndexOf(".");
+		return lastDot >= 0 ? className.substr(lastDot + 1) : className;
+	}
+	#end
+
+	private inline function getMatrixAtDepth(depth:Int):Matrix
+	{
+		while (matrixStack.length <= depth)
+		{
+			matrixStack.push(new Matrix());
+		}
+
+		return matrixStack[depth];
+	}
+
+	private inline function getPointAtDepth(depth:Int):Point
+	{
+		while (pointStack.length <= depth)
+		{
+			pointStack.push(new Point());
+		}
+
+		return pointStack[depth];
+	}
+
+	private inline function getRectAtDepth(depth:Int):Rectangle
+	{
+		while (rectStack.length <= depth)
+		{
+			rectStack.push(new Rectangle());
+		}
+
+		return rectStack[depth];
+	}
+
+	private inline function getProjectionAtDepth(depth:Int):Projection3D
+	{
+		while (projectionStack.length <= depth)
+		{
+			projectionStack.push(new Projection3D());
+		}
+
+		return projectionStack[depth];
+	}
+
+	private inline function prependMatrix(parent:Matrix, child:Matrix):Void
+	{
+		var a = child.a;
+		var b = child.b;
+		var c = child.c;
+		var d = child.d;
+		var tx = child.tx;
+		var ty = child.ty;
+
+		child.setTo(
+			parent.a * a + parent.c * b,
+			parent.b * a + parent.d * b,
+			parent.a * c + parent.c * d,
+			parent.b * c + parent.d * d,
+			parent.a * tx + parent.c * ty + parent.tx,
+			parent.b * tx + parent.d * ty + parent.ty
+		);
+	}
+
+	private inline function appendTranslation(matrix:Matrix, x:Float, y:Float):Void
+	{
+		matrix.tx += matrix.a * x + matrix.c * y;
+		matrix.ty += matrix.b * x + matrix.d * y;
+	}
+
+	private function drawFlattenedSnapshot(object:DisplayObject, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, blendMode:BlendMode, depth:Int):Void
+	{
+		var flattenTexture = object._flattenTexture;
+		if (flattenTexture == null) return;
+
+		var flattenBounds = object._flattenBounds;
+		if (flattenBounds.width <= 0.0 || flattenBounds.height <= 0.0) return;
+
+		var finalTransform = getMatrixAtDepth(depth);
+		finalTransform.copyFrom(worldTransform);
+		appendTranslation(finalTransform, flattenBounds.x, flattenBounds.y);
+		batchProcessor.addTexturedQuad(flattenTexture, finalTransform, flattenBounds.width, flattenBounds.height, worldAlpha, blendMode, context);
+	}
+
+	private function transformRectangle(transform:Matrix, rect:Rectangle, out:Rectangle):Rectangle
+	{
+		var topLeft = transform.transformPoint(rect.x, rect.y, getPointAtDepth(0));
+		var topRight = transform.transformPoint(rect.right, rect.y, getPointAtDepth(1));
+		var bottomRight = transform.transformPoint(rect.right, rect.bottom, getPointAtDepth(2));
+		var bottomLeft = transform.transformPoint(rect.x, rect.bottom, getPointAtDepth(3));
+
+		var minX = Math.min(Math.min(topLeft.x, topRight.x), Math.min(bottomRight.x, bottomLeft.x));
+		var minY = Math.min(Math.min(topLeft.y, topRight.y), Math.min(bottomRight.y, bottomLeft.y));
+		var maxX = Math.max(Math.max(topLeft.x, topRight.x), Math.max(bottomRight.x, bottomLeft.x));
+		var maxY = Math.max(Math.max(topLeft.y, topRight.y), Math.max(bottomRight.y, bottomLeft.y));
+		return out.setTo(minX, minY, maxX - minX, maxY - minY);
+	}
+
+	private function getRectangularMaskBounds(mask:DisplayObject, parentTransform:Matrix, depth:Int, ?projection:Projection3D, ?out:Rectangle):Rectangle
+	{
+		if (projection != null || mask == null || !mask.visible || mask.alpha <= 0.0) return null;
+		if (mask.clipRect != null || mask._renderKind != DisplayObject.KIND_MESH) return null;
+		if (out == null) out = tempMaskBounds;
+
+		var mesh:Mesh = cast mask;
+		var material = mesh.material;
+		if (material == null || material.texture != null) return null;
+		if (!mesh.supportsFastQuadRendering()) return null;
+
+		var world = getMatrixAtDepth(depth);
+		mask.__copyConcatenatedMatrix(parentTransform, world);
+		if (!isAxisAlignedMaskTransform(world)) return null;
+
+		var maskBounds = mask.getLocalBounds(out);
+		if (maskBounds.width <= 0.0 || maskBounds.height <= 0.0) return null;
+
+		maskBounds = transformRectangle(world, maskBounds, out);
+		return maskBounds.width > 0.0 && maskBounds.height > 0.0 ? maskBounds : null;
+	}
+
+	private function getIsolatedMaskBounds(mask:DisplayObject, parentTransform:Matrix, depth:Int, ?projection:Projection3D, ?out:Rectangle):Rectangle
+	{
+		if (projection != null || mask._renderKind == DisplayObject.KIND_PROJECTED_SPRITE) return null;
+		if (out == null) out = tempMaskBounds;
+
+		var maskBounds = mask.getLocalBounds(out);
+		var maskClipRect = mask.clipRect;
+		if (maskClipRect != null)
+		{
+			maskBounds = maskBounds.intersection(maskClipRect, out);
+		}
+
+		if (maskBounds.width <= 0.0 || maskBounds.height <= 0.0) return null;
+
+		var world = getMatrixAtDepth(depth);
+		mask.__copyConcatenatedMatrix(parentTransform, world);
+		maskBounds = transformRectangle(world, maskBounds, out);
+		return maskBounds.width > 0.0 && maskBounds.height > 0.0 ? maskBounds : null;
+	}
+
+	private inline function isAxisAlignedMaskTransform(matrix:Matrix):Bool
+	{
+		return (isNearZero(matrix.a) && isNearZero(matrix.d)) || (isNearZero(matrix.b) && isNearZero(matrix.c));
+	}
+
+	private function resolveRenderViewDirectViewport(renderView:RenderView, world:Matrix, worldAlpha:Float, ?projection:Projection3D):Viewport
+	{
+		if (renderView == null || !renderView.__wantsDirectRender() || !renderView.directSupported) return null;
+		if (projection != null) return null;
+		if (renderView.__getRenderBlendMode() != BlendMode.NORMAL) return null;
+		if (!isNearZero(world.b) || !isNearZero(world.c)) return null;
+		if (world.a <= 0.0 || world.d <= 0.0) return null;
+		if (!isNearZero(world.a - world.d)) return null;
+		if (!isNearZero(worldAlpha - 1.0)) return null;
+		if (renderView.viewWidth <= 0.0 || renderView.viewHeight <= 0.0) return null;
+		if (activeViewport.width <= 0 || activeViewport.height <= 0) return null;
+
+		var pixelX = activeViewport.x + Std.int(Math.floor(world.tx));
+		var pixelWidth = Std.int(Math.ceil(renderView.viewWidth * world.a));
+		var pixelHeight = Std.int(Math.ceil(renderView.viewHeight * world.d));
+		var pixelY = activeViewport.y + activeViewport.height - Std.int(Math.ceil(world.ty + renderView.viewHeight * world.d));
+		if (pixelWidth <= 0 || pixelHeight <= 0) return null;
+		if (pixelX < activeViewport.x || pixelY < activeViewport.y) return null;
+		if (pixelX + pixelWidth > activeViewport.x + activeViewport.width) return null;
+		if (pixelY + pixelHeight > activeViewport.y + activeViewport.height) return null;
+		return renderViewViewport.setTo(pixelX, pixelY, pixelWidth, pixelHeight, activeViewport.pixelRatio);
+	}
+
+	private inline function isNearZero(value:Float, epsilon:Float = 0.0001):Bool
+	{
+		return Math.abs(value) <= epsilon;
+	}
+
+	private inline function extendRectangleToWholePixels(rect:Rectangle, scaleFactor:Float):Void
+	{
+		if (rect == null || scaleFactor <= 0.0) return;
+
+		var left = Math.floor(rect.x * scaleFactor) / scaleFactor;
+		var top = Math.floor(rect.y * scaleFactor) / scaleFactor;
+		var right = Math.ceil(rect.right * scaleFactor) / scaleFactor;
+		var bottom = Math.ceil(rect.bottom * scaleFactor) / scaleFactor;
+		rect.setTo(left, top, right - left, bottom - top);
+	}
+
+	private inline function snappedPixelLength(length:Float, scaleFactor:Float):Int
+	{
+		if (scaleFactor <= 0.0) return Math.ceil(length);
+		var pixels = Math.round(length * scaleFactor);
+		return pixels > 0 ? pixels : 1;
+	}
+
+	private inline function canReuseScene(sceneRevision:Int, viewport:Viewport, hostTransform:Matrix):Bool
+	{
+		return sceneRevision == lastRenderedSceneRevision
+			&& matricesEqual(hostTransform, lastRenderedHostTransform)
+			&& viewportEquals(viewport, lastRenderedViewport);
+	}
+
+	private inline function copyViewport(target:Viewport, source:Viewport):Void
+	{
+		target.x = source.x;
+		target.y = source.y;
+		target.width = source.width;
+		target.height = source.height;
+		target.pixelRatio = source.pixelRatio;
+	}
+
+	private inline function matricesEqual(left:Matrix, right:Matrix):Bool
+	{
+		return left.a == right.a
+			&& left.b == right.b
+			&& left.c == right.c
+			&& left.d == right.d
+			&& left.tx == right.tx
+			&& left.ty == right.ty;
+	}
+
+	private inline function viewportEquals(left:Viewport, right:Viewport):Bool
+	{
+		return left.x == right.x
+			&& left.y == right.y
+			&& left.width == right.width
+			&& left.height == right.height
+			&& left.pixelRatio == right.pixelRatio;
+	}
+
+	private static inline function nowUs():Float
+	{
+		return TimeTools.nowMicroseconds();
+	}
+
+	#if advanced_stats
+	private inline function resetAdvancedBlendMetrics():Void
+	{
+		advancedBlendPassCount = 0;
+		advancedBlendBackdropCopyCount = 0;
+		advancedBlendCompositeUs = 0.0;
+	}
+
+	private inline function applyAdvancedBlendMetrics(target:RenderPhaseMetrics):Void
+	{
+		target.advancedBlendPassCount = advancedBlendPassCount;
+		target.advancedBlendBackdropCopyCount = advancedBlendBackdropCopyCount;
+		target.advancedBlendCompositeUs = advancedBlendCompositeUs;
+	}
+	#end
+}
