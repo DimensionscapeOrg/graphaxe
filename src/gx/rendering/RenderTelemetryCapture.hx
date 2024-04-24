@@ -1,0 +1,287 @@
+#if telemetry
+package gx.rendering;
+
+import StringTools;
+import gx.display.DisplayObject;
+import gx.display.DisplayObjectContainer;
+import gx.display.BlendMode;
+import gx.rendering._internal.RenderBatchGroupTelemetry;
+import gx.rendering._internal.RenderBatchSourceTelemetry;
+import gx.rendering._internal.RenderBatchTextureTelemetry;
+import gx.textures.Texture;
+import gx.textures.TextureArrayFamily;
+
+/**
+ * Telemetry-only render capture that records draw-call groups and their contributing display
+ * objects.
+ */
+@:dox(hide)
+class RenderTelemetryCapture
+{
+	/** Captured draw-call groups for the current frame. */
+	public var groups(default, null):Array<RenderBatchGroupTelemetry>;
+
+	private var nextDrawIndex:Int = 1;
+	private var sourceStack:Array<RenderBatchSourceTelemetry>;
+
+	/** Creates an empty render-telemetry capture. */
+	public function new()
+	{
+		groups = [];
+		sourceStack = [];
+	}
+
+	/** Clears the current frame snapshot. */
+	public function reset():Void
+	{
+		groups.resize(0);
+		sourceStack.resize(0);
+		nextDrawIndex = 1;
+	}
+
+	/** Pushes the current display object as the active telemetry source. */
+	public function pushObject(object:DisplayObject, depth:Int):Void
+	{
+		sourceStack.push(buildSource(object, depth));
+	}
+
+	/** Pops the last active display object source. */
+	public inline function popObject():Void
+	{
+		if (sourceStack.length > 0) sourceStack.pop();
+	}
+
+	/** Returns a stable copy of the current source descriptor. */
+	public function snapshotCurrentSource():RenderBatchSourceTelemetry
+	{
+		if (sourceStack.length == 0) return buildFallbackSource();
+		return sourceStack[sourceStack.length - 1].clone();
+	}
+
+	/** Creates an empty contribution map for one pending draw group. */
+	public inline function createContributionMap():Map<String, RenderBatchSourceTelemetry>
+	{
+		return new Map();
+	}
+
+	/** Records contribution from the current active source into one pending draw group. */
+	public function addContribution(contributions:Map<String, RenderBatchSourceTelemetry>, orderedItems:Array<RenderBatchSourceTelemetry>, quads:Int, vertices:Int,
+			indices:Int):Void
+	{
+		addContributionFromSource(contributions, orderedItems, sourceStack.length > 0 ? sourceStack[sourceStack.length - 1] : null, quads, vertices, indices);
+	}
+
+	/** Records contribution from an explicit source snapshot into one pending draw group. */
+	public function addContributionFromSource(contributions:Map<String, RenderBatchSourceTelemetry>, orderedItems:Array<RenderBatchSourceTelemetry>,
+			source:RenderBatchSourceTelemetry, quads:Int, vertices:Int, indices:Int):Void
+	{
+		if (contributions == null || orderedItems == null) return;
+		var resolvedSource = source != null ? source : buildFallbackSource();
+		var sourceKey:String = resolvedSource.key;
+		var item = contributions.get(sourceKey);
+		if (item == null)
+		{
+			item = new RenderBatchSourceTelemetry(sourceKey, resolvedSource.label, resolvedSource.type, resolvedSource.shortType, resolvedSource.name,
+				resolvedSource.depth, resolvedSource.path, resolvedSource.pathKeys, resolvedSource.pathTypes, resolvedSource.pathText);
+			contributions.set(sourceKey, item);
+			orderedItems.push(item);
+		}
+
+		item.submissions += 1;
+		item.quads += quads > 0 ? quads : 0;
+		item.vertices += vertices > 0 ? vertices : 0;
+		item.indices += indices > 0 ? indices : 0;
+	}
+
+	/** Commits a buffered batch draw group to the current frame. */
+	public function commitBufferedGroup(kind:String, batchMode:TextureBatchMode, blendMode:BlendMode, quadCount:Int, vertexCount:Int, indexCount:Int, projected:Bool,
+			materialLabel:String, textureSlotCount:Int, textureSlotCapacity:Int, splitReason:String, textureItems:Array<RenderBatchTextureTelemetry>,
+			sourceItems:Array<RenderBatchSourceTelemetry>):Void
+	{
+		groups.push(new RenderBatchGroupTelemetry(nextDrawIndex++, kind, Std.string(batchMode), blendMode != null ? Std.string(blendMode) : "UNKNOWN",
+			quadCount, vertexCount, indexCount, projected, materialLabel, textureSlotCount, textureSlotCapacity, splitReason, textureLabelsFromItems(textureItems),
+			textureItems, null, sourceItems));
+	}
+
+	/** Commits a direct one-call draw group to the current frame. */
+	public function recordDirectGroup(kind:String, batchMode:String, blendMode:BlendMode, quadCount:Int, vertexCount:Int, indexCount:Int, projected:Bool,
+			materialLabel:String, textureSlotCount:Int, textureSlotCapacity:Int, ?splitReason:String, ?textureItems:Array<RenderBatchTextureTelemetry>,
+			?detail:String, ?source:RenderBatchSourceTelemetry):Void
+	{
+		var contributions = createContributionMap();
+		var orderedItems:Array<RenderBatchSourceTelemetry> = [];
+		addContributionFromSource(contributions, orderedItems, source, quadsOrFallback(quadCount, vertexCount, indexCount), vertexCount, indexCount);
+		groups.push(new RenderBatchGroupTelemetry(nextDrawIndex++, kind, batchMode, blendMode != null ? Std.string(blendMode) : "UNKNOWN", quadCount,
+			vertexCount, indexCount, projected, materialLabel, textureSlotCount, textureSlotCapacity, splitReason, textureLabelsFromItems(textureItems),
+			textureItems, detail, orderedItems));
+	}
+
+	/** Returns a stable copy of all currently captured draw groups. */
+	public function copyGroups():Array<RenderBatchGroupTelemetry>
+	{
+		return RenderBatchGroupTelemetry.cloneArray(groups);
+	}
+
+	/** Describes a material in compact user-facing form. */
+	public static function describeMaterial(material:Material):String
+	{
+		if (material == null) return "none";
+		var className = Type.getClassName(Type.getClass(material));
+		return shortTypeName(className);
+	}
+
+	/** Describes a single texture. */
+	public static function describeTexture(texture:Texture):String
+	{
+		var info = captureTexture(texture);
+		return info != null ? info.label : "none";
+	}
+
+	/** Describes a texture-array family. */
+	public static function describeArrayFamily(family:TextureArrayFamily):String
+	{
+		var info = captureArrayFamily(family);
+		return info != null ? info.label : "TextureArrayFamily";
+	}
+
+	public static function captureTexture(texture:Texture):RenderBatchTextureTelemetry
+	{
+		if (texture == null || texture.data == null) return null;
+
+		var renderTarget = texture.data.renderTarget != null;
+		var prefix = renderTarget ? "RenderTexture" : "Texture";
+		var size = texture.nativeWidth + "x" + texture.nativeHeight;
+		var regionX:Null<Float> = null;
+		var regionY:Null<Float> = null;
+		var regionWidth:Null<Float> = null;
+		var regionHeight:Null<Float> = null;
+		var region = "";
+		if (texture.region != null && (texture.region.x != 0.0 || texture.region.y != 0.0 || texture.region.width != texture.width || texture.region.height != texture.height))
+		{
+			regionX = texture.region.x;
+			regionY = texture.region.y;
+			regionWidth = texture.region.width;
+			regionHeight = texture.region.height;
+			region = " region(" + trimFloat(texture.region.x) + "," + trimFloat(texture.region.y) + " "
+				+ trimFloat(texture.region.width) + "x" + trimFloat(texture.region.height) + ")";
+		}
+		return new RenderBatchTextureTelemetry(prefix + " " + size + region, renderTarget ? "render_texture" : "texture", texture.nativeWidth,
+			texture.nativeHeight, regionX, regionY, regionWidth, regionHeight, texture.rotated, texture.scale, renderTarget);
+	}
+
+	public static function captureArrayFamily(family:TextureArrayFamily):RenderBatchTextureTelemetry
+	{
+		if (family == null) return null;
+		return new RenderBatchTextureTelemetry("TextureArrayFamily(" + family.id + ", " + family.layerCount + " layers)", "texture_array_family", family.width,
+			family.height, null, null, null, null, false, 1.0, false, family.id, family.layerCount);
+	}
+
+	private static function buildSource(object:DisplayObject, depth:Int):RenderBatchSourceTelemetry
+	{
+		if (object == null) return buildFallbackSource();
+
+		var path:Array<String> = [];
+		var pathKeys:Array<String> = [];
+		var pathTypes:Array<String> = [];
+		var current:DisplayObject = object;
+		while (current != null)
+		{
+			path.unshift(buildSegmentLabel(current));
+			pathKeys.unshift(buildSegmentKey(current));
+			pathTypes.unshift(shortTypeName(Type.getClassName(Type.getClass(current))));
+			current = current.parent;
+		}
+
+		var className = Type.getClassName(Type.getClass(object));
+		var shortType = shortTypeName(className);
+		var name = object.name != null && object.name.length > 0 ? object.name : null;
+		var pathText = path.join(" / ");
+		return new RenderBatchSourceTelemetry(pathKeys.join("/") + "|" + className + "|" + depth, name != null ? name : shortType, className, shortType, name,
+			depth, path, pathKeys, pathTypes, pathText);
+	}
+
+	private static function buildFallbackSource():RenderBatchSourceTelemetry
+	{
+		return new RenderBatchSourceTelemetry("unknown", "unknown", "unknown", "unknown", null, -1, ["unknown"], ["unknown"], ["unknown"], "unknown");
+	}
+
+	private static function buildSegmentLabel(object:DisplayObject):String
+	{
+		if (object == null) return "unknown";
+		var className = Type.getClassName(Type.getClass(object));
+		var shortType = shortTypeName(className);
+		if (object.name != null && object.name.length > 0) return object.name;
+
+		var parent:DisplayObjectContainer = object.parent;
+		if (parent != null)
+		{
+			var index = parent.getChildIndex(object);
+			if (index >= 0) return shortType + "#" + index;
+		}
+
+		return shortType;
+	}
+
+	private static function buildSegmentKey(object:DisplayObject):String
+	{
+		if (object == null) return "unknown";
+		var className = Type.getClassName(Type.getClass(object));
+		var shortType = shortTypeName(className);
+		var parent:DisplayObjectContainer = object.parent;
+		var index = parent != null ? parent.getChildIndex(object) : -1;
+		if (object.name != null && object.name.length > 0) return object.name + "|" + shortType + "|" + index;
+		return shortType + "|" + index;
+	}
+
+	private static function textureLabelsFromItems(textureItems:Array<RenderBatchTextureTelemetry>):Array<String>
+	{
+		var labels:Array<String> = [];
+		if (textureItems == null) return labels;
+		for (item in textureItems)
+		{
+			if (item != null && item.label != null) labels.push(item.label);
+		}
+		return labels;
+	}
+
+	private static function shortTypeName(className:String):String
+	{
+		if (className == null || className.length == 0) return "Unknown";
+		var lastDot = className.lastIndexOf(".");
+		return lastDot >= 0 ? className.substr(lastDot + 1) : className;
+	}
+
+	private static function clonePath(path:Array<String>):Array<String>
+	{
+		return path != null ? path.copy() : [];
+	}
+
+	private static function cloneStringArray(values:Array<String>):Array<String>
+	{
+		return values != null ? values.copy() : [];
+	}
+
+	private static inline function quadsOrFallback(quads:Int, vertices:Int, indices:Int):Int
+	{
+		if (quads > 0) return quads;
+		if (indices > 0) return Std.int(indices / 6);
+		if (vertices > 0) return Std.int(vertices / 4);
+		return 0;
+	}
+
+	private static function trimFloat(value:Float):String
+	{
+		var text = Std.string(value);
+		if (text.indexOf(".") < 0) return text;
+		while (StringTools.endsWith(text, "0"))
+		{
+			text = text.substr(0, text.length - 1);
+		}
+		if (StringTools.endsWith(text, "."))
+		{
+			text = text.substr(0, text.length - 1);
+		}
+		return text;
+	}
+}
+#end
