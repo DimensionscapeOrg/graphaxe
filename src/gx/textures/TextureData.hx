@@ -1,0 +1,365 @@
+package gx.textures;
+
+import haxe.ds.ObjectMap;
+import haxe.io.Bytes;
+import gx.rendering.RenderTarget;
+import gx.rendering.RenderContext;
+import gx.rendering.TextureHandle;
+import gx.math.Rectangle;
+import gx.textures._internal.PixelUpdateJournal;
+
+/**
+ * Shared native texture payload used by one or more {@link Texture} wrappers.
+ *
+ * Most users work with {@link Texture} instead of constructing `TextureData` directly. This type is
+ * mainly useful when you need explicit control over shared pixel payloads or render-target state.
+ */
+class TextureData
+{
+	/** Assigned texture-array family, if any. */
+	public var arrayFamily(default, null):TextureArrayFamily;
+	/** Assigned texture-array layer inside the family, or `-1` when unassigned. */
+	public var arrayFamilyLayer(default, null):Int = -1;
+	/** Optional compressed texture payload for ASTC or BC7 textures. */
+	public var compressed(default, null):CompressedTextureData;
+	/** Whether the payload has been disposed. */
+	public var disposed(default, null):Bool = false;
+	/** Permission for higher-level residency management. GX itself applies no policy. */
+	public var automaticBatching(default, set):Bool = true;
+	private function set_automaticBatching(value:Bool):Bool {
+		if(automaticBatching != value) { automaticBatching=value; if(placement!=null)placement.sourceChanged(); }
+		return value;
+	}
+	/** Producer consent to borrow another backing without changing existing array membership.
+	 * Authored families default to exclusive ownership. This is permission, not packing policy.
+	 */
+	public var allowFamilyPlacement(default, set):Bool = false;
+	private function set_allowFamilyPlacement(value:Bool):Bool {
+		if (allowFamilyPlacement != value) { allowFamilyPlacement=value; if(placement!=null)placement.sourceChanged(); }
+		return value;
+	}
+	/** Optional borrowed packed placement. Existing CPU UVs always remain source-relative. */
+	public var placement(default, null):TexturePlacement;
+	/** Monotonic pixel revision; publishers use it to avoid stale packed copies. */
+	public var contentRevision(get, never):Int;
+	private inline function get_contentRevision():Int return __revision;
+	/** Publish only outside rendering; caller owns placement/page lifetime and scene invalidation. */
+	public function setPlacement(value:TexturePlacement):Void {
+		if (value != null && (value.source != this || !value.valid))
+			throw new gx.errors.ArgumentError("Invalid texture placement publication.");
+		placement=value;
+	}
+	/**
+	 * Hint used by the batcher when deciding whether automatic multi-texture promotion should span
+	 * this payload boundary. Higher values make the renderer more likely to keep this texture in its
+	 * own batching band instead of opportunistically mixing it with lower-priority outsiders.
+	 */
+	public var multiBatchPriority(default, set):Int = 0;
+	/** Native texture width in pixels. */
+	public var width:Int;
+	/** Native texture height in pixels. */
+	public var height:Int;
+	/** CPU pixel bytes for uncompressed textures, when retained. */
+	public var pixels:Null<Bytes>;
+	/** Texture creation options associated with the payload. */
+	public var options(default, null):TextureOptions;
+	/** Whether the payload uses premultiplied alpha. */
+	public var premultipliedAlpha:Bool;
+	/** Render target when the payload is backed by offscreen rendering. */
+	public var renderTarget(default, null):RenderTarget;
+	@:allow(gx.display.BitmapData)
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:allow(gx.textures.TextureArrayFamily)
+	private var __context:RenderContext;
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:allow(gx.textures.TextureArrayFamily)
+	private var __contexts:ObjectMap<RenderContext, Bool>;
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
+	private var __revision:Int = 0;
+	private var __pixelUpdates:PixelUpdateJournal;
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	private var __textureHandle:TextureHandle;
+
+	/**
+	 * Creates native texture payload metadata.
+	 *
+	 * @param width Native texture width in pixels.
+	 * @param height Native texture height in pixels.
+	 * @param pixels Optional uncompressed RGBA pixel bytes.
+	 * @param premultipliedAlpha Whether the payload uses premultiplied alpha.
+	 * @param renderTarget Optional render target that owns the payload.
+	 * @param options Texture creation options.
+	 * @param compressed Optional compressed payload for ASTC or BC7 textures.
+	 */
+	public function new(width:Int, height:Int, ?pixels:Bytes, premultipliedAlpha:Bool = true, ?renderTarget:RenderTarget, ?options:TextureOptions,
+			?compressed:CompressedTextureData)
+	{
+		this.width = width;
+		this.height = height;
+		this.pixels = pixels;
+		this.compressed = compressed;
+		this.premultipliedAlpha = premultipliedAlpha;
+		this.renderTarget = renderTarget;
+		this.options = options != null ? options.clone() : new TextureOptions(1.0, false, premultipliedAlpha);
+		this.options.premultipliedAlpha = premultipliedAlpha;
+		if (this.compressed != null)
+		{
+			this.options.mipMapping = this.compressed.levels != null && this.compressed.levels.length > 1;
+		}
+	}
+
+	/** @return `true` when this payload represents a render target instead of a sampled image. */
+	public inline function isRenderTarget():Bool
+	{
+		return renderTarget != null;
+	}
+
+	/**
+	 * Returns whether the payload uses mip maps.
+	 *
+	 * Compressed textures report mip usage from their level list, while regular textures also require
+	 * power-of-two native dimensions.
+	 */
+	public inline function usesMipMapping():Bool
+	{
+		if (compressed != null) return compressed.levels != null && compressed.levels.length > 1;
+		return options != null && options.mipMapping && isPowerOfTwo(width) && isPowerOfTwo(height);
+	}
+
+	/** @return `true` when the payload stores compressed texture levels. */
+	public inline function isCompressed():Bool
+	{
+		return compressed != null;
+	}
+
+	private static inline function isPowerOfTwo(value:Int):Bool
+	{
+		return value > 0 && (value & (value - 1)) == 0;
+	}
+
+	private inline function set_multiBatchPriority(value:Int):Int
+	{
+		var next=value > 0 ? value : 0;
+		if(next!=multiBatchPriority) { multiBatchPriority=next; if(placement!=null)placement.sourceChanged(); }
+		return multiBatchPriority;
+	}
+
+	@:allow(gx.textures.RenderTexture)
+	@:dox(hide)
+	private function __setRenderTarget(value:RenderTarget):Void
+	{
+		renderTarget = value;
+	}
+
+	@:allow(gx.textures.Texture)
+	@:allow(gx.textures.TextureArrayFamily)
+	@:dox(hide)
+	private function __dispose():Void
+	{
+		if (disposed) return;
+
+		if(placement!=null)placement.sourceChanged();
+		disposed = true;
+		var ownerContexts = __snapshotContexts();
+		for (ownerContext in ownerContexts)
+		{
+			if (ownerContext != null)
+			{
+				ownerContext.releaseTextureData(this);
+			}
+		}
+		if (arrayFamily != null)
+		{
+			arrayFamily.removeTextureData(this);
+		}
+
+		pixels = null;
+		compressed = null;
+		renderTarget = null;
+		arrayFamilyLayer = -1;
+		__textureHandle = null;
+		__context = null;
+		__contexts = null;
+	}
+
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:dox(hide)
+	private function __registerContext(context:RenderContext, ?handle:TextureHandle):Void
+	{
+		if (context != null)
+		{
+			if (__contexts == null) __contexts = new ObjectMap();
+			__contexts.set(context, true);
+			__context = context;
+		}
+		if (handle != null)
+		{
+			__textureHandle = handle;
+		}
+	}
+
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:dox(hide)
+	private function __unregisterContext(context:RenderContext, ?handle:TextureHandle):Void
+	{
+		if (__contexts != null && context != null)
+		{
+			__contexts.remove(context);
+		}
+		if (__context == context)
+		{
+			__context = null;
+			if (__contexts != null)
+			{
+				for (remaining in __contexts.keys())
+				{
+					if (remaining != null)
+					{
+						__context = remaining;
+						break;
+					}
+				}
+			}
+		}
+		if (handle != null && __textureHandle == handle)
+		{
+			__textureHandle = null;
+		}
+	}
+
+	@:allow(gx.textures.TextureArrayFamily)
+	@:dox(hide)
+	private function __snapshotContexts():Array<RenderContext>
+	{
+		var contexts:Array<RenderContext> = [];
+		if (__contexts != null)
+		{
+			for (context in __contexts.keys())
+			{
+				if (context != null) contexts.push(context);
+			}
+		}
+		if (__context != null)
+		{
+			var hasContext = false;
+			for (context in contexts)
+			{
+				if (context == __context)
+				{
+					hasContext = true;
+					break;
+				}
+			}
+			if (!hasContext) contexts.push(__context);
+		}
+		return contexts;
+	}
+
+	private function __invalidateArrayFamilyContexts():Void
+	{
+		if (arrayFamily == null) return;
+		var contexts = __snapshotContexts();
+		for (context in contexts)
+		{
+			if (context != null)
+			{
+				context.invalidateTextureArrayFamily(arrayFamily);
+			}
+		}
+	}
+
+	@:allow(gx.textures.TextureArrayFamily)
+	@:dox(hide)
+	private function __setArrayFamily(family:TextureArrayFamily, layer:Int):Void
+	{
+		if(placement!=null)placement.sourceChanged();
+		arrayFamily = family;
+		arrayFamilyLayer = layer;
+	}
+
+	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
+	@:allow(gx.textures.TextureStream)
+	@:allow(gx.textures.TextureReplica)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:dox(hide)
+	private function __replacePixels(width:Int, height:Int, pixels:Bytes, premultipliedAlpha:Bool):Void
+	{
+		if (disposed) return;
+
+		this.width = width;
+		this.height = height;
+		this.pixels = pixels;
+		this.compressed = null;
+		this.renderTarget = null;
+		this.premultipliedAlpha = premultipliedAlpha;
+		if (this.options == null)
+		{
+			this.options = new TextureOptions(1.0, false, premultipliedAlpha);
+		}
+		this.options.premultipliedAlpha = premultipliedAlpha;
+		__revision++;
+		if(placement!=null)placement.sourceChanged();
+		if (__pixelUpdates != null) __pixelUpdates.reset(__revision);
+		__invalidateArrayFamilyContexts();
+	}
+
+	@:allow(gx.textures.DynamicTextureAtlas)
+	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
+	@:dox(hide)
+	private function __updatePixelRegion(x:Int, y:Int, width:Int, height:Int, bytes:Bytes):Void {
+		if (disposed || pixels == null || isCompressed() || isRenderTarget())
+			throw new gx.errors.StateError("Regional updates require live CPU RGBA pixels.");
+		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > this.width || y + height > this.height
+			|| bytes == null || bytes.length != width * height * 4)
+			throw new gx.errors.ArgumentError("Invalid texture pixel update rectangle or byte count.");
+		if (__pixelUpdates == null) { __pixelUpdates = new PixelUpdateJournal(); __pixelUpdates.reset(__revision); }
+		for (row in 0...height) pixels.blit(((y + row) * this.width + x) * 4, bytes, row * width * 4, width * 4);
+		__revision++;
+		if(placement!=null)placement.sourceChanged();
+		__pixelUpdates.record(__revision, new Rectangle(x,y,width,height));
+		__invalidateArrayFamilyContexts();
+	}
+
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:allow(gx.textures.TextureReplica)
+	private function __dirtyPixelsSince(revision:Int):Rectangle {
+		return __pixelUpdates != null && __pixelUpdates.revision == __revision ? __pixelUpdates.since(revision) : null;
+	}
+
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	private function __pixelRegionBytes(rect:Rectangle):Bytes {
+		var width = Std.int(rect.width), height = Std.int(rect.height), result = Bytes.alloc(width * height * 4);
+		for (row in 0...height) result.blit(row * width * 4, pixels, ((Std.int(rect.y) + row) * this.width + Std.int(rect.x)) * 4, width * 4);
+		return result;
+	}
+
+	@:allow(gx.runtime.GraphaxeRuntime)
+	@:allow(gx.textures.TextureReplica)
+	@:dox(hide)
+	private function __markContentUpdated(?pixelRegion:Rectangle):Void
+	{
+		if (disposed) return;
+		if(pixelRegion!=null) {
+			if(pixels==null || isRenderTarget() || isCompressed() || pixelRegion.x<0 || pixelRegion.y<0
+				|| pixelRegion.width<=0 || pixelRegion.height<=0 || pixelRegion.right>width || pixelRegion.bottom>height)
+				throw new gx.errors.ArgumentError("Invalid borrowed pixel-region notification.");
+			if(__pixelUpdates==null) { __pixelUpdates=new PixelUpdateJournal(); __pixelUpdates.reset(__revision); }
+		}
+		__revision++;
+		if(placement!=null)placement.sourceChanged();
+		if (__pixelUpdates != null) {
+			if(pixelRegion!=null)__pixelUpdates.record(__revision,pixelRegion.clone()); else __pixelUpdates.reset(__revision);
+		}
+		__invalidateArrayFamilyContexts();
+	}
+
+}
