@@ -1,0 +1,1603 @@
+package gx.textures;
+
+import haxe.io.Path;
+import gx.assets.AssetManager;
+import gx.display.BitmapData;
+import gx.errors.ArgumentError;
+import gx.errors.StateError;
+import gx.events.Event;
+import gx.events.EventDispatcher;
+import gx.events.TextureTreeEvent;
+import gx.runtime.GraphaxeRuntime;
+import gx.textures._internal.TextureBookSupport;
+
+/**
+ * Higher-level texture data structure layered over one or more backing {@link TextureBook}s.
+ *
+ * A `TextureTree` keeps the atlas/entry registry, aliases, and page hierarchy while delegating
+ * compatible page batching and texture-array ownership to one or more internal `TextureBook`s.
+ * Fixed compile-time atlases, whole-page textures, and managed runtime-packed entries can all join
+ * the same tree, while each backing book remains free to enforce its own page-size, scale, and
+ * batching contract. Direct-overflow pages that fall outside any shared page domain remain
+ * tree-local exceptions.
+ */
+class TextureTree extends EventDispatcher
+{
+	/** Canonical id of the default backing book created from `TextureTreeOptions`. */
+	public static inline var DEFAULT_BOOK_ID:String = "default";
+
+	private static var nextTempAtlasId:Int = 0;
+	private static var nextTempBitmapId:Int = 0;
+	private static var nextTempTextureId:Int = 0;
+
+	private var assetManager:AssetManager;
+	private var aliasEntryIdsById:Map<String, String>;
+	private var aliasIds:Array<String>;
+	private var bookIds:Array<String>;
+	private var books:Map<String, TextureBook>;
+	private var disposed:Bool = false;
+	private var entries:Map<String, TextureTreeEntry>;
+	private var entryIdsByLocalPageKey:Map<String, String>;
+	private var entryIds:Array<String>;
+	private var entryIdsByPageId:Map<String, Array<String>>;
+	private var entryIndexById:Map<String, Int>;
+	private var localPageIds:Array<String>;
+	private var localPageIndexById:Map<String, Int>;
+	private var nextManagedOverflowPageId:Int = 0;
+	private var nextManagedPackedPageId:Int = 0;
+	private var pages:Map<String, TextureTreePage>;
+	private var runtime:GraphaxeRuntime;
+
+	public var advancedSupported(get, never):Bool;
+	public var contentRevision(default, null):Int = 0;
+	public var family(default, null):TextureArrayFamily;
+	public var layoutRevision(default, null):Int = 0;
+	public var options(default, null):TextureTreeOptions;
+	public var pageCount(get, never):Int;
+	public var requestedMode(default, null):TextureBatchMode;
+	public var resolvedMode(default, null):TextureBatchMode;
+	public var textureCount(get, never):Int;
+
+	/** Creates a new texture tree with one default backing book. */
+	public function new(?assetManager:AssetManager, ?options:TextureTreeOptions, ?runtime:GraphaxeRuntime)
+	{
+		super();
+		this.assetManager = assetManager;
+		this.options = options != null ? options.clone() : new TextureTreeOptions();
+		this.runtime = runtime;
+		this.books = new Map();
+		this.bookIds = [];
+		this.aliasEntryIdsById = new Map();
+		this.aliasIds = [];
+		this.entries = new Map();
+		this.entryIdsByLocalPageKey = new Map();
+		this.entryIds = [];
+		this.entryIdsByPageId = new Map();
+		this.entryIndexById = new Map();
+		this.localPageIds = [];
+		this.localPageIndexById = new Map();
+		this.pages = new Map();
+		registerBook(DEFAULT_BOOK_ID, createBook(buildTextureBookOptions(this.options)));
+		var defaultBook = getDefaultBook();
+		this.requestedMode = defaultBook.requestedMode;
+		this.resolvedMode = defaultBook.resolvedMode;
+		this.family = defaultBook.family;
+	}
+
+	/** Adds an additional named backing book to this tree. */
+	public function addBook(bookId:String, ?options:TextureBookOptions):Void
+	{
+		ensureActive();
+		validateUniqueBookId(bookId);
+		registerBook(bookId, createBook(options != null ? options : buildTextureBookOptions(this.options)));
+		reindexPages();
+	}
+
+	/** Registers an atlas page into the tree's default book. */
+	public function addAtlas(pageId:String, atlas:TextureAtlas, ?entryPrefix:String, ownsAsset:Bool = false):TextureTreePage
+	{
+		return addAtlasToBook(DEFAULT_BOOK_ID, pageId, atlas, entryPrefix, ownsAsset);
+	}
+
+	/** Registers an atlas page into a specific named backing book. */
+	public function addAtlasToBook(bookId:String, pageId:String, atlas:TextureAtlas, ?entryPrefix:String, ownsAsset:Bool = false):TextureTreePage
+	{
+		ensureActive();
+		ensureAllowsFixedPages();
+		if (atlas == null) throw new ArgumentError("TextureTree.addAtlas requires a TextureAtlas.");
+		validateUniquePageId(pageId);
+		var book = requireBook(bookId, "addAtlasToBook");
+		validateCompatiblePageTextureForBook(atlas.texture, pageId, book);
+
+		var bookPage = book.addTexturePage(pageId, atlas.texture, pageId, false);
+		var page = new TextureTreePage(this, pageId, bookPage.texture, atlas, bookPage.layer, false, ownsAsset);
+		registerPage(page, bookPage, bookId);
+		registerAtlasEntries(page, entryPrefix);
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_ADDED, page, null);
+		return page;
+	}
+
+	public function addBitmapData(id:String, bitmapData:BitmapData):Texture
+	{
+		ensureActive();
+		ensureAllowsManagedPages();
+		validateUniqueEntryId(id);
+		if (bitmapData == null) throw new ArgumentError("TextureTree.addBitmapData requires BitmapData.");
+		if (bitmapData.width <= 0 || bitmapData.height <= 0)
+		{
+			throw new ArgumentError("TextureTree bitmap data must have positive dimensions.");
+		}
+
+		if (fitsManagedPage(bitmapData.width, bitmapData.height))
+		{
+			var page = ensureManagedRuntimePage(bitmapData.width, bitmapData.height);
+			var pageWasNew = page.entryCount == 0;
+			var atlas:DynamicTextureAtlas = cast page.atlas;
+			var texture = atlas.addBitmapData(id, bitmapData);
+			registerManagedEntry(id, texture, page, pageWasNew);
+			return texture;
+		}
+
+		if (!options.allowDirectOverflow)
+		{
+			throw new ArgumentError("TextureTree entry does not fit the configured page size.");
+		}
+
+		var overflowTexture = bitmapData.toTexture(new TextureOptions(options.scale, false, bitmapData.premultipliedAlpha));
+		var caught:Dynamic = null;
+		try
+		{
+			registerManagedOverflowEntry(id, overflowTexture, true);
+		}
+		catch (error:Dynamic)
+		{
+			caught = error;
+		}
+		if (caught != null)
+		{
+			overflowTexture.dispose();
+			throw caught;
+		}
+		return getTexture(id);
+	}
+
+	/** Raw CPU RGBA packing, preserving the configured page alpha representation. */
+	public function addPixels(id:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):Texture {
+		ensureActive(); ensureAllowsManagedPages(); validateUniqueEntryId(id);
+		if(width<=0 || height<=0 || bytes==null || bytes.length!=width*height*4 || premultipliedAlpha!=options.premultipliedAlpha
+			|| options.resolveBuildMode(runtime)!=CPU || !fitsManagedPage(width,height))
+			throw new ArgumentError("TextureTree raw packing requires fitting CPU RGBA data with matching alpha.");
+		var page=ensureManagedRuntimePage(width,height), pageWasNew=page.entryCount==0;
+		var atlas:DynamicTextureAtlas=cast page.atlas, packed=atlas.addPixels(id,width,height,bytes,premultipliedAlpha);
+		registerManagedEntry(id,packed,page,pageWasNew); return packed;
+	}
+	/** Incremental CPU entry construction. Entries/pages remain caller-unpublished until complete. */
+	public function beginPixels(id:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):TextureAtlasPixelPreparation {
+		ensureActive();ensureAllowsManagedPages();validateUniqueEntryId(id);
+		if(width<=0 || height<=0 || bytes==null || bytes.length!=width*height*4 || premultipliedAlpha!=options.premultipliedAlpha
+			|| options.resolveBuildMode(runtime)!=CPU || !fitsManagedPage(width,height))
+			throw new ArgumentError("TextureTree incremental packing requires fitting CPU RGBA data with matching alpha.");
+		var page=ensureManagedRuntimePage(width,height),pageWasNew=page.entryCount==0;
+		var atlas:DynamicTextureAtlas=cast page.atlas,plan=atlas.beginPixels(id,width,height,bytes,premultipliedAlpha);
+		registerManagedEntry(id,plan.texture,page,pageWasNew);return plan;
+	}
+	public function updatePixels(id:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):Void {
+		ensureActive(); var entry=getEntry(id);
+		if(entry==null || !entry.managed || entry.page==null || !Std.isOfType(entry.page.atlas,DynamicTextureAtlas))
+			throw new ArgumentError("TextureTree raw updates require a managed packed entry.");
+		var atlas:DynamicTextureAtlas=cast entry.page.atlas;
+		atlas.updatePixels(entry.sourceName,width,height,bytes,premultipliedAlpha);
+		contentRevision++; dispatchChange(TextureResourceChangeType.PAGE_UPDATED,entry.page,entry);
+	}
+	/** Pins an entry and its page placement. Release the lease before destructive tree operations. */
+	public function retain(id:String):TextureTreeLease
+	{
+		ensureActive();
+		var entry = getEntry(id);
+		if (entry == null) throw new ArgumentError("TextureTree.retain requires an existing entry.");
+		entry.__retain();
+		return new TextureTreeLease(entry);
+	}
+
+	/** Validates the managed CPU destination used by live glyph pages. No fallback or resampling. */
+	public function validateBitmapUpdates():Void
+	{
+		ensureActive();
+		ensureAllowsManagedPages();
+		if (options.resolveBuildMode(runtime) != CPU)
+			throw new StateError("Live bitmap entries require a CPU-backed TextureTree.");
+	}
+
+	/** Updates a packed same-sized bitmap entry in place, including retained entries. */
+	public function updateBitmapData(id:String, bitmapData:BitmapData):Texture
+	{
+		return updateBitmapDataRegion(id,bitmapData,bitmapData != null ? bitmapData.rect : null);
+	}
+
+	/** Coalesced entry-local pixel update, including retained entries. Coordinates are native pixels. */
+	public function updateBitmapDataRegion(id:String, bitmapData:BitmapData, dirty:gx.math.Rectangle):Texture
+	{
+		validateBitmapUpdates();
+		var entry = getEntry(id);
+		if (entry == null || !entry.managed || entry.page == null || !Std.isOfType(entry.page.atlas, DynamicTextureAtlas))
+			throw new ArgumentError("TextureTree.updateBitmapData requires a packed managed entry.");
+		var atlas:DynamicTextureAtlas = cast entry.page.atlas;
+		atlas.updateBitmapDataRegion(entry.sourceName, bitmapData,dirty);
+		contentRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_UPDATED, entry.page, entry);
+		return entry.texture;
+	}
+
+	public function addTexture(id:String, texture:Texture):Texture
+	{
+		ensureActive();
+		ensureAllowsManagedPages();
+		validateUniqueEntryId(id);
+		if (texture == null) throw new ArgumentError("TextureTree.addTexture requires a Texture.");
+		if (!isCompatibleScale(texture))
+		{
+			throw new ArgumentError("TextureTree managed texture `" + id + "` has scale " + texture.scale + " but the book requires " + options.scale + ".");
+		}
+
+		if (texture.data != null && texture.data.isCompressed())
+		{
+			return addManagedOverflowTexture(id, texture);
+		}
+
+		if (fitsManagedPage(texture.nativeWidth, texture.nativeHeight))
+		{
+			var page = ensureManagedRuntimePage(texture.nativeWidth, texture.nativeHeight);
+			var pageWasNew = page.entryCount == 0;
+			var atlas:DynamicTextureAtlas = cast page.atlas;
+			var packed = atlas.addTexture(id, texture);
+			registerManagedEntry(id, packed, page, pageWasNew);
+			return packed;
+		}
+
+		return addManagedOverflowTexture(id, texture);
+	}
+
+	/** Registers a whole texture page into the tree's default book. */
+	public function addTexturePage(pageId:String, texture:Texture, ?entryId:String, ownsAsset:Bool = false):TextureTreePage
+	{
+		return addTexturePageToBook(DEFAULT_BOOK_ID, pageId, texture, entryId, ownsAsset);
+	}
+
+	/** Registers a whole texture page into a specific named backing book. */
+	public function addTexturePageToBook(bookId:String, pageId:String, texture:Texture, ?entryId:String, ownsAsset:Bool = false):TextureTreePage
+	{
+		ensureActive();
+		ensureAllowsFixedPages();
+		if (texture == null) throw new ArgumentError("TextureTree.addTexturePage requires a Texture.");
+		validateUniquePageId(pageId);
+		var book = requireBook(bookId, "addTexturePageToBook");
+		validateCompatiblePageTextureForBook(texture, pageId, book);
+
+		var bookPage = book.addTexturePage(pageId, texture, pageId, false);
+		var page = new TextureTreePage(this, pageId, bookPage.texture, null, bookPage.layer, false, ownsAsset);
+		registerPage(page, bookPage, bookId);
+		var resolvedEntryId = entryId != null ? entryId : pageId;
+		registerEntry(new TextureTreeEntry(this, resolvedEntryId, texture, page, null, false));
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_ADDED, page, null);
+		return page;
+	}
+
+	public function clear():Void
+	{
+		ensureActive();
+		ensureNoRetainedEntries(false);
+		clearManagedInternal();
+		clearFixedInternal();
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.CLEARED, null, null);
+	}
+
+	public function clearManaged():Void
+	{
+		ensureActive();
+		ensureNoRetainedEntries(true);
+		clearManagedInternal();
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.CLEARED, null, null);
+	}
+
+	public function dispose():Void
+	{
+		if (disposed) return;
+		clear();
+		if (books != null)
+		{
+			for (bookId in bookIds.copy())
+			{
+				var book = books.get(bookId);
+				if (book != null) book.dispose();
+			}
+			books = null;
+		}
+		bookIds = null;
+		aliasEntryIdsById = null;
+		aliasIds = null;
+		family = null;
+		pages = null;
+		entries = null;
+		entryIdsByLocalPageKey = null;
+		localPageIds = null;
+		entryIds = null;
+		localPageIndexById = null;
+		entryIndexById = null;
+		entryIdsByPageId = null;
+		assetManager = null;
+		runtime = null;
+		disposed = true;
+	}
+
+	public function getEntry(id:String):TextureTreeEntry
+	{
+		ensureActive();
+		var resolvedId = resolveEntryId(id);
+		return resolvedId != null ? entries.get(resolvedId) : null;
+	}
+
+	public function getEntryAt(index:Int):TextureTreeEntry
+	{
+		ensureActive();
+		return getEntry(getEntryIdAt(index));
+	}
+
+	public function getEntryIdAt(index:Int):String
+	{
+		ensureActive();
+		return index >= 0 && index < entryIds.length ? entryIds[index] : null;
+	}
+
+	public function getEntryIds():Array<String>
+	{
+		ensureActive();
+		return entryIds.copy();
+	}
+
+	public function getEntryIndex(id:String):Int
+	{
+		ensureActive();
+		var resolvedId = resolveEntryId(id);
+		return resolvedId != null && entryIndexById.exists(resolvedId) ? entryIndexById.get(resolvedId) : -1;
+	}
+
+	public function getAliasEntryId(alias:String):String
+	{
+		ensureActive();
+		return alias != null ? aliasEntryIdsById.get(alias) : null;
+	}
+
+	public function getAliasIds():Array<String>
+	{
+		ensureActive();
+		return aliasIds.copy();
+	}
+
+	public function getAtlas(pageId:String):TextureAtlas
+	{
+		ensureActive();
+		var page = getPage(pageId);
+		return page != null ? page.atlas : null;
+	}
+
+	public function getPage(id:String):TextureTreePage
+	{
+		ensureActive();
+		return id != null ? pages.get(id) : null;
+	}
+
+	public function getPageAt(index:Int):TextureTreePage
+	{
+		ensureActive();
+		return getPage(getPageIdAt(index));
+	}
+
+	public function getPageIdAt(index:Int):String
+	{
+		ensureActive();
+		if (index < 0) return null;
+		for (bookId in bookIds)
+		{
+			var book = books.get(bookId);
+			var bookPageCount = book != null ? book.pageCount : 0;
+			if (index < bookPageCount)
+			{
+				return book.getPageIdAt(index);
+			}
+			index -= bookPageCount;
+		}
+		return index >= 0 && index < localPageIds.length ? localPageIds[index] : null;
+	}
+
+	public function getPageIds():Array<String>
+	{
+		ensureActive();
+		return getRegisteredPageIds();
+	}
+
+	public function getPageIndex(id:String):Int
+	{
+		ensureActive();
+		if (id == null) return -1;
+		var page = pages.get(id);
+		if (page == null) return -1;
+		return page.index;
+	}
+
+	public function getTexture(id:String):Texture
+	{
+		ensureActive();
+		var resolvedId = resolveEntryId(id);
+		var entry = resolvedId != null ? entries.get(resolvedId) : null;
+		return entry != null ? entry.texture : null;
+	}
+
+	public function getPageEntry(pageId:String, sourceName:String = null):TextureTreeEntry
+	{
+		ensureActive();
+		if (pageId == null || !pages.exists(pageId)) return null;
+		var key = buildLocalPageEntryKey(pageId, sourceName);
+		var entryId = entryIdsByLocalPageKey.get(key);
+		return entryId != null ? entries.get(entryId) : null;
+	}
+
+	public function getPageTexture(pageId:String, sourceName:String = null):Texture
+	{
+		ensureActive();
+		var page = getPage(pageId);
+		if (page == null) return null;
+		if (sourceName == null || sourceName.length == 0) return page.getTexture();
+		var entry = getPageEntry(pageId, sourceName);
+		return entry != null ? entry.texture : null;
+	}
+
+	public function hasPage(id:String):Bool
+	{
+		ensureActive();
+		return id != null && pages.exists(id);
+	}
+
+	public function hasAlias(alias:String):Bool
+	{
+		ensureActive();
+		return alias != null && aliasEntryIdsById.exists(alias);
+	}
+
+	public function hasAtlas(pageId:String):Bool
+	{
+		ensureActive();
+		var page = getPage(pageId);
+		return page != null && page.atlas != null;
+	}
+
+	public function hasTexture(id:String):Bool
+	{
+		ensureActive();
+		var resolvedId = resolveEntryId(id);
+		return resolvedId != null && entries.exists(resolvedId);
+	}
+
+	public function hasPageTexture(pageId:String, sourceName:String = null):Bool
+	{
+		ensureActive();
+		return getPageTexture(pageId, sourceName) != null;
+	}
+
+	public function clearAliases():Void
+	{
+		ensureActive();
+		aliasEntryIdsById = new Map();
+		aliasIds = [];
+	}
+
+	/** Returns the ids of all backing books currently managed by this tree. */
+	public function getBookIds():Array<String>
+	{
+		ensureActive();
+		return bookIds.copy();
+	}
+
+	/** @return `true` when a backing book with the given id is registered. */
+	public function hasBook(bookId:String):Bool
+	{
+		ensureActive();
+		return bookId != null && books.exists(bookId);
+	}
+
+	public function compact(?page:Dynamic):Bool
+	{
+		ensureActive();
+		if (page == null)
+		{
+			var changed = false;
+			for (pageId in getRegisteredPageIds())
+			{
+				var candidate = pages.get(pageId);
+				if (compactManagedPage(candidate))
+				{
+					changed = true;
+				}
+			}
+			return changed;
+		}
+
+		var resolvedPage = resolvePageArgument(page);
+		return compactManagedPage(resolvedPage);
+	}
+
+	public function evict(id:String, compact:Bool = false):Bool
+	{
+		ensureActive();
+		var entry = getEntry(id);
+		if (entry == null) return false;
+		if (!entry.managed)
+		{
+			throw new StateError("TextureTree.evict only supports managed entries.");
+		}
+		if (entry.retainCount > 0) return false;
+
+		var page = entry.page;
+		// An unrelated eviction must not implicitly repack another client's retained UVs.
+		if (pageHasRetainedEntries(page)) compact = false;
+		if (page == null)
+		{
+			unregisterEntry(entry, true);
+			contentRevision++;
+			return true;
+		}
+
+		if (page.atlas != null && Std.isOfType(page.atlas, DynamicTextureAtlas) && entry.sourceName != null)
+		{
+			var atlas:DynamicTextureAtlas = cast page.atlas;
+			if (!atlas.evict(entry.sourceName, compact))
+			{
+				return false;
+			}
+		}
+
+		unregisterEntry(entry, true);
+		contentRevision++;
+
+		if (page.entryCount <= 0)
+		{
+			var wasBackedByBook = unregisterPage(page);
+			if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+			{
+				page.texture.clearArrayFamily();
+			}
+			if (page.atlas != null) page.atlas.dispose();
+			else if (page.texture != null) page.texture.dispose();
+			layoutRevision++;
+			dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
+			page.__detach();
+			return true;
+		}
+
+		if (compact)
+		{
+			rebindPageEntries(page);
+		}
+		dispatchChange(TextureResourceChangeType.PAGE_UPDATED, page, null);
+		return true;
+	}
+
+	public function registerAlias(alias:String, entryId:String):Void
+	{
+		ensureActive();
+		validateAliasId(alias);
+		var resolvedEntryId = resolveEntryId(entryId);
+		if (resolvedEntryId == null || !entries.exists(resolvedEntryId))
+		{
+			throw new ArgumentError("TextureTree alias `" + alias + "` targets unknown entry `" + entryId + "`.");
+		}
+		if (!aliasEntryIdsById.exists(alias))
+		{
+			aliasIds.push(alias);
+		}
+		aliasEntryIdsById.set(alias, resolvedEntryId);
+	}
+
+	public function registerPageAlias(alias:String, pageId:String, sourceName:String = null):Void
+	{
+		ensureActive();
+		var entry = getPageEntry(pageId, sourceName);
+		if (entry == null)
+		{
+			var label = sourceName != null && sourceName.length > 0 ? pageId + "/" + sourceName : pageId;
+			throw new ArgumentError("TextureTree alias `" + alias + "` cannot resolve page entry `" + label + "`.");
+		}
+		registerAlias(alias, entry.id);
+	}
+
+	public function removeAlias(alias:String):Void
+	{
+		ensureActive();
+		if (alias == null || !aliasEntryIdsById.exists(alias)) return;
+		aliasEntryIdsById.remove(alias);
+		aliasIds.remove(alias);
+	}
+
+	/** Loads an atlas page into the tree's default book. */
+	public function loadAtlas(pageId:String, texturePath:String, xmlPath:String, onComplete:TextureTreePage->Void, ?onError:Dynamic->Void, ?entryPrefix:String,
+			ownsAsset:Bool = true):Void
+	{
+		loadAtlasToBook(DEFAULT_BOOK_ID, pageId, texturePath, xmlPath, onComplete, onError, entryPrefix, ownsAsset);
+	}
+
+	/** Loads an atlas page into a specific named backing book. */
+	public function loadAtlasToBook(bookId:String, pageId:String, texturePath:String, xmlPath:String, onComplete:TextureTreePage->Void, ?onError:Dynamic->Void,
+			?entryPrefix:String, ownsAsset:Bool = true):Void
+	{
+		ensureActive();
+		var book = requireBook(bookId, "loadAtlasToBook");
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		if (assetManager != null)
+		{
+			if (TextureBookSupport.isCompressedTexturePath(texturePath))
+			{
+				var tempTextureName = buildTempTextureName(pageId + "@atlas");
+				var tempXmlName = buildTempAtlasName(pageId) + "@xml";
+				var pendingTexture:Texture = null;
+				var pendingXml:String = null;
+				var cleanup = function(disposeTexture:Bool)
+				{
+					assetManager.removeText(tempXmlName);
+					if (disposeTexture && pendingTexture != null)
+					{
+						pendingTexture.dispose();
+						pendingTexture = null;
+					}
+				};
+				var maybeComplete = function()
+				{
+					if (pendingTexture == null || pendingXml == null) return;
+					try
+					{
+						var atlas = TextureAtlas.fromXml(pendingTexture, pendingXml);
+						var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+						pendingTexture = null;
+						cleanup(false);
+						if (onComplete != null) onComplete(page);
+					}
+					catch (error:Dynamic)
+					{
+						cleanup(true);
+						fail(error);
+					}
+				};
+
+				loadCompressedTexturePath(texturePath, tempTextureName, book.options.scale, function(texture)
+				{
+					pendingTexture = texture;
+					maybeComplete();
+				}, function(error:Dynamic)
+				{
+					cleanup(true);
+					fail(error);
+				});
+
+				assetManager.loadText(tempXmlName, xmlPath, function(text)
+				{
+					pendingXml = text;
+					maybeComplete();
+				}, function(error:Dynamic)
+				{
+					cleanup(true);
+					fail(error);
+				});
+				return;
+			}
+
+			var tempName = buildTempAtlasName(pageId);
+			assetManager.loadTextureAtlas(tempName, texturePath, xmlPath, function(atlas)
+			{
+				try
+				{
+					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+					cleanupTempAtlas(tempName, false);
+					if (onComplete != null) onComplete(page);
+				}
+				catch (error:Dynamic)
+				{
+					cleanupTempAtlas(tempName, true);
+					fail(error);
+				}
+			}, function(error:Dynamic)
+			{
+				cleanupTempAtlas(tempName, true);
+				fail(error);
+			}, null, -1);
+			return;
+		}
+
+		#if sys
+		if (TextureBookSupport.isCompressedTexturePath(texturePath))
+		{
+			var tempName = buildTempTextureName(pageId + "@atlas");
+			loadCompressedTexturePath(texturePath, tempName, book.options.scale, function(texture)
+			{
+				try
+				{
+					var atlas = TextureAtlas.fromXml(texture, sys.io.File.getContent(xmlPath));
+					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+					if (onComplete != null) onComplete(page);
+				}
+				catch (error:Dynamic)
+				{
+					if (texture != null) texture.dispose();
+					fail(error);
+				}
+			}, fail);
+		}
+		else
+		{
+			Texture.loadFromFile(texturePath, false, false, book.options.scale).onComplete(function(texture)
+			{
+				try
+				{
+					var atlas = TextureAtlas.fromXml(texture, sys.io.File.getContent(xmlPath));
+					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+					if (onComplete != null) onComplete(page);
+				}
+				catch (error:Dynamic)
+				{
+					fail(error);
+				}
+			}).onError(fail);
+		}
+		#else
+		fail(new StateError("TextureTree.loadAtlas requires an AssetManager on this target."));
+		#end
+	}
+
+	public function loadTexture(id:String, path:String, onComplete:Texture->Void, ?onError:Dynamic->Void):Void
+	{
+		ensureActive();
+		if (path == null || path.length == 0)
+		{
+			throw new ArgumentError("TextureTree.loadTexture requires a non-empty path.");
+		}
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		if (TextureBookSupport.isCompressedTexturePath(path))
+		{
+			var tempName = buildTempTextureName(id);
+			loadCompressedTexturePath(path, tempName, options.scale, function(texture)
+			{
+				try
+				{
+					var packed = addTexture(id, texture);
+					if (onComplete != null) onComplete(packed);
+				}
+				catch (error:Dynamic)
+				{
+					if (texture != null) texture.dispose();
+					fail(error);
+				}
+			}, fail);
+			return;
+		}
+
+		if (assetManager != null)
+		{
+			var tempName = buildTempBitmapName(id);
+			assetManager.loadBitmapData(tempName, path, function(bitmapData)
+			{
+				try
+				{
+					var texture = addBitmapData(id, bitmapData);
+					if (onComplete != null) onComplete(texture);
+				}
+				catch (error:Dynamic)
+				{
+					fail(error);
+				}
+				assetManager.removeBitmapData(tempName, true);
+			}, function(error:Dynamic)
+			{
+				assetManager.removeBitmapData(tempName, true);
+				fail(error);
+			});
+			return;
+		}
+
+		BitmapData.loadFromFile(path).onComplete(function(bitmapData)
+		{
+			var caught:Dynamic = null;
+			var texture:Texture = null;
+			try
+			{
+				texture = addBitmapData(id, bitmapData);
+				if (onComplete != null) onComplete(texture);
+			}
+			catch (error:Dynamic)
+			{
+				caught = error;
+			}
+			if (bitmapData != null) bitmapData.dispose();
+			if (caught != null) fail(caught);
+		}).onError(fail);
+	}
+
+	/** Loads a whole texture page into the tree's default book. */
+	public function loadTexturePage(pageId:String, path:String, onComplete:TextureTreePage->Void, ?onError:Dynamic->Void, ?entryId:String, ownsAsset:Bool = true):Void
+	{
+		loadTexturePageToBook(DEFAULT_BOOK_ID, pageId, path, onComplete, onError, entryId, ownsAsset);
+	}
+
+	/** Loads a whole texture page into a specific named backing book. */
+	public function loadTexturePageToBook(bookId:String, pageId:String, path:String, onComplete:TextureTreePage->Void, ?onError:Dynamic->Void, ?entryId:String,
+			ownsAsset:Bool = true):Void
+	{
+		ensureActive();
+		var book = requireBook(bookId, "loadTexturePageToBook");
+		if (path == null || path.length == 0)
+		{
+			throw new ArgumentError("TextureTree.loadTexturePage requires a non-empty path.");
+		}
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		if (TextureBookSupport.isCompressedTexturePath(path))
+		{
+			var tempName = buildTempTextureName(pageId);
+			loadCompressedTexturePath(path, tempName, book.options.scale, function(texture)
+			{
+				try
+				{
+					var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
+					if (onComplete != null) onComplete(page);
+				}
+				catch (error:Dynamic)
+				{
+					if (texture != null) texture.dispose();
+					fail(error);
+				}
+			}, fail);
+			return;
+		}
+
+		if (assetManager != null)
+		{
+			var tempName = buildTempTextureName(pageId);
+			assetManager.loadTexture(tempName, path, function(texture)
+			{
+				try
+				{
+					var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
+					assetManager.removeTexture(tempName, false);
+					if (onComplete != null) onComplete(page);
+				}
+				catch (error:Dynamic)
+				{
+					assetManager.removeTexture(tempName, true);
+					fail(error);
+				}
+			}, function(error:Dynamic)
+			{
+				assetManager.removeTexture(tempName, true);
+				fail(error);
+			});
+			return;
+		}
+
+		Texture.loadFromFile(path, false, false, book.options.scale).onComplete(function(texture)
+		{
+			try
+			{
+				var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
+				if (onComplete != null) onComplete(page);
+			}
+			catch (error:Dynamic)
+			{
+				fail(error);
+			}
+		}).onError(fail);
+	}
+
+	public function removePage(pageId:String, disposeAsset:Bool = false):Void
+	{
+		ensureActive();
+		var page = pages.get(pageId);
+		if (page == null) return;
+		if (pageHasRetainedEntries(page)) throw new StateError("Release TextureTree page leases before removing a page.");
+		if (page.managed)
+		{
+			throw new StateError("Managed TextureTree pages are owned by the tree. Use clearManaged() or clear().");
+		}
+
+		removeEntriesForPage(pageId, true);
+		var wasBackedByBook = unregisterPage(page);
+		if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+		{
+			page.texture.clearArrayFamily();
+		}
+		var shouldDispose = disposeAsset || page.ownsAsset;
+		if (shouldDispose)
+		{
+			if (page.atlas != null) page.atlas.dispose();
+			else if (page.texture != null) page.texture.dispose();
+		}
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
+		page.__detach();
+	}
+
+	private function get_advancedSupported():Bool
+	{
+		var defaultBook = getDefaultBook();
+		return defaultBook != null ? defaultBook.advancedSupported : options != null && options.supportsAdvanced(runtime);
+	}
+
+	private function get_pageCount():Int
+	{
+		var count = localPageIds.length;
+		for (bookId in bookIds)
+		{
+			var book = books.get(bookId);
+			if (book != null) count += book.pageCount;
+		}
+		return count;
+	}
+
+	private function get_textureCount():Int
+	{
+		return entryIds.length;
+	}
+
+	private static function buildDynamicTextureAtlasOptions(options:TextureTreeOptions):DynamicTextureAtlasOptions
+	{
+		var pageWidth = options != null ? options.pageWidth : 1024;
+		var pageHeight = options != null ? options.pageHeight : pageWidth;
+		var padding = options != null ? options.padding : 1;
+		var scale = options != null ? options.scale : 1.0;
+		var buildMode = options != null ? options.buildMode : DynamicTextureAtlasBuildMode.CPU;
+		var result = new DynamicTextureAtlasOptions(pageWidth, pageHeight, padding, scale, buildMode);
+		result.premultipliedAlpha=options != null && options.premultipliedAlpha; return result;
+	}
+
+	private static function buildTextureBookOptions(options:TextureTreeOptions):TextureBookOptions
+	{
+		var pageWidth = options != null ? options.pageWidth : 1024;
+		var pageHeight = options != null ? options.pageHeight : pageWidth;
+		var scale = options != null ? options.scale : 1.0;
+		var familyId = options != null ? options.familyId : null;
+		var mode = options != null ? options.mode : TextureBatchMode.STANDARD;
+		return new TextureBookOptions(pageWidth, pageHeight, scale, familyId, mode);
+	}
+
+	private function createBook(options:TextureBookOptions):TextureBook
+	{
+		return new TextureBook(assetManager, options != null ? options.clone() : buildTextureBookOptions(this.options), runtime);
+	}
+
+	private static function buildTempAtlasName(id:String):String
+	{
+		var nextId = nextTempAtlasId++;
+		var safeId = id != null ? id : "atlas";
+		return "__textureTree/" + safeId + "/atlas/" + nextId;
+	}
+
+	private static function buildTempBitmapName(id:String):String
+	{
+		var nextId = nextTempBitmapId++;
+		var safeId = id != null ? id : "texture";
+		return "__textureTree/" + safeId + "/bitmap/" + nextId;
+	}
+
+	private static function buildTempTextureName(id:String):String
+	{
+		var nextId = nextTempTextureId++;
+		var safeId = id != null ? id : "texture";
+		return "__textureTree/" + safeId + "/texture/" + nextId;
+	}
+
+	private function cleanupTempAtlas(tempName:String, dispose:Bool):Void
+	{
+		if (assetManager == null || tempName == null) return;
+		assetManager.removeTextureAtlas(tempName, dispose);
+		assetManager.removeTexture(tempName + "@texture", false);
+		assetManager.removeText(tempName + "@xml");
+	}
+
+	private function loadCompressedTexturePath(path:String, tempName:String, scale:Float, onComplete:Texture->Void, onError:Dynamic->Void):Void
+	{
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		var resolveTexture = function(bytes:haxe.io.Bytes)
+		{
+			try
+			{
+				var texture = Texture.fromCompressedBytes(bytes, path, new TextureOptions(scale, false, false));
+				if (onComplete != null) onComplete(texture);
+			}
+			catch (error:Dynamic)
+			{
+				fail(error);
+			}
+		};
+
+		if (assetManager != null)
+		{
+			assetManager.loadBytes(tempName, path, function(bytes)
+			{
+				assetManager.removeBytes(tempName);
+				resolveTexture(bytes);
+			}, function(error:Dynamic)
+			{
+				assetManager.removeBytes(tempName);
+				fail(error);
+			});
+			return;
+		}
+
+		#if sys
+		try
+		{
+			resolveTexture(sys.io.File.getBytes(path));
+		}
+		catch (error:Dynamic)
+		{
+			fail(error);
+		}
+		#else
+		fail(new StateError("TextureTree compressed texture loads require an AssetManager on this target."));
+		#end
+	}
+
+	private function addManagedOverflowTexture(id:String, texture:Texture):Texture
+	{
+		if (!options.allowDirectOverflow)
+		{
+			throw new ArgumentError("TextureTree entry does not fit the configured page size.");
+		}
+
+		var ownedTexture:Texture = null;
+		if (texture.data != null && texture.data.isCompressed())
+		{
+			if (!isWholeTextureView(texture))
+			{
+				throw new ArgumentError("TextureTree compressed overflow textures must use the full root texture.");
+			}
+			ownedTexture = TextureBookSupport.cloneWholeCompressedTexture(texture, "TextureTree");
+		}
+		else
+		{
+			var bitmapData = texture.toBitmapData(true);
+			var bitmapError:Dynamic = null;
+			try
+			{
+				ownedTexture = bitmapData.toTexture(new TextureOptions(texture.scale, false, bitmapData.premultipliedAlpha));
+			}
+			catch (error:Dynamic)
+			{
+				bitmapError = error;
+			}
+			bitmapData.dispose();
+			if (bitmapError != null) throw bitmapError;
+		}
+
+		registerManagedOverflowEntry(id, ownedTexture, true);
+		return getTexture(id);
+	}
+
+	private function clearFixedInternal():Void
+	{
+		var fixedPageIds = getRegisteredPageIds();
+		for (pageId in fixedPageIds)
+		{
+			var page = pages.get(pageId);
+			if (page == null || page.managed) continue;
+			removeEntriesForPage(pageId);
+			var wasBackedByBook = unregisterPage(page);
+			if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+			{
+				page.texture.clearArrayFamily();
+			}
+			if (page.ownsAsset)
+			{
+				if (page.atlas != null) page.atlas.dispose();
+				else if (page.texture != null) page.texture.dispose();
+			}
+			page.__detach();
+		}
+	}
+
+	private function clearManagedInternal():Void
+	{
+		var managedIds = entryIds.copy();
+		for (entryId in managedIds)
+		{
+			var entry = entries.get(entryId);
+			if (entry == null || !entry.managed) continue;
+			unregisterEntry(entry);
+		}
+
+		var managedPageIds = getRegisteredPageIds();
+		for (pageId in managedPageIds)
+		{
+			var page = pages.get(pageId);
+			if (page == null || !page.managed) continue;
+			var wasBackedByBook = unregisterPage(page);
+			if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+			{
+				page.texture.clearArrayFamily();
+			}
+			if (page.atlas != null) page.atlas.dispose();
+			else if (page.texture != null) page.texture.dispose();
+			page.__detach();
+		}
+
+		nextManagedPackedPageId = 0;
+		nextManagedOverflowPageId = 0;
+	}
+
+	private function createManagedRuntimePage():TextureTreePage
+	{
+		var pageId = "managed/page/" + nextManagedPackedPageId++;
+		var atlas = new DynamicTextureAtlas(runtime, buildDynamicTextureAtlasOptions(options));
+		var defaultBook = getDefaultBook();
+		var bookPage = defaultBook.addTexturePage(pageId, atlas.texture, pageId, false);
+		var page = new TextureTreePage(this, pageId, atlas.texture, atlas, bookPage.layer, true, true);
+		registerPage(page, bookPage, DEFAULT_BOOK_ID);
+		return page;
+	}
+
+	private function dispatchChange(changeType:TextureResourceChangeType, ?page:TextureTreePage, ?entry:TextureTreeEntry):Void
+	{
+		dispatchEvent(new TextureTreeEvent(this, changeType, page, entry));
+	}
+
+	private inline function ensureActive():Void
+	{
+		if (disposed) throw new StateError("TextureTree has been disposed.");
+	}
+
+	private inline function ensureAllowsFixedPages():Void
+	{
+		if (!options.allowsFixedPages())
+		{
+			throw new StateError("TextureTree policy does not allow fixed pages.");
+		}
+	}
+
+	private inline function ensureAllowsManagedPages():Void
+	{
+		if (!options.allowsManagedPages())
+		{
+			throw new StateError("TextureTree policy does not allow managed pages.");
+		}
+	}
+
+	private function ensureManagedRuntimePage(width:Int, height:Int):TextureTreePage
+	{
+		for (pageId in getRegisteredPageIds())
+		{
+			var page = pages.get(pageId);
+			if (page == null || !page.managed || page.atlas == null || !Std.isOfType(page.atlas, DynamicTextureAtlas)) continue;
+			var atlas:DynamicTextureAtlas = cast page.atlas;
+			if (atlas.canFit(width, height)) return page;
+		}
+		return createManagedRuntimePage();
+	}
+
+	private function fitsManagedPage(width:Int, height:Int):Bool
+	{
+		var padding = options.padding * 2;
+		return width + padding <= options.pageWidth && height + padding <= options.pageHeight;
+	}
+
+	private function compactManagedPage(page:TextureTreePage):Bool
+	{
+		if (pageHasRetainedEntries(page)) return false;
+		if (page == null || !page.managed || page.atlas == null || !Std.isOfType(page.atlas, DynamicTextureAtlas))
+		{
+			return false;
+		}
+
+		var atlas:DynamicTextureAtlas = cast page.atlas;
+		var changed = atlas.compact();
+		if (!changed)
+		{
+			return false;
+		}
+
+		rebindPageEntries(page);
+		contentRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_UPDATED, page, null);
+		return true;
+	}
+
+	private function pageHasRetainedEntries(page:TextureTreePage):Bool
+	{
+		if (page == null) return false;
+		var ids = entryIdsByPageId.get(page.id);
+		if (ids != null) for (id in ids) {
+			var entry = entries.get(id);
+			if (entry != null && entry.retainCount > 0) return true;
+		}
+		return false;
+	}
+
+	private function ensureNoRetainedEntries(managedOnly:Bool):Void
+	{
+		for (entry in entries) if (entry.retainCount > 0 && (!managedOnly || entry.managed))
+			throw new StateError("Release TextureTree leases before clearing or disposing their entries.");
+	}
+
+	private static function buildLocalPageEntryKey(pageId:String, sourceName:String):String
+	{
+		var safePageId = pageId != null ? pageId : "";
+		var safeSourceName = sourceName != null ? sourceName : "";
+		return safePageId + "\u001F" + safeSourceName;
+	}
+
+	private function isCompatibleScale(texture:Texture):Bool
+	{
+		return texture != null && Math.abs(texture.scale - options.scale) <= 0.00001;
+	}
+
+	private function isWholeTextureView(texture:Texture):Bool
+	{
+		if (texture == null || texture.data == null || texture.region == null) return false;
+		if (texture.rotated || texture.frame != null) return false;
+		var scale = texture.scale > 0.0 ? texture.scale : 1.0;
+		var fullWidth = texture.data.width / scale;
+		var fullHeight = texture.data.height / scale;
+		return Math.abs(texture.region.x) <= 0.00001
+			&& Math.abs(texture.region.y) <= 0.00001
+			&& Math.abs(texture.region.width - fullWidth) <= 0.00001
+			&& Math.abs(texture.region.height - fullHeight) <= 0.00001;
+	}
+
+	private function registerAtlasEntries(page:TextureTreePage, entryPrefix:String):Void
+	{
+		if (page == null || page.atlas == null) return;
+		var prefix = entryPrefix != null ? entryPrefix : page.id + "/";
+		for (name in page.atlas.getNames())
+		{
+			var entryId = prefix + name;
+			registerEntry(new TextureTreeEntry(this, entryId, page.atlas.getTexture(name), page, name, false));
+		}
+	}
+
+	private function registerEntry(entry:TextureTreeEntry):Void
+	{
+		validateUniqueEntryId(entry.id);
+		entries.set(entry.id, entry);
+		entry.__setIndex(entryIds.length);
+		entryIds.push(entry.id);
+		entryIndexById.set(entry.id, entry.index);
+		var pageId = entry.pageId;
+		if (pageId != null)
+		{
+			var localKey = buildLocalPageEntryKey(pageId, entry.sourceName);
+			if (entryIdsByLocalPageKey.exists(localKey))
+			{
+				throw new ArgumentError("TextureTree already contains a local page entry for `" + pageId + "/" + (entry.sourceName != null ? entry.sourceName : "") + "`.");
+			}
+			entryIdsByLocalPageKey.set(localKey, entry.id);
+			var pageEntryIds = entryIdsByPageId.get(pageId);
+			if (pageEntryIds == null)
+			{
+				pageEntryIds = [];
+				entryIdsByPageId.set(pageId, pageEntryIds);
+			}
+			pageEntryIds.push(entry.id);
+			if (entry.page != null)
+			{
+				entry.page.__setEntryCount(pageEntryIds.length);
+			}
+		}
+	}
+
+	private function registerManagedEntry(id:String, texture:Texture, page:TextureTreePage, pageWasNew:Bool):Void
+	{
+		var entry = new TextureTreeEntry(this, id, texture, page, id, true);
+		registerEntry(entry);
+		contentRevision++;
+		if (pageWasNew)
+		{
+			layoutRevision++;
+			dispatchChange(TextureResourceChangeType.PAGE_ADDED, page, null);
+		}
+		else
+		{
+			dispatchChange(TextureResourceChangeType.PAGE_UPDATED, page, null);
+		}
+		dispatchChange(TextureResourceChangeType.ENTRY_ADDED, page, entry);
+	}
+
+	private function registerManagedOverflowEntry(id:String, texture:Texture, ownsAsset:Bool):Void
+	{
+		var pageId = "managed/overflow/" + nextManagedOverflowPageId++;
+		var bookPage:TextureBookPage = null;
+		var layer = -1;
+		var bookId:String = null;
+		if (texture.nativeWidth == options.pageWidth && texture.nativeHeight == options.pageHeight && isCompatibleScale(texture))
+		{
+			bookPage = getDefaultBook().addTexturePage(pageId, texture, pageId, false);
+			layer = bookPage.layer;
+			bookId = DEFAULT_BOOK_ID;
+		}
+		var page = new TextureTreePage(this, pageId, texture, null, layer, true, ownsAsset);
+		registerPage(page, bookPage, bookId);
+		var entry = new TextureTreeEntry(this, id, texture, page, null, true);
+		registerEntry(entry);
+		contentRevision++;
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_ADDED, page, null);
+		dispatchChange(TextureResourceChangeType.ENTRY_ADDED, page, entry);
+	}
+
+	private function registerPage(page:TextureTreePage, ?bookPage:TextureBookPage, ?bookId:String):Void
+	{
+		pages.set(page.id, page);
+		page.__attachBackingPage(bookPage);
+		page.__setBookId(bookPage != null ? bookId : null);
+		if (bookPage == null)
+		{
+			localPageIds.push(page.id);
+		}
+		reindexPages();
+	}
+
+	private function removeEntriesForPage(pageId:String, dispatchRemovals:Bool = false):Void
+	{
+		var ids = entryIdsByPageId.get(pageId);
+		if (ids == null) return;
+		var copy = ids.copy();
+		for (entryId in copy)
+		{
+			var entry = entries.get(entryId);
+			if (entry != null)
+			{
+				unregisterEntry(entry, dispatchRemovals);
+			}
+		}
+		entryIdsByPageId.remove(pageId);
+	}
+
+	private function reindexEntries():Void
+	{
+		for (index in 0...entryIds.length)
+		{
+			var id = entryIds[index];
+			entryIndexById.set(id, index);
+			var entry = entries.get(id);
+			if (entry != null) entry.__setIndex(index);
+		}
+	}
+
+	private function reindexPages():Void
+	{
+		syncBookBackedPageIndices();
+		syncLocalPageIndices();
+	}
+
+	private function syncBookBackedPageIndices():Void
+	{
+		var offset = 0;
+		for (bookId in bookIds)
+		{
+			var book = books.get(bookId);
+			if (book == null) continue;
+			for (pageId in book.getPageIds())
+			{
+				var page = pages.get(pageId);
+				var backingPage = book.getPage(pageId);
+				if (page != null && backingPage != null)
+				{
+					page.__attachBackingPage(backingPage);
+					page.__setBookId(bookId);
+					page.__setIndex(offset + backingPage.index);
+				}
+			}
+			offset += book.pageCount;
+		}
+	}
+
+	private function syncLocalPageIndices():Void
+	{
+		var baseIndex = 0;
+		for (bookId in bookIds)
+		{
+			var book = books.get(bookId);
+			if (book != null) baseIndex += book.pageCount;
+		}
+		for (localIndex in 0...localPageIds.length)
+		{
+			var id = localPageIds[localIndex];
+			var index = baseIndex + localIndex;
+			localPageIndexById.set(id, index);
+			var page = pages.get(id);
+			if (page != null) page.__setIndex(index);
+		}
+	}
+
+	private function unregisterEntry(entry:TextureTreeEntry, dispatchRemoval:Bool = false):Void
+	{
+		if (entry == null || !entries.exists(entry.id)) return;
+		var page = entry.page;
+		removeAliasesForEntry(entry.id);
+		entries.remove(entry.id);
+		if (entry.index >= 0 && entry.index < entryIds.length)
+		{
+			entryIds.splice(entry.index, 1);
+		}
+		entryIndexById.remove(entry.id);
+		var pageId = entry.pageId;
+		if (pageId != null)
+		{
+			var localKey = buildLocalPageEntryKey(pageId, entry.sourceName);
+			entryIdsByLocalPageKey.remove(localKey);
+			var ids = entryIdsByPageId.get(pageId);
+			if (ids != null)
+			{
+				ids.remove(entry.id);
+				if (ids.length == 0) entryIdsByPageId.remove(pageId);
+				else entryIdsByPageId.set(pageId, ids);
+				var page = pages.get(pageId);
+				if (page != null) page.__setEntryCount(ids.length);
+			}
+		}
+		if (dispatchRemoval)
+		{
+			dispatchChange(TextureResourceChangeType.ENTRY_REMOVED, page, entry);
+		}
+		reindexEntries();
+		entry.__detach();
+	}
+
+	private function unregisterPage(page:TextureTreePage):Bool
+	{
+		if (page == null || !pages.exists(page.id)) return false;
+		var wasBackedByBook = page.__hasBackingPage();
+		if (wasBackedByBook)
+		{
+			var book = page.__getBackingBook();
+			if (book != null) book.removePage(page.id, false);
+		}
+		pages.remove(page.id);
+		if (!wasBackedByBook)
+		{
+			localPageIds.remove(page.id);
+			localPageIndexById.remove(page.id);
+		}
+		reindexPages();
+		return wasBackedByBook;
+	}
+
+	private function getRegisteredPageIds():Array<String>
+	{
+		var ids:Array<String> = [];
+		for (bookId in bookIds)
+		{
+			var book = books.get(bookId);
+			if (book != null)
+			{
+				ids = ids.concat(book.getPageIds());
+			}
+		}
+		if (localPageIds.length > 0)
+		{
+			ids = ids.concat(localPageIds.copy());
+		}
+		return ids;
+	}
+
+	private function rebindPageEntries(page:TextureTreePage):Void
+	{
+		if (page == null || page.atlas == null) return;
+		var ids = entryIdsByPageId.get(page.id);
+		if (ids == null) return;
+		for (entryId in ids.copy())
+		{
+			var entry = entries.get(entryId);
+			if (entry == null || entry.page != page || entry.sourceName == null) continue;
+			entry.__setResolved(page.atlas.getTexture(entry.sourceName), page, entry.sourceName);
+		}
+	}
+
+	private function resolvePageArgument(page:Dynamic):TextureTreePage
+	{
+		if (Std.isOfType(page, TextureTreePage))
+		{
+			return cast page;
+		}
+		if (Std.isOfType(page, String))
+		{
+			return getPage(cast page);
+		}
+		throw new ArgumentError("TextureTree.compact expects a page id or TextureTreePage.");
+	}
+
+	private function validateCompatiblePageTextureForBook(texture:Texture, pageId:String, book:TextureBook):Void
+	{
+		var bookOptions = book != null ? book.options : null;
+		if (texture == null) throw new ArgumentError("TextureTree page `" + pageId + "` requires a root texture.");
+		if (bookOptions == null) throw new ArgumentError("TextureTree page `" + pageId + "` requires a target TextureBook.");
+		if (texture == null || Math.abs(texture.scale - bookOptions.scale) > 0.00001)
+		{
+			throw new ArgumentError("TextureTree page `" + pageId + "` has scale " + texture.scale + " but its target book requires " + bookOptions.scale
+				+ ".");
+		}
+		if (texture.nativeWidth != bookOptions.pageWidth || texture.nativeHeight != bookOptions.pageHeight)
+		{
+			throw new ArgumentError("TextureTree page `" + pageId + "` must be exactly " + bookOptions.pageWidth + "x" + bookOptions.pageHeight
+				+ " native pixels for its target book.");
+		}
+	}
+
+	private function getDefaultBook():TextureBook
+	{
+		return books != null ? books.get(DEFAULT_BOOK_ID) : null;
+	}
+
+	private function requireBook(bookId:String, action:String):TextureBook
+	{
+		var resolvedBookId = bookId != null && bookId.length > 0 ? bookId : DEFAULT_BOOK_ID;
+		var book = books != null ? books.get(resolvedBookId) : null;
+		if (book == null)
+		{
+			throw new ArgumentError("TextureTree." + action + " requires a registered book. Missing book: `" + resolvedBookId + "`.");
+		}
+		return book;
+	}
+
+	private function registerBook(bookId:String, book:TextureBook):Void
+	{
+		books.set(bookId, book);
+		bookIds.push(bookId);
+	}
+
+	private function validateUniqueEntryId(id:String):Void
+	{
+		if (id == null || id.length == 0) throw new ArgumentError("TextureTree entry id must not be empty.");
+		if (entries.exists(id)) throw new ArgumentError("TextureTree already contains an entry named `" + id + "`.");
+	}
+
+	private function removeAliasesForEntry(entryId:String):Void
+	{
+		if (entryId == null || aliasIds.length == 0) return;
+		var snapshot = aliasIds.copy();
+		for (alias in snapshot)
+		{
+			if (aliasEntryIdsById.get(alias) == entryId)
+			{
+				aliasEntryIdsById.remove(alias);
+				aliasIds.remove(alias);
+			}
+		}
+	}
+
+	private function resolveEntryId(id:String):String
+	{
+		if (id == null) return null;
+		if (entries.exists(id)) return id;
+		return aliasEntryIdsById.get(id);
+	}
+
+	private function validateAliasId(alias:String):Void
+	{
+		if (alias == null || alias.length == 0) throw new ArgumentError("TextureTree alias id must not be empty.");
+		if (entries.exists(alias)) throw new ArgumentError("TextureTree alias `" + alias + "` collides with an existing entry id.");
+	}
+
+	private function validateUniquePageId(id:String):Void
+	{
+		if (id == null || id.length == 0) throw new ArgumentError("TextureTree page id must not be empty.");
+		if (pages.exists(id)) throw new ArgumentError("TextureTree already contains a page named `" + id + "`.");
+	}
+
+	private function validateUniqueBookId(id:String):Void
+	{
+		if (id == null || id.length == 0) throw new ArgumentError("TextureTree book id must not be empty.");
+		if (books.exists(id)) throw new ArgumentError("TextureTree already contains a book named `" + id + "`.");
+	}
+}
