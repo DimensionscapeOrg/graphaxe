@@ -1,0 +1,322 @@
+package gx.display;
+
+import gx.display._internal.CairoCanvasRenderer;
+import gx.display._internal.CanvasRenderer;
+import gx.display._internal.CanvasSurface;
+import gx.display._internal.NanoVGCanvasRenderer;
+import gx.display._internal.WebCanvasRenderer;
+import gx.display.BitmapData;
+import gx.errors.StateError;
+import gx.events.Event;
+import gx.math.Matrix;
+import gx.math.Rectangle;
+import gx.runtime.GraphaxeRuntime;
+import gx.rendering.BatchProcessor;
+import gx.rendering.Projection3D;
+import gx.rendering.RenderContext;
+
+/**
+ * Immediate-mode 2D drawing surface rendered into a texture-backed display object.
+ */
+class Canvas extends DisplayObject
+{
+	/** Drawing command builder for this canvas. */
+	public var graphics(default, null):CanvasGraphics;
+	/** Explicit canvas pixel resolution scale. Negative values use runtime content scale. */
+	public var resolution:Float = -1.0;
+	/** `true` when the active backend can render this canvas type. */
+	public var supported(get, never):Bool;
+
+	private var boundsHelper:Rectangle = new Rectangle();
+	private var dirty:Bool = true;
+	private var fallbackRenderer:CanvasRenderer;
+	private var primaryRenderer:CanvasRenderer;
+	private var renderBounds:Rectangle = new Rectangle();
+	private var renderMatrix:Matrix = new Matrix();
+	private var surface:CanvasSurface;
+	private var syncScheduled:Bool = false;
+
+	/** Creates an empty canvas. */
+	public function new()
+	{
+		super();
+		_renderKind = DisplayObject.KIND_CANVAS;
+		graphics = new CanvasGraphics(onGraphicsChanged);
+		primaryRenderer = createPrimaryRenderer();
+		fallbackRenderer = createFallbackRenderer();
+		addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+		addEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
+	}
+
+	/** Disposes renderer resources and the current canvas surface. */
+	public override function dispose():Void
+	{
+		removeEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
+		removeEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
+		unscheduleSync();
+		if (surface != null)
+		{
+			surface.dispose();
+			surface = null;
+		}
+		var previousPrimary = primaryRenderer;
+		if (primaryRenderer != null)
+		{
+			primaryRenderer.dispose();
+			primaryRenderer = null;
+		}
+		if (fallbackRenderer != null)
+		{
+			if (fallbackRenderer != previousPrimary) fallbackRenderer.dispose();
+			fallbackRenderer = null;
+		}
+		super.dispose();
+	}
+
+	/**
+	 * Rebuilds the canvas texture immediately when its command list is dirty.
+	 *
+	 * @throws StateError If no supported canvas backend can create a surface.
+	 */
+	public function sync():Void
+	{
+		if (!dirty) return;
+
+		var pixelScale = resolvePixelScale();
+		var nextBounds = graphics.copyBounds(boundsHelper);
+		snapBoundsToPixels(nextBounds, pixelScale);
+		if (nextBounds.width <= 0.0 || nextBounds.height <= 0.0)
+		{
+			dirty = false;
+			renderBounds.setTo(0.0, 0.0, 0.0, 0.0);
+			if (surface != null)
+			{
+				surface.dispose();
+				surface = null;
+			}
+			unscheduleSync();
+			return;
+		}
+
+		var renderer = resolveRenderer();
+		if (renderer == null)
+		{
+			throw new StateError("Canvas is not supported by the active render backend.");
+		}
+		var nextSurface:CanvasSurface = null;
+		try
+		{
+			nextSurface = renderer != null ? renderer.render(this, graphics.__getCommandsUnsafe(), nextBounds, pixelScale, surface) : null;
+		}
+		catch (error:Dynamic)
+		{
+			var rendererClass = renderer != null ? Type.getClass(renderer) : null;
+			var rendererName = rendererClass != null ? Type.getClassName(rendererClass) : "unknown";
+			var canvasLabel = name != null && name.length > 0 ? name : "unnamed-canvas";
+			throw new StateError(
+				"Canvas render failed via " + rendererName
+				+ " for " + canvasLabel
+				+ " bounds=" + nextBounds.width + "x" + nextBounds.height
+				+ " at (" + nextBounds.x + ", " + nextBounds.y + ")"
+				+ " pixelScale=" + pixelScale
+				+ ": " + Std.string(error)
+			);
+		}
+		if (nextSurface == null && fallbackRenderer != null && fallbackRenderer != renderer)
+		{
+			if (surface != null)
+			{
+				surface.dispose();
+				surface = null;
+			}
+
+			nextSurface = fallbackRenderer.render(this, graphics.__getCommandsUnsafe(), nextBounds, pixelScale, null);
+		}
+
+		if (nextSurface != surface)
+		{
+			if (surface != null) surface.dispose();
+			surface = nextSurface;
+		}
+
+		if (surface == null)
+		{
+			throw new StateError("Canvas could not create a surface for the active render backend.");
+		}
+
+		renderBounds.copyFrom(nextBounds);
+		dirty = false;
+
+		unscheduleSync();
+	}
+
+	public override function getLocalBounds(?out:Rectangle):Rectangle
+	{
+		return graphics.copyBounds(out);
+	}
+
+	public override function getLocalBoundsWidth():Float
+	{
+		return graphics.copyBounds(boundsHelper).width;
+	}
+
+	public override function getLocalBoundsHeight():Float
+	{
+		return graphics.copyBounds(boundsHelper).height;
+	}
+
+	@:dox(hide)
+	@:allow(gx.rendering.Painter)
+	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, ?projection:Projection3D):Void
+	{
+		if (surface == null || surface.texture == null || renderBounds.width <= 0.0 || renderBounds.height <= 0.0 || processor == null) return;
+		renderMatrix.copyFrom(world);
+		renderMatrix.translate(renderBounds.x, renderBounds.y);
+		if (projection != null)
+		{
+			processor.addTexturedQuadProjected(surface.texture, renderMatrix, projection, renderBounds.width, renderBounds.height, worldAlpha, __getRenderBlendMode(),
+				context);
+		}
+		else
+		{
+			processor.addTexturedQuad(surface.texture, renderMatrix, renderBounds.width, renderBounds.height, worldAlpha, __getRenderBlendMode(), context);
+		}
+	}
+
+	@:dox(hide)
+	@:allow(gx.rendering.Painter)
+	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float):Void
+	{
+		if (surface == null || surface.texture == null || renderBounds.width <= 0.0 || renderBounds.height <= 0.0) return;
+		renderMatrix.copyFrom(world);
+		renderMatrix.translate(renderBounds.x, renderBounds.y);
+		context.drawTexturedQuad(renderMatrix, renderBounds.width, renderBounds.height, worldAlpha, __getRenderBlendMode(), surface.texture);
+	}
+
+	@:dox(hide)
+	@:allow(gx.ui._internal.ThemeTextureCache)
+	private function __captureDirectTexture():gx.textures.Texture
+	{
+		sync();
+		if (surface == null || surface.texture == null || surface.bitmapData != null) return null;
+		return surface.texture;
+	}
+
+	@:dox(hide)
+	@:allow(gx.ui._internal.ThemeTextureCache)
+	private function __captureBitmapData():BitmapData
+	{
+		sync();
+		if (surface == null) return null;
+		if (surface.bitmapData != null) return surface.bitmapData.clone();
+		if (surface.texture != null) return surface.texture.toBitmapData();
+		return null;
+	}
+
+	private function onGraphicsChanged():Void
+	{
+		dirty = true;
+		invalidateRenderState();
+		scheduleSync();
+	}
+
+	private function onAddedToStage(_):Void
+	{
+		scheduleSync();
+	}
+
+	private function onRemovedFromStage(_):Void
+	{
+		unscheduleSync();
+	}
+
+	private function onSyncRender(_):Void
+	{
+		sync();
+	}
+
+	private function scheduleSync():Void
+	{
+		if (stage == null || syncScheduled) return;
+		syncScheduled = true;
+		addEventListener(Event.RENDER, onSyncRender);
+	}
+
+	private function unscheduleSync():Void
+	{
+		if (!syncScheduled) return;
+		syncScheduled = false;
+		removeEventListener(Event.RENDER, onSyncRender);
+	}
+
+	private function resolvePixelScale():Float
+	{
+		if (resolution > 0.0) return resolution;
+		var activeRuntime = resolveActiveRuntime();
+		if (activeRuntime != null && activeRuntime.config != null && activeRuntime.config.contentScaleFactor > 0.0) return activeRuntime.config.contentScaleFactor;
+		return 1.0;
+	}
+
+	private static function snapBoundsToPixels(bounds:Rectangle, pixelScale:Float):Void
+	{
+		if (bounds == null || pixelScale <= 0.0) return;
+		var left = Math.floor(bounds.x * pixelScale) / pixelScale;
+		var top = Math.floor(bounds.y * pixelScale) / pixelScale;
+		var right = Math.ceil(bounds.right * pixelScale) / pixelScale;
+		var bottom = Math.ceil(bounds.bottom * pixelScale) / pixelScale;
+		bounds.setTo(left, top, right - left, bottom - top);
+	}
+
+	private function resolveRenderer():CanvasRenderer
+	{
+		return primaryRenderer != null ? primaryRenderer : fallbackRenderer;
+	}
+
+	@:dox(hide)
+	@:allow(gx.display._internal.NanoVGCanvasRenderer)
+	private inline function resolveActiveRuntime():GraphaxeRuntime
+	{
+		return runtime != null ? runtime : GraphaxeRuntime.current;
+	}
+
+	private function get_supported():Bool
+	{
+		return resolveRenderer() != null;
+	}
+
+	/**
+		The backend this canvas draws through.
+
+		Chosen by target, with one override: `-Dgx_canvas_cairo` forces the
+		Cairo path on a build that would otherwise take NanoVG. Cairo is
+		already the native fallback, so this changes which one is exercised
+		rather than reaching for anything new -- it exists so the two can be
+		rendered side by side and compared, which is the only way a claim
+		that they agree can be checked rather than assumed.
+	**/
+	private static function createPrimaryRenderer():CanvasRenderer
+	{
+		#if (cpp && windows && !gx_canvas_cairo)
+		return new NanoVGCanvasRenderer();
+		#elseif (js && html5)
+		return new WebCanvasRenderer();
+		#elseif lime_cairo
+		return new CairoCanvasRenderer();
+		#else
+		return null;
+		#end
+	}
+
+	private static function createFallbackRenderer():CanvasRenderer
+	{
+		#if (cpp || hl)
+		#if lime_cairo
+		return new CairoCanvasRenderer();
+		#else
+		return null;
+		#end
+		#else
+		return null;
+		#end
+	}
+}
