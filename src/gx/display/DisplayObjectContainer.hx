@@ -1,0 +1,748 @@
+package gx.display;
+
+import gx.errors.StateError;
+import gx.events.Event;
+import gx.math.Rectangle;
+import gx.textures.RenderTexture;
+
+/**
+ * Display object that can own and render an ordered list of child display objects.
+ */
+class DisplayObjectContainer extends DisplayObject
+{
+	private var boundsRect:Rectangle = new Rectangle();
+	private var children:Array<DisplayObject> = [];
+	@:allow(gx.rendering.Painter)
+	private var _cacheMode:CacheMode = CacheMode.NONE;
+	@:allow(gx.rendering.Painter)
+	private var _sourceCacheBounds:Rectangle = new Rectangle();
+	@:allow(gx.rendering.Painter)
+	private var _sourceCacheDirty:Bool = true;
+	@:allow(gx.rendering.Painter)
+	private var _sourceCacheTexture:RenderTexture = null;
+	private var _interactiveChildren:Bool = true;
+
+	/** Source-caching policy for the container subtree. */
+	public var cacheMode(get, set):CacheMode;
+	/** Whether child targets are returned directly during hit testing. */
+	public var interactiveChildren(get, set):Bool;
+	/** Number of child display objects currently attached. */
+	public var numChildren(get, never):Int;
+
+	/** Creates an empty display-object container. */
+	public function new()
+	{
+		super();
+		_renderKind = DisplayObject.KIND_CONTAINER;
+	}
+
+	/** Disposes the container and optionally all child resources. */
+	public override function dispose():Void
+	{
+		disposeSourceCache();
+		removeChildren(0, -1, true);
+		super.dispose();
+	}
+
+	/**
+	 * Appends a child to the top of the child list.
+	 *
+	 * @param child Child to add.
+	 * @return The added child.
+	 */
+	public function addChild(child:DisplayObject):DisplayObject
+	{
+		return addChildAt(child, children.length);
+	}
+
+	/**
+	 * Inserts a child at a specific index.
+	 *
+	 * @param child Child to add.
+	 * @param index Destination index. Values outside the valid range are clamped.
+	 * @return The added child.
+	 */
+	public function addChildAt(child:DisplayObject, index:Int):DisplayObject
+	{
+		if (child == null) return null;
+
+		var numChildren = children.length;
+		if (index < 0) index = 0;
+		if (index > numChildren) index = numChildren;
+
+		if (child.parent == this)
+		{
+			setChildIndex(child, index);
+			return child;
+		}
+
+		child.removeFromParent();
+		children.insert(index, child);
+		child.__setParent(this);
+		__applyMovieClipSubtreeDelta(child.__getMovieClipSubtreeCount());
+		refreshSourceCacheFlagsForChild(child);
+
+		var stageRef = resolveStageReference();
+		updateStageReference(child, stageRef);
+
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+		child.dispatch(Event.ADDED);
+		if (stageRef != null) dispatchStageEventRecursive(child, Event.ADDED_TO_STAGE);
+		return child;
+	}
+
+	/**
+	 * Removes a child by instance.
+	 *
+	 * @param child Child to remove.
+	 * @param dispose If `true`, also disposes the child after removal.
+	 * @return The removed child, or `null`.
+	 */
+	public function removeChild(child:DisplayObject, dispose:Bool = false):DisplayObject
+	{
+		if (child == null) return null;
+		return removeChildAt(children.indexOf(child), dispose);
+	}
+
+	/**
+	 * Removes a child by index.
+	 *
+	 * @param index Index of the child to remove.
+	 * @param dispose If `true`, also disposes the child after removal.
+	 * @return The removed child, or `null`.
+	 */
+	public function removeChildAt(index:Int, dispose:Bool = false):DisplayObject
+	{
+		if (index < 0 || index >= children.length) return null;
+
+		var child = children[index];
+		var stageRef = resolveStageReference();
+
+		child.dispatch(Event.REMOVED);
+		if (stageRef != null) dispatchStageEventRecursive(child, Event.REMOVED_FROM_STAGE);
+
+		var currentIndex = children.indexOf(child);
+		if (currentIndex < 0) return child; // a REMOVED listener already detached it; don't double-run bookkeeping
+
+		children.splice(currentIndex, 1);
+		__applyMovieClipSubtreeDelta(-child.__getMovieClipSubtreeCount());
+		updateStageReference(child, null);
+		child.__setParent(null);
+		refreshDetachedSourceCacheFlags(child);
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+
+		if (dispose) child.dispose();
+		return child;
+	}
+
+	/**
+	 * Removes a range of children.
+	 *
+	 * @param beginIndex First index to remove.
+	 * @param endIndex Last index to remove. Negative values remove through the end.
+	 * @param dispose If `true`, also disposes removed children.
+	 */
+	public function removeChildren(beginIndex:Int = 0, endIndex:Int = -1, dispose:Bool = false):Void
+	{
+		if (children.length == 0) return;
+
+		if (beginIndex < 0) beginIndex = 0;
+		if (endIndex < 0 || endIndex >= children.length) endIndex = children.length - 1;
+		if (beginIndex > endIndex) return;
+
+		// Snapshot the target children so re-entrant listeners that add/remove
+		// siblings during REMOVED cannot desync the cached index range.
+		var targets = children.slice(beginIndex, endIndex + 1);
+		for (target in targets)
+		{
+			removeChild(target, dispose);
+		}
+	}
+
+	/**
+	 * Returns a child at an index.
+	 *
+	 * @param index Child index. Negative values count from the end.
+	 * @return Matching child, or `null`.
+	 */
+	public function getChildAt(index:Int):DisplayObject
+	{
+		if (index < 0) index = children.length + index;
+		return index >= 0 && index < children.length ? children[index] : null;
+	}
+
+	/**
+	 * Returns the first child with a given name.
+	 *
+	 * @param name Child name to search for.
+	 * @return Matching child, or `null`.
+	 */
+	public function getChildByName(name:String):DisplayObject
+	{
+		for (child in children)
+		{
+			if (child.name == name) return child;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Returns the index of a child.
+	 *
+	 * @param child Child to search for.
+	 * @return Child index, or `-1`.
+	 */
+	public function getChildIndex(child:DisplayObject):Int
+	{
+		return children.indexOf(child);
+	}
+
+	/**
+	 * Returns a snapshot of the current child list.
+	 *
+	 * @return Copy of the child array.
+	 */
+	public function getChildren():Array<DisplayObject>
+	{
+		return children.copy();
+	}
+
+	/**
+	 * Moves a child to a new index.
+	 *
+	 * @param child Child to move.
+	 * @param index Destination index. Values outside the valid range are clamped.
+	 */
+	public function setChildIndex(child:DisplayObject, index:Int):Void
+	{
+		var currentIndex = children.indexOf(child);
+		if (currentIndex < 0) return;
+
+		if (index < 0) index = 0;
+		if (index >= children.length) index = children.length - 1;
+		if (currentIndex == index) return;
+
+		children.splice(currentIndex, 1);
+		children.insert(index, child);
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+	}
+
+	/**
+	 * Swaps the positions of two children.
+	 *
+	 * @param child1 First child.
+	 * @param child2 Second child.
+	 */
+	public function swapChildren(child1:DisplayObject, child2:DisplayObject):Void
+	{
+		if (child1 == null || child2 == null || child1 == child2) return;
+		swapChildrenAt(children.indexOf(child1), children.indexOf(child2));
+	}
+
+	/**
+	 * Swaps the positions of two children by index.
+	 *
+	 * @param index1 First child index.
+	 * @param index2 Second child index.
+	 */
+	public function swapChildrenAt(index1:Int, index2:Int):Void
+	{
+		if (index1 < 0 || index2 < 0 || index1 >= children.length || index2 >= children.length || index1 == index2) return;
+
+		var child = children[index1];
+		children[index1] = children[index2];
+		children[index2] = child;
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+	}
+
+	/**
+	 * Sorts the child list with a custom compare function.
+	 *
+	 * @param compareFunction Compare callback passed to the child array sort.
+	 */
+	public function sortChildren(compareFunction:DisplayObject->DisplayObject->Int):Void
+	{
+		if (compareFunction == null || children.length < 2) return;
+		children.sort(compareFunction);
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+	}
+
+	/**
+	 * Checks whether a child is contained anywhere in this subtree.
+	 *
+	 * @param child Candidate child.
+	 * @return `true` when the child belongs to this subtree.
+	 */
+	public function contains(child:DisplayObject):Bool
+	{
+		while (child != null)
+		{
+			if (child == this) return true;
+			child = child.parent;
+		}
+
+		return false;
+	}
+
+	@:dox(hide)
+	@:allow(gx.rendering.Painter)
+	private inline function __getChildrenUnsafe():Array<DisplayObject>
+	{
+		return children;
+	}
+
+	@:allow(gx.rendering.Painter)
+	private inline function __canUseDirectChildTraversal(ignoreCurrentFilter:Bool):Bool
+	{
+		return _cacheMode == CacheMode.NONE
+			&& _flattenTexture == null
+			&& _clipRect == null
+			&& _mask == null
+			&& (ignoreCurrentFilter || _filter == null);
+	}
+
+	@:allow(gx.runtime.GraphaxeRuntime)
+	private override function __advanceMovieClips(deltaSeconds:Float):Int
+	{
+		if (_movieClipSubtreeCount == 0) return 0;
+		var count = 0;
+		var snapshot = children.copy();
+		for (child in snapshot)
+		{
+			if (child != null && child.parent == this)
+			{
+				count += child.__advanceMovieClips(deltaSeconds);
+			}
+		}
+
+		return count;
+	}
+
+	/**
+	 * Performs a stage-space hit test against the container and its children.
+	 *
+	 * @param stageX Stage x-coordinate.
+	 * @param stageY Stage y-coordinate.
+	 * @return The topmost hit child or the container itself when `interactiveChildren` is `false`.
+	 */
+	public override function hitTest(stageX:Float, stageY:Float):DisplayObject
+	{
+		if (!visible || !interactive) return null;
+		var local = globalToLocal(stageX, stageY);
+		return __hitTestLocal(local.x, local.y);
+	}
+
+	@:dox(hide)
+	@:noCompletion
+	public override function __hitTestLocal(localX:Float, localY:Float):DisplayObject
+	{
+		if (!__passesHitTestMaskAndClip(localX, localY)) return null;
+
+		var i = children.length - 1;
+		while (i >= 0)
+		{
+			var child = children[i];
+			if (!child.visible || !child.interactive)
+			{
+				i--;
+				continue;
+			}
+
+			var matrix = child.transformationMatrix;
+			var determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+			var childLocalX = localX;
+			var childLocalY = localY;
+
+			if (determinant != 0.0)
+			{
+				var inverseDeterminant = 1.0 / determinant;
+				var dx = localX - matrix.tx;
+				var dy = localY - matrix.ty;
+				childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
+				childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
+			}
+
+			var target = child.__hitTestLocal(childLocalX, childLocalY);
+			if (target != null) return _interactiveChildren ? target : this;
+			i--;
+		}
+
+		return null;
+	}
+
+	@:dox(hide)
+	@:noCompletion
+	public override function __hitTestMaskLocal(localX:Float, localY:Float):DisplayObject
+	{
+		if (!visible) return null;
+		if (clipRect != null && !clipRect.contains(localX, localY)) return null;
+
+		var i = children.length - 1;
+		while (i >= 0)
+		{
+			var child = children[i];
+			if (!child.visible)
+			{
+				i--;
+				continue;
+			}
+
+			var matrix = child.transformationMatrix;
+			var determinant = matrix.a * matrix.d - matrix.b * matrix.c;
+			var childLocalX = localX;
+			var childLocalY = localY;
+
+			if (determinant != 0.0)
+			{
+				var inverseDeterminant = 1.0 / determinant;
+				var dx = localX - matrix.tx;
+				var dy = localY - matrix.ty;
+				childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
+				childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
+			}
+
+			var target = child.__hitTestMaskLocal(childLocalX, childLocalY);
+			if (target != null) return target;
+			i--;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Broadcasts a non-bubbling event to all descendants with a matching listener.
+	 *
+	 * @param type Event type name.
+	 * @param data Optional event payload.
+	 * @throws StateError If used with a bubbling event instance.
+	 */
+	public function broadcast(type:String, data:Dynamic = null):Void
+	{
+		broadcastEvent(new Event(type, false, data));
+	}
+
+	/**
+	 * Broadcasts a non-bubbling event instance to all descendants with a matching listener.
+	 *
+	 * @param event Event to broadcast.
+	 * @throws StateError If the event bubbles.
+	 */
+	public function broadcastEvent(event:Event):Void
+	{
+		if (event == null) return;
+		if (event.bubbles) throw new StateError("Broadcast of bubbling events is prohibited.");
+
+		var listeners:Array<DisplayObject> = [];
+		collectEventTargets(this, event.type, listeners);
+
+		for (listener in listeners)
+		{
+			listener.dispatchEvent(new Event(event.type, false, event.data));
+		}
+	}
+
+	/**
+	 * Convenience helper that broadcasts a non-bubbling event by name.
+	 *
+	 * @param type Event type name.
+	 * @param data Optional event payload.
+	 */
+	public function broadcastEventWith(type:String, data:Dynamic = null):Void
+	{
+		broadcastEvent(new Event(type, false, data));
+	}
+
+	public override function getLocalBoundsWidth():Float
+	{
+		return measureBounds().width;
+	}
+
+	public override function getLocalBoundsHeight():Float
+	{
+		return measureBounds().height;
+	}
+
+	public override function getLocalBounds(?out:Rectangle):Rectangle
+	{
+		if (out == null) out = new Rectangle();
+		return out.copyFrom(measureBounds());
+	}
+
+	private function get_numChildren():Int
+	{
+		return children.length;
+	}
+
+	private function get_cacheMode():CacheMode
+	{
+		return _cacheMode;
+	}
+
+	private function set_cacheMode(value:CacheMode):CacheMode
+	{
+		if (value == null) value = CacheMode.NONE;
+		if (!CacheMode.isValid(value))
+		{
+			throw new gx.errors.ArgumentError("Invalid cache mode: " + value);
+		}
+
+		if (_cacheMode == value) return value;
+		_cacheMode = value;
+		refreshSourceCacheFlagsForChildren();
+		markOwnSourceCacheDirty();
+		if (value == CacheMode.NONE)
+		{
+			disposeSourceCache();
+		}
+		invalidateRenderState();
+		return value;
+	}
+
+	private function get_interactiveChildren():Bool
+	{
+		return _interactiveChildren;
+	}
+
+	private function set_interactiveChildren(value:Bool):Bool
+	{
+		_interactiveChildren = value;
+		return value;
+	}
+
+	/** Marks the source cache dirty so it will be rebuilt on the next render. */
+	public function invalidateCache():Void
+	{
+		markOwnSourceCacheDirty();
+		invalidateRenderState();
+	}
+
+	private function resolveStageReference():Stage
+	{
+		var currentStage = stage;
+		if (currentStage != null) return currentStage;
+		return Std.downcast(this, Stage);
+	}
+
+	private function updateStageReference(child:DisplayObject, value:Stage):Void
+	{
+		child.__setStage(value);
+
+		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+		if (container == null) return;
+
+		for (grandChild in container.children)
+		{
+			container.updateStageReference(grandChild, value);
+		}
+	}
+
+	private function dispatchStageEventRecursive(child:DisplayObject, type:String):Void
+	{
+		child.dispatch(type);
+
+		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+		if (container == null) return;
+
+		for (grandChild in container.children)
+		{
+			dispatchStageEventRecursive(grandChild, type);
+		}
+	}
+
+	@:allow(gx.display.DisplayObject)
+	@:allow(gx.display.DisplayObjectContainer)
+	private function __invalidateSubtreeCache():Void
+	{
+		if (__supportsSourceCache())
+		{
+			markOwnSourceCacheDirty();
+		}
+		if (_hasSourceCacheAncestor && parent != null)
+		{
+			parent.__invalidateSubtreeCache();
+		}
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __supportsSourceCache():Bool
+	{
+		return _cacheMode == CacheMode.SOURCE && !Std.isOfType(this, Stage) && _renderKind == DisplayObject.KIND_CONTAINER;
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __isSourceCacheDirty():Bool
+	{
+		return _sourceCacheDirty;
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __clearSourceCache():Void
+	{
+		disposeSourceCache();
+		markOwnSourceCacheDirty();
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __markSourceCacheClean(bounds:Rectangle):Void
+	{
+		if (bounds != null)
+		{
+			_sourceCacheBounds.copyFrom(bounds);
+		}
+		_sourceCacheDirty = false;
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __matchesSourceCacheBounds(bounds:Rectangle, runtimeScale:Float):Bool
+	{
+		if (_sourceCacheTexture == null || bounds == null) return false;
+		if (_sourceCacheTexture.runtime != runtime) return false;
+		if (_sourceCacheTexture.scale != runtimeScale) return false;
+		return _sourceCacheBounds.x == bounds.x
+			&& _sourceCacheBounds.y == bounds.y
+			&& _sourceCacheBounds.width == bounds.width
+			&& _sourceCacheBounds.height == bounds.height;
+	}
+
+	@:allow(gx.rendering.Painter)
+	private function __isSourceCacheCompatible():Bool
+	{
+		for (child in children)
+		{
+			if (!isSourceCacheCompatibleChild(child)) return false;
+		}
+
+		return true;
+	}
+
+	private function isSourceCacheCompatibleChild(child:DisplayObject):Bool
+	{
+		if (child == null) return true;
+		if (child.blendMode != BlendMode.NORMAL) return false;
+		if (child._renderKind == DisplayObject.KIND_PROJECTED_SPRITE) return false;
+
+		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+		if (container == null) return true;
+
+		for (grandChild in container.children)
+		{
+			if (!container.isSourceCacheCompatibleChild(grandChild)) return false;
+		}
+
+		return true;
+	}
+
+	private inline function markOwnSourceCacheDirty():Void
+	{
+		_sourceCacheDirty = true;
+	}
+
+	private inline function hasSourceCacheInChain():Bool
+	{
+		return _hasSourceCacheAncestor || __supportsSourceCache();
+	}
+
+	private function refreshSourceCacheFlagsForChildren():Void
+	{
+		var hasCachedAncestor = hasSourceCacheInChain();
+		for (child in children)
+		{
+			refreshSourceCacheFlagsRecursive(child, hasCachedAncestor);
+		}
+	}
+
+	private inline function refreshSourceCacheFlagsForChild(child:DisplayObject):Void
+	{
+		refreshSourceCacheFlagsRecursive(child, hasSourceCacheInChain());
+	}
+
+	private function refreshDetachedSourceCacheFlags(child:DisplayObject):Void
+	{
+		refreshSourceCacheFlagsRecursive(child, false);
+	}
+
+	private function refreshSourceCacheFlagsRecursive(child:DisplayObject, hasCachedAncestor:Bool):Void
+	{
+		if (child == null) return;
+
+		child.__setHasSourceCacheAncestor(hasCachedAncestor);
+
+		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+		if (container == null) return;
+
+		var childCachedAncestor = hasCachedAncestor || container.__supportsSourceCache();
+		for (grandChild in container.children)
+		{
+			container.refreshSourceCacheFlagsRecursive(grandChild, childCachedAncestor);
+		}
+	}
+
+	private function disposeSourceCache():Void
+	{
+		if (_sourceCacheTexture != null)
+		{
+			_sourceCacheTexture.dispose();
+			_sourceCacheTexture = null;
+		}
+
+		_sourceCacheBounds.setTo(0.0, 0.0, 0.0, 0.0);
+	}
+
+	private function measureBounds():Rectangle
+	{
+		var result = boundsRect;
+		if (children.length == 0)
+		{
+			return result.setTo(0.0, 0.0, 0.0, 0.0);
+		}
+
+		var first = true;
+		var minX = 0.0;
+		var minY = 0.0;
+		var maxX = 0.0;
+		var maxY = 0.0;
+
+		for (child in children)
+		{
+			child.getBounds(this, result);
+
+			if (first)
+			{
+				minX = result.x;
+				minY = result.y;
+				maxX = result.right;
+				maxY = result.bottom;
+				first = false;
+			}
+			else
+			{
+				if (result.x < minX) minX = result.x;
+				if (result.y < minY) minY = result.y;
+				if (result.right > maxX) maxX = result.right;
+				if (result.bottom > maxY) maxY = result.bottom;
+			}
+		}
+
+		return result.setTo(minX, minY, maxX - minX, maxY - minY);
+	}
+
+	private function collectEventTargets(object:DisplayObject, eventType:String, out:Array<DisplayObject>):Void
+	{
+		if (object == null) return;
+		if (object.hasEventListener(eventType)) out.push(object);
+
+		var container:DisplayObjectContainer = Std.downcast(object, DisplayObjectContainer);
+		if (container == null) return;
+
+		for (child in container.children)
+		{
+			collectEventTargets(child, eventType, out);
+		}
+	}
+}
