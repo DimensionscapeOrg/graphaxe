@@ -1,0 +1,5 @@
+.graphaxe-project.xml
+**/.graphaxe/
+**/bin/
+**/lib/
+**/obj/
