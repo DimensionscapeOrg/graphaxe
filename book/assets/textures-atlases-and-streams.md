@@ -1,0 +1,251 @@
+# Textures, Atlases, Arrays, Books, Trees, And Streams
+
+Graphaxe has several texture types because it is solving several different problems:
+
+- drawing one image
+- naming atlas regions
+- batching compatible pages
+- streaming residency
+- mapping tile ids
+
+The trick is not memorizing every type. The trick is learning which type owns which job so you stop
+using the wrong one for the wrong reason.
+
+## Start With The Job, Not The Type
+
+Ask these questions first:
+
+- do I need one image, or many named regions?
+- do I care more about batching, or more about residency?
+- is this feeding ordinary `Image` objects, or a `TileMap`?
+- do the textures naturally stay as whole pages, or should they be packed?
+
+Once you answer those, the right type usually becomes obvious.
+
+## Texture
+
+`Texture` is the normal renderable texture handle used by:
+
+- `Image`
+- `Animation`
+- `TileMap`
+- `TextureAtlas`
+
+It can represent a whole root texture or a lightweight subtexture region. That is why atlas regions
+still feel like normal textures in application code.
+
+## TextureAtlas
+
+Use `TextureAtlas` when art is authored or built as named regions on one page.
+
+It gives you:
+
+- region lookup by name
+- frame and trim metadata
+- subtextures that still behave like normal textures
+
+This is the default choice for sprite sheets, packed UI art, and named prop sets.
+
+## Tileset
+
+`Tileset` is the tile-id registry used by `TileMap`.
+
+That sounds humble, but it is a very important seam in the engine. It allows tile code to stay
+simple while the texture strategy behind it becomes more sophisticated.
+
+Build a tileset from:
+
+- `fromTextureGrid(...)`
+- `fromTextureAtlas(...)`
+- `fromTextureTreeEntries(...)`
+- `fromTextureTreePageGrid(...)`
+- `fromTextureStreamPageGrid(...)`
+
+Use a tileset whenever you are thinking in tile ids, tile animation, or tilemap layers.
+
+## TextureArrayFamily
+
+`TextureArrayFamily` is the explicit opt-in path for same-sized textures that should batch together
+through the array route.
+
+It is a strong tool, but it has strict compatibility rules. Use it when:
+
+- textures stay separate on disk
+- they share the same native size
+- you want stronger batching across those separate pages
+
+This is especially useful for sets like same-sized character pages or atlas pages that all belong
+to one rendering family.
+
+Removing a member leaves its layer empty; later additions reuse holes without moving live selectors.
+`trimEmptyTail()` explicitly reclaims only trailing empty slots and returns the number removed.
+It does not compact interior holes, dispose textures or reset the compatibility contract. Shrinking
+can reallocate backend storage, so GX does not perform it automatically on each removal or frame.
+Call it at an application-chosen maintenance boundary; full `dispose()` clears family membership.
+
+## TextureBook
+
+`TextureBook` is the lower-level batching container for whole texture pages.
+
+Use it when:
+
+- every page is a whole texture
+- you want stable page ids and entry ids
+- you want a batching domain without atlas semantics
+
+If you are not sure whether you need `TextureBook` directly, you probably want `TextureTree`
+instead. `TextureBook` is the simpler building block; `TextureTree` is the more ergonomic structure.
+
+## DynamicTextureAtlas
+
+`DynamicTextureAtlas` is the runtime packing primitive.
+
+It is useful when pages need to be packed or repacked at runtime. Most projects should not start
+with it directly, but it is important because higher-level systems such as theme texture packing and
+managed texture trees build on it.
+
+Think of it as infrastructure you benefit from, even if you do not instantiate it every day.
+
+## TextureTree
+
+`TextureTree` is the higher-level batching structure over one or more backing books.
+
+Use it when you want:
+
+- one unified lookup surface
+- fixed pages, managed pages, or both
+- optional array-family batching across compatible pages
+- ids and indices over the same namespace
+- change notifications when page layout shifts
+
+The MegaWorld showcase scene is a good real example. It uses `TextureTree` for world tiles,
+backdrop pages, and runtime-managed character pages, while the tilemap itself still only sees a
+`Tileset`.
+
+That is a textbook Graphaxe workflow.
+
+## TextureTree Policies
+
+The default tree policy makes the ownership model explicit:
+
+- `FIXED`
+- `MANAGED`
+- `HYBRID`
+
+Use:
+
+- `FIXED` when pages are compile-time assets
+- `MANAGED` when runtime packing owns the content
+- `HYBRID` when both belong in the same tree
+
+This is one of those settings that is easy to gloss over, but it is worth deciding intentionally
+because it affects how page lifetime and invalidation behave.
+
+## TextureStream
+
+`TextureStream` is the residency system.
+
+This is the big distinction to remember:
+
+- `TextureTree` is about batching and organization
+- `TextureStream` is about residency, demand loading, upgrades, and eviction
+
+Use `TextureStream` when:
+
+- the working set is larger than the resident set you want in memory
+- visible content changes over time
+- you want request, prefetch, release, and eviction semantics
+- you want stable texture handles even as the resident level changes
+
+This is great for:
+
+- portraits
+- large UI art
+- biome pages
+- big scene textures
+- tile pages that should come and go with camera demand
+
+## TextureStream Levels
+
+TextureStream levels work like detail levels:
+
+- level `0` is the highest detail
+- larger numbers are coarser
+
+That gives you an elegant coarse-to-fine loading path without rebuilding display objects every time
+the resident level improves.
+
+## A Practical Example
+
+```haxe
+var stream = new TextureStream(
+	assets,
+	new TextureStreamOptions(32, 64 * 1024 * 1024, AUTOMATIC, true)
+);
+
+stream.addPath("portraits/hero", "assets/ui/hero_portrait_2048.png", 0, 512, 512);
+stream.addPath("portraits/hero", "assets/ui/hero_portrait_256.png", 2, 512, 512);
+
+var texture = stream.request("portraits/hero", 0);
+var image = new Image(texture);
+```
+
+That is a very strong pattern for menus, help screens, or any content where likely demand can be
+predicted slightly ahead of time.
+
+## TextureStream And TileMaps
+
+Streaming makes the most sense with tilemaps when you stream whole pages, not tiny individual tile
+textures.
+
+The recommended shape is:
+
+- stream page textures
+- bind those pages into a `Tileset`
+- let tile layers request visible pages automatically when that suits the design
+
+That keeps the renderer hot path simple while letting residency stay smart.
+
+## Choosing Between The Texture Types
+
+Use `Texture` when:
+
+- one file is one draw source
+- you do not need naming or runtime packing
+
+Use `TextureAtlas` when:
+
+- art is a sprite sheet
+- names and trimming matter
+
+Use `Tileset` when:
+
+- the consumer is a tilemap
+- tile ids or tile animations matter
+
+Use `TextureArrayFamily` when:
+
+- same-sized loose textures should batch together
+
+Use `TextureBook` when:
+
+- you want a batching container for whole pages
+
+Use `TextureTree` when:
+
+- you want a higher-level batching structure with one namespace
+
+Use `TextureStream` when:
+
+- residency, eviction, and demand loading are the main problem
+
+## Tips
+
+- Start simple. Most projects begin with `Texture`, `TextureAtlas`, and `Tileset`.
+- Bring in `TextureTree` when batching domains and page organization truly matter.
+- Bring in `TextureStream` when memory pressure or demand loading matters.
+- Do not ask one type to solve both batching and residency if Graphaxe already split those jobs for
+  you.
+
+If you want the app-architecture side of those choices, read
+[Bundles, Residency, And Loading Strategy](./bundles-residency-and-loading-strategy.md).
