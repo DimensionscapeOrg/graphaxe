@@ -1,0 +1,265 @@
+# Assets And Typed Accessors
+
+Graphaxe's asset story has two layers:
+
+- build-time asset rules in `ProjectSpec.AssetRule`
+- runtime loading and residency through `gx.assets.AssetManager`
+
+This chapter is about the build-time side: how files enter the project, how texture processing is
+configured, and how typed refs are generated so app code can stop passing strings around.
+
+## Why Typed Accessors Matter
+
+Typed asset accessors are one of the easiest ways to make a Graphaxe codebase feel more solid.
+
+Instead of:
+
+```haxe
+runtime.assets.getTexture("ui/button/play")
+```
+
+you write:
+
+```haxe
+runtime.assets.get(Assets.ui.button.play)
+```
+
+That gives you:
+
+- autocomplete
+- safer refactors
+- fewer path typos
+- an obvious place for bundles and decoder rules
+
+On teams, this pays for itself quickly.
+
+## Asset Rules
+
+`AssetRule` is the build-time inclusion rule. The public factories are:
+
+- `AssetRule.embed(...)`
+- `AssetRule.copy(...)`
+- `AssetRule.external(...)`
+- `AssetRule.texture(...)`
+
+Use them like this:
+
+- `embed` when the asset should live inside the built app bundle
+- `copy` when the file should ship next to the build output
+- `external` when the app expects to find it outside the normal package
+- `texture` when the asset should go through Graphaxe's texture pipeline
+
+For most games and apps, `copy(...)` and `texture(...)` are the two workhorses.
+
+## Catalog Modes
+
+Asset rules now have two catalog modes:
+
+- `AssetCatalogMode.TYPED`
+- `AssetCatalogMode.MANIFEST`
+
+`TYPED` is the default. It generates the familiar per-file `Assets.*` refs.
+
+`MANIFEST` is for large directory roots where per-file typed code generation would be the wrong
+tradeoff. Instead of emitting one typed ref per file, Graphaxe:
+
+- stages the directory like a normal asset root
+- generates one typed ref for the root itself
+- writes a compact runtime manifest under that root
+
+The easiest way to opt in is:
+
+```haxe
+.asset(AssetRule.copy("exports/ff7-fields", "ff7-fields").manifest())
+```
+
+Use manifest mode when:
+
+- the tree is tool-generated
+- code will discover files dynamically
+- the number of files is too large for native typed-catalog codegen to scale comfortably
+
+Do not use it when:
+
+- app code wants direct named refs for the leaf assets
+- the tree is small and curated enough that autocomplete is the real win
+
+Right now, manifest-backed roots must point at directories and do not support
+`AssetPackaging.EXTERNAL`.
+
+## What `rename`, `namespace`, And `alias` Actually Do
+
+These three fields look similar, but they solve different problems:
+
+- `rename` changes the runtime base path
+- `namespace` changes the logical catalog root
+- `alias` changes the generated logical leaf name
+
+That matters because physical file layout and generated code do not have to be identical. You can
+keep a source folder structure that makes sense for artists or tools while still generating clean
+refs for app code.
+
+## Texture Pipeline Settings
+
+`AssetRule.texture(...)` adds an `AssetTextureSpec`, which currently exposes:
+
+- `mode`
+- `profile`
+- `keepRawFallback`
+
+The two texture modes are:
+
+- `PACKED`
+- `RAW`
+
+`PACKED` routes eligible source images through the packed texture pipeline. `RAW` keeps the assets
+as normal copied files.
+
+Packed texture compression is opt-in through the `texture_compression` define. Without that define,
+`PACKED` roots still stage cleanly, but they only keep the raw asset copies and do not emit ASTC or
+BC7 variants.
+
+The profile helpers are:
+
+- `SMART`
+- `MOBILE`
+- `DESKTOP`
+- `MOBILE_AND_DESKTOP`
+
+In practice:
+
+- use `SMART` when you want Graphaxe to choose a sensible output family per target
+- use `MOBILE_AND_DESKTOP` when you want one asset root to serve both lanes
+- use `RAW` for assets that should never go through compressed variants
+
+The showcase sample is a good real-world example:
+
+```haxe
+.asset(AssetRule.texture("shell", AssetTextureMode.PACKED, null, PackedTextureProfile.MOBILE_AND_DESKTOP))
+.asset(AssetRule.texture("baseline_raw", AssetTextureMode.RAW))
+```
+
+## Automatic Texture Compression
+
+The texture pipeline only stages packed variants when the build enables `texture_compression`.
+Graphaxe keeps a raw fallback path available either way.
+
+With `texture_compression` enabled, that means:
+
+- ASTC output for the mobile lane
+- BC7 output for the desktop lane
+- raw images still available as the safety net
+
+That opt-in model keeps ordinary iteration builds lighter, while still letting shipping or profiling
+builds choose the best supported runtime variant without forcing you to split asset declarations
+into separate per-target trees.
+
+## Staging, Cache, And Tool Discovery
+
+The texture pipeline writes staged output under:
+
+- `graphaxe-build/texture-build`
+
+It writes cache manifests under:
+
+- `.graphaxe/cache/textures/<target>/`
+
+Tool discovery currently checks:
+
+1. environment variables such as `GRAPHAXE_ASTCENC`
+2. vendored tool paths under `tools/texture-tools/...`
+3. the system `PATH`
+
+If the encoder tools are missing, Graphaxe warns and keeps the raw path alive. That is a good
+developer experience: your build stays informative instead of collapsing completely.
+
+## Typed Asset Catalogs
+
+Typed asset generation is configured with `assetCatalog(...)`.
+
+The main builder methods are:
+
+- `packageName(...)`
+- `bundle(name, include, ?exclude)`
+- `decoder(pattern, typeName, methodPath, source)`
+
+The generated output includes:
+
+- `Assets`
+- `Bundles`
+- `AssetCatalogGenerated`
+
+That means the catalog is not just a tree of asset ids. It is also where you describe preload
+groups and higher-level decoded content.
+
+Manifest-backed roots also appear in `Assets`, but as one root handle instead of thousands of leaf
+handles.
+
+## Decoders
+
+Decoders are the right tool when a raw JSON, XML, text, or bytes asset should become a typed
+runtime object.
+
+The supported raw source kinds are:
+
+- `JSON`
+- `TEXT`
+- `XML`
+- `BYTES`
+
+This is great for app-specific data models. Instead of sprinkling parse logic all over the codebase,
+you define the conversion once and let the generated catalog expose the typed result.
+
+## Example
+
+```haxe
+.asset(AssetRule.texture("assets/textures"))
+.asset(AssetRule.copy("assets/data"))
+.assetCatalog(function(catalog)
+{
+	catalog.packageName("sample.assets");
+	catalog.bundle("startup", ["textures/**", "data/ui/**"]);
+})
+```
+
+After `graphaxe sync` or a normal build, runtime code can use the generated refs:
+
+```haxe
+import sample.assets.Assets;
+import sample.assets.Bundles;
+
+runtime.assets.prepare(Bundles.startup, null, function()
+{
+	var texture = runtime.assets.get(Assets.textures.logo);
+});
+```
+
+And for a manifest-backed root:
+
+```haxe
+runtime.assets.load(Assets.ff7Fields, function(manifest)
+{
+	for (entry in manifest.entriesAt("background-layers", true))
+	{
+		if (entry.kind != AssetKind.JSON) continue;
+		runtime.assets.loadJson(entry.logicalPath, entry.runtimePath, function(data)
+		{
+			// ...
+		});
+	}
+});
+```
+
+That is still one asset system. The runtime is just discovering data through a manifest instead of
+through one giant compiled typed tree.
+
+That is the sweet spot Graphaxe is aiming for: you describe the asset layout once, then consume it
+through typed refs everywhere else.
+
+## Tips
+
+- Group asset rules by intent: textures together, raw data together, external files together.
+- Prefer typed refs for any asset your code touches more than once.
+- Prefer manifest roots for bulk data sets that are discovered dynamically at runtime.
+- Use bundles to describe real app phases such as `startup`, `world`, or `ui`, not random folders.
+- Use `graphaxe sync` after changing catalog rules so generated refs stay current while you work.
