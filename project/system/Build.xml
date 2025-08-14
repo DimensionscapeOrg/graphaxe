@@ -1,0 +1,13 @@
+<xml>
+  <target id="haxe">
+    <lib name="user32.lib" if="windows" />
+    <lib name="gdi32.lib" if="windows" />
+  </target>
+  <files id="haxe">
+    <compilerflag value="-I${this_dir}" />
+    <file name="${this_dir}/NativeErrorDialogWindows.cpp" if="windows">
+      <depend name="${this_dir}/NativeErrorDialog.cpp" />
+      <depend name="${this_dir}/NativeErrorDialog.h" />
+    </file>
+  </files>
+</xml>
