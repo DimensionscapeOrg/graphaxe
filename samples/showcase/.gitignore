@@ -1,0 +1,10 @@
+bin/
+graphaxe-build/
+.graphaxe-project.xml
+project.xml
+.graphaxe/cache/
+.graphaxe/locks/
+.graphaxe/tmp/
+_tmp_asset_sources/
+_tmp_space_shooter_extension/
+_tmp_thruster_debug.png
