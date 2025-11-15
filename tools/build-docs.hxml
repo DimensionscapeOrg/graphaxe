@@ -1,0 +1,3 @@
+-cp tools
+-main BuildDocs
+-neko tools/build-docs.n

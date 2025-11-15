@@ -1,0 +1,4 @@
+-cp src
+-cp tools
+-main EventEmitterBench
+-js .graphaxe/event-emitter-bench.js
