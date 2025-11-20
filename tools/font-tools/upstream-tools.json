@@ -1,0 +1,15 @@
+{
+  "workspace": "tools/font-tools",
+  "provisionCommand": "haxelib run graphaxe provision-font-tools",
+  "tools": [
+    {
+      "id": "msdf-atlas-gen",
+      "path": "tools/font-tools/msdf-atlas-gen",
+      "repository": {
+        "type": "github",
+        "url": "https://github.com/Chlumsky/msdf-atlas-gen"
+      },
+      "purpose": "Compile-time MSDF atlas generation for embedded fonts."
+    }
+  ]
+}
