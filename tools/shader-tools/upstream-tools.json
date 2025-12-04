@@ -1,0 +1,26 @@
+{
+  "workspace": "tools/shader-tools",
+  "status": "provisionable-main-tot",
+  "provisionCommand": "haxelib run graphaxe provision-shader-tools",
+  "preferredSetupCommand": "haxelib run graphaxe setup vulkan",
+  "tools": [
+    {
+      "id": "glslang",
+      "path": "tools/shader-tools/glslang",
+      "role": "GLSL-to-SPIR-V compiler for Graphaxe Vulkan shader artifacts",
+      "upstream": {
+        "name": "Khronos glslang",
+        "url": "https://github.com/KhronosGroup/glslang"
+      }
+    },
+    {
+      "id": "shaderc",
+      "path": "tools/shader-tools/shaderc",
+      "role": "Alternative glslc-based GLSL-to-SPIR-V compiler for Graphaxe Vulkan shader artifacts",
+      "upstream": {
+        "name": "Google shaderc",
+        "url": "https://github.com/google/shaderc"
+      }
+    }
+  ]
+}
