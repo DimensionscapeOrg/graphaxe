@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "workspace": "tools/texture-tools",
+  "status": "provisionable",
+  "plannedSubmoduleMigration": true,
+  "provisionCommand": "haxelib run graphaxe provision-texture-tools",
+  "liveProvisionedTools": [
+    "astcenc",
+    "compressonator"
+  ],
+  "tools": [
+    {
+      "id": "astcenc",
+      "path": "tools/texture-tools/astcenc",
+      "role": "ASTC encoder for modern mobile-oriented texture payloads",
+      "upstream": {
+        "name": "ARM ASTC Encoder",
+        "url": "https://github.com/ARM-software/astc-encoder"
+      }
+    },
+    {
+      "id": "ktx-software",
+      "path": "tools/texture-tools/ktx-software",
+      "role": "KTX/KTX2 packaging and texture utility tooling",
+      "upstream": {
+        "name": "KTX-Software",
+        "url": "https://github.com/KhronosGroup/KTX-Software"
+      }
+    },
+    {
+      "id": "compressonator",
+      "path": "tools/texture-tools/compressonator",
+      "role": "Desktop BCn-oriented compression tooling if needed for the first desktop profile tranche",
+      "upstream": {
+        "name": "Compressonator",
+        "url": "https://github.com/GPUOpen-Tools/compressonator"
+      }
+    }
+  ]
+}
