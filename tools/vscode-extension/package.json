@@ -1,0 +1,177 @@
+{
+  "name": "graphaxe-vscode",
+  "displayName": "Graphaxe",
+  "description": "Build, run, debug, sync, and inspect Graphaxe and Lime projects from VS Code.",
+  "version": "0.1.0",
+  "publisher": "graphaxe",
+  "license": "Apache-2.0",
+  "pricing": "Free",
+  "icon": "icon.png",
+  "homepage": "https://github.com/graphaxe/graphaxe/tree/main/tools/vscode-extension",
+  "bugs": {
+    "url": "https://github.com/graphaxe/graphaxe/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/graphaxe/gx.git"
+  },
+  "galleryBanner": {
+    "color": "#08131d",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Snippets"
+  ],
+  "keywords": [
+    "graphaxe",
+    "haxe",
+    "lime",
+    "build",
+    "debug",
+    "tasks",
+    "openfl"
+  ],
+  "files": [
+    "extension.js",
+    "package.json",
+    "README.md",
+    "CHANGELOG.md",
+    "SUPPORT.md",
+    "LICENSE",
+    "icon.png",
+    "snippets/**"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "workspaceContains:**/Graphaxe.hx",
+    "workspaceContains:**/project.xml",
+    "onCommand:gx.resolveCurrentLimeTarget",
+    "onCommand:gx.runCurrentTarget",
+    "onCommand:gx.debugCurrentTarget",
+    "onCommand:gx.buildCurrentTarget",
+    "onCommand:gx.syncProject",
+    "onCommand:gx.explainProject",
+    "onCommand:gx.exportProjectXml",
+    "onCommand:gx.buildProject",
+    "onCommand:gx.openGeneratedProjectXml"
+  ],
+  "extensionDependencies": [
+    "nadako.vshaxe",
+    "openfl.lime-vscode-extension"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "gx.resolveCurrentLimeTarget",
+        "title": "Resolve Current Lime Target",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.runCurrentTarget",
+        "title": "Run Current Lime Target",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.debugCurrentTarget",
+        "title": "Debug Current Lime Target",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.buildCurrentTarget",
+        "title": "Build Current Lime Target",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.syncProject",
+        "title": "Sync Generated Sources",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.explainProject",
+        "title": "Explain Project",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.exportProjectXml",
+        "title": "Export Generated XML",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.buildProject",
+        "title": "Build Project",
+        "category": "Graphaxe"
+      },
+      {
+        "command": "gx.openGeneratedProjectXml",
+        "title": "Open Generated XML",
+        "category": "Graphaxe"
+      }
+    ],
+    "configuration": {
+      "title": "Graphaxe",
+      "properties": {
+        "gx.useWorkspaceSourceTool": {
+          "type": "boolean",
+          "default": true,
+          "description": "Prefer running the Graphaxe tool from the current workspace source checkout when available."
+        },
+        "gx.commonTargets": {
+          "type": "array",
+          "default": [
+            "windows",
+            "html5",
+            "hl"
+          ],
+          "description": "Targets used by Graphaxe build commands and generated tasks.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gx.defaultBuildTarget": {
+          "type": "string",
+          "default": "windows",
+          "description": "Default target preselected when running Graphaxe: Build Project."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "graphaxe",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The Graphaxe tool command to execute."
+          },
+          "target": {
+            "type": "string",
+            "description": "Build target passed to `graphaxe build`."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Project directory resolved relative to the workspace root."
+          },
+          "args": {
+            "type": "array",
+            "description": "Additional Graphaxe or Lime passthrough arguments.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "haxe",
+        "path": "./snippets/haxe.json"
+      }
+    ]
+  }
+}

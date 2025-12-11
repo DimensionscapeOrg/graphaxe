@@ -1,0 +1,39 @@
+{
+  "Graphaxe.hx Project": {
+    "scope": "haxe",
+    "prefix": "graphaxe-hx",
+    "description": "Create a Graphaxe.hx project module",
+    "body": [
+      "package;",
+      "",
+      "import gx.build.Project;",
+      "import gx.build.ProjectSpec.AssetRule;",
+      "import gx.build.ProjectSpec.AssetTextureMode;",
+      "import gx.build.ProjectSpec.LibrarySpec;",
+      "",
+      "class Graphaxe",
+      "{",
+      "\tpublic static final project = Project.named(\"${1:demo.Main}\")",
+      "\t\t.identity(\"${2:my-app}\", \"${3:My App}\")",
+      "\t\t.source(\"${4:src}\")",
+      "\t\t.assets([",
+      "\t\t\tAssetRule.texture(\"${5:Assets/textures}\", AssetTextureMode.PACKED)",
+      "\t\t])",
+      "\t\t.library(LibrarySpec.haxelib(\"graphaxe\"))",
+      "\t\t.done();",
+      "}"
+    ]
+  },
+  "Graphaxe Inline Project Field": {
+    "scope": "haxe",
+    "prefix": "graphaxe-inline-project",
+    "description": "Create an inline Graphaxe ProjectSpec field",
+    "body": [
+      "public static final project:ProjectSpec = Project.named(\"${1:demo.Main}\")",
+      "\t.identity(\"${2:demo}\", \"${3:Demo}\")",
+      "\t.source(\"${4:src}\")",
+      "\t.library(LibrarySpec.haxelib(\"graphaxe\"))",
+      "\t.done();"
+    ]
+  }
+}
