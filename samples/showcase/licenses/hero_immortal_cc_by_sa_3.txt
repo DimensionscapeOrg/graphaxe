@@ -1,0 +1,10 @@
+Hero Immortal
+
+Author: Trevor Lentz
+Source: https://opengameart.org/content/hero-immortal
+License: CC-BY-SA 3.0
+Credit requested by author: "Trevor Lentz"
+
+Local showcase usage:
+- Used as the primary music track for the Media Deck audio visualizer demo.
+- Keep attribution with the sample and preserve the CC-BY-SA 3.0 license notice.

@@ -1,0 +1,9 @@
+Sintel trailer attribution
+==========================
+
+Video: Sintel trailer (480p MP4)
+Source: Blender Foundation / Durian Open Movie Project
+License: Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+https://durian.blender.org/about/
+https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4

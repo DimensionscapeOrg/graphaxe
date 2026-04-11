@@ -1,0 +1,21 @@
+Graphaxe Showcase generated assets
+================================
+
+Files in shell/, ui/, world/, fx/, and sound/ were generated for this sample.
+
+Fleet Conduit now uses a normalized orbital-defense art set that is imported into swarm/ and baseline_raw/swarm/ by:
+
+tools/import_space_scene_assets.py
+
+That generated art set is built from these CC0 sources:
+
+- Kenney Planets
+- Kenney Space Shooter Remastered
+- Kenney Space Shooter Extension
+- Space Backdrop by beren77 on OpenGameArt
+- the local explosion frame sequence in fx/explosion
+
+See the specific source license files in licenses/ for the imported packs and backdrop.
+All generated derivatives committed for this showcase are intended to remain under CC0 1.0.
+
+https://creativecommons.org/publicdomain/zero/1.0/
