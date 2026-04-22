@@ -1,0 +1,32 @@
+name: Smoke Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke-tests:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.7
+
+      - name: Install smoke-test dependencies
+        shell: pwsh
+        run: |
+          haxelib --always install dox --quiet
+          haxelib --always install openfl --quiet
+          haxelib --always install format --quiet
+          haxelib --always install hxp --quiet
+          haxelib git lime https://github.com/openfl/lime
+          haxelib run lime setup
+
+      - name: Run smoke tests
+        shell: pwsh
+        run: .\tools\run-smoke-tests.ps1
