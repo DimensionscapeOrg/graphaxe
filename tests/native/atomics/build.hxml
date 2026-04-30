@@ -1,0 +1,8 @@
+# Run from the Graphaxe repository root; link with hxcpp from the output folder.
+-cp src
+-cp tests/native/atomics
+-main Main
+--macro AtomicResolution.check()
+-cpp .tmp/atomic-shadow
+-D HXCPP_M64
+-D no-compilation
