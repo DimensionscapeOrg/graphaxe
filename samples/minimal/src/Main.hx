@@ -104,6 +104,12 @@ class Main extends Sprite
 		pulseCheck.y = 372.0;
 		addChild(pulseCheck);
 
+		// The default theme styles labels for light surfaces. Restyle after addChild,
+		// which applies the theme, so the label stays readable on this dark panel.
+		var checkFormat = pulseCheck.textFormat.clone();
+		checkFormat.color = 0xD9ECF8;
+		pulseCheck.textFormat = checkFormat;
+
 		var launchButton = new Button("Launch");
 		launchButton.setSize(142.0, 38.0);
 		launchButton.x = 440.0;
