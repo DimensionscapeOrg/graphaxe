@@ -30,6 +30,11 @@ class NdjsonTelemetrySink implements TelemetrySink
 		writer(Json.stringify(record.toDynamic()) + "\n");
 	}
 
+	public function isActive():Bool
+	{
+		return !closed && writer != null;
+	}
+
 	public function flush():Void {}
 
 	public function close():Void

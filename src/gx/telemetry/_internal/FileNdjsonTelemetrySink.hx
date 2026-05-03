@@ -4,17 +4,29 @@ package gx.telemetry._internal;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
+import sys.io.FileOutput;
 
 /**
  * Writes telemetry records to a newline-delimited JSON file.
+ *
+ * The file stays open for the life of the sink. A write error, or a file that reaches
+ * `MAX_FILE_CHARS`, disables the sink instead of failing the frame that produced the record.
  */
 @:dox(hide)
 class FileNdjsonTelemetrySink implements TelemetrySink
 {
+	private static inline final MAX_FILE_CHARS:Float = 1024.0 * 1024.0 * 1024.0;
+
+	// Paths already truncated by this process, so a second runtime (multiwindow) appends instead of wiping.
+	private static var truncatedPaths:Map<String, Bool>;
+
 	/** Destination file path. */
 	public var path(default, null):String;
 
 	private var serializer:NdjsonTelemetrySink;
+	private var output:FileOutput;
+	private var failed:Bool = false;
+	private var writtenChars:Float = 0.0;
 
 	/**
 	 * Creates a file-backed NDJSON sink.
@@ -26,13 +38,24 @@ class FileNdjsonTelemetrySink implements TelemetrySink
 	{
 		this.path = path;
 		ensureParentDirectory(path);
-		if (!append) File.saveContent(path, "");
+		if (truncatedPaths == null) truncatedPaths = new Map();
+		if (!append && !truncatedPaths.exists(path))
+		{
+			File.saveContent(path, "");
+			truncatedPaths.set(path, true);
+		}
+		output = File.append(path, false);
 		serializer = new NdjsonTelemetrySink(writeChunk);
 	}
 
 	public function accept(record:TelemetryRecord):Void
 	{
-		if (serializer != null) serializer.accept(record);
+		if (serializer != null && !failed) serializer.accept(record);
+	}
+
+	public function isActive():Bool
+	{
+		return !failed && output != null;
 	}
 
 	public function flush():Void
@@ -47,23 +70,42 @@ class FileNdjsonTelemetrySink implements TelemetrySink
 			serializer.close();
 			serializer = null;
 		}
+		closeOutput();
 	}
 
-	private inline function writeChunk(chunk:String):Void
+	private function writeChunk(chunk:String):Void
 	{
-		if (path == null || chunk == null || chunk.length == 0) return;
-		var output = File.append(path, false);
+		if (failed || output == null || chunk == null || chunk.length == 0) return;
+		if (writtenChars + chunk.length > MAX_FILE_CHARS)
+		{
+			disable("the trace file reached its 1 GiB limit");
+			return;
+		}
 		try
 		{
 			output.writeString(chunk);
 			output.flush();
+			writtenChars += chunk.length;
 		}
 		catch (error:Dynamic)
 		{
-			output.close();
-			throw error;
+			disable("a write error: " + Std.string(error));
 		}
-		output.close();
+	}
+
+	private function disable(reason:String):Void
+	{
+		if (failed) return;
+		failed = true;
+		closeOutput();
+		haxe.Log.trace("Graphaxe telemetry: trace file " + path + " disabled after " + reason, null);
+	}
+
+	private function closeOutput():Void
+	{
+		if (output == null) return;
+		try output.close() catch (_:Dynamic) {}
+		output = null;
 	}
 
 	private static function ensureParentDirectory(path:String):Void

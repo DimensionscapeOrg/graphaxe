@@ -23,11 +23,14 @@ class StaticFileServer
 
 	private var customHandler:StaticFileRequest->Null<StaticFileResponse>;
 	private var idleTick:Void->Void;
+	private var idleTickSeconds:Float;
 	private var server:Socket;
 	private var rootNormalized:String;
 
-	public function new(rootDirectory:String, ?host:String, ?preferredPort:Int, ?customHandler:StaticFileRequest->Null<StaticFileResponse>, ?idleTick:Void->Void)
+	public function new(rootDirectory:String, ?host:String, ?preferredPort:Int, ?customHandler:StaticFileRequest->Null<StaticFileResponse>, ?idleTick:Void->Void,
+			idleTickSeconds:Float = IDLE_TICK_TIMEOUT_SECONDS)
 	{
+		this.idleTickSeconds = idleTickSeconds;
 		this.rootDirectory = PathTools.normalize(rootDirectory);
 		this.host = host != null && host.length > 0 ? host : DEFAULT_HOST;
 		this.customHandler = customHandler;
@@ -53,7 +56,7 @@ class StaticFileServer
 		if (server == null) throw new BuildError("Static file server is not bound.");
 		while (server != null)
 		{
-			var selection = Socket.select([server], [], [], IDLE_TICK_TIMEOUT_SECONDS);
+			var selection = Socket.select([server], [], [], idleTickSeconds);
 			if (server == null) break;
 			if (selection.read == null || selection.read.length == 0)
 			{
@@ -64,6 +67,8 @@ class StaticFileServer
 			try
 			{
 				var client = server.accept();
+				// One stalled client must not wedge this single-threaded server.
+				client.setTimeout(2.0);
 				try
 				{
 					handleClient(client);

@@ -49,6 +49,11 @@ class BroadcastChannelTelemetrySink implements TelemetrySink
 		if (serializer != null) serializer.accept(record);
 	}
 
+	public function isActive():Bool
+	{
+		return serializer != null;
+	}
+
 	public function flush():Void {}
 
 	public function close():Void
