@@ -1,0 +1,7 @@
+-cp src
+-cp tests
+-lib utest
+-D telemetry
+-D UTEST_PRINT_TESTS
+-main ProfilerTestMain
+--interp

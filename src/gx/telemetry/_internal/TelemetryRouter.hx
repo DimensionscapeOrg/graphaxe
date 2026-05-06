@@ -23,6 +23,8 @@ class TelemetryRouter implements RuntimeTelemetry
 
 	private var sequence:Int = 0;
 	private var sessionStarted:Bool = false;
+	private var sessionStartTsUs:Float = 0.0;
+	private var sessionStartedAtMs:Float = 0.0;
 	private var sinks:Array<TelemetrySink> = [];
 
 	/**
@@ -40,8 +42,8 @@ class TelemetryRouter implements RuntimeTelemetry
 		if (sinks.indexOf(sink) < 0) sinks.push(sink);
 		if (sessionStarted)
 		{
-			emitSessionStartToSink(sink, TimeTools.nowMicroseconds());
-			emitCapabilitiesToSink(sink, TimeTools.nowMicroseconds());
+			emitSessionStartToSink(sink, sessionStartTsUs);
+			emitCapabilitiesToSink(sink, sessionStartTsUs);
 		}
 		return new TelemetryBindingHandle(
 			function() {
@@ -104,10 +106,14 @@ class TelemetryRouter implements RuntimeTelemetry
 		sinks.resize(0);
 	}
 
-	/** @return `true` when at least one sink is attached. */
-	public inline function hasSinks():Bool
+	/** @return `true` when at least one attached sink can take records right now. */
+	public function hasSinks():Bool
 	{
-		return sinks.length > 0;
+		for (sink in sinks)
+		{
+			if (sink != null && sink.isActive()) return true;
+		}
+		return false;
 	}
 
 	/** Emits a typed render-frame event through the generic telemetry pipeline. */
@@ -115,7 +121,17 @@ class TelemetryRouter implements RuntimeTelemetry
 	{
 		if (event == null || sinks.length == 0) return;
 		ensureSessionStarted(event.timestampUs);
-		emit("render", "frame", event.timestampUs, RenderFrameTelemetryPayload.fromEvent(event).toDynamic(), event.frameIndex);
+		var payload:Dynamic = RenderFrameTelemetryPayload.fromEvent(event).toDynamic();
+		var heap = HeapStats.sample();
+		if (heap != null) Reflect.setField(payload, "heap", heap);
+		emit("render", "frame", event.timestampUs, payload, event.frameIndex);
+	}
+
+	/** Emits the zones recorded since the last call. Only the primary runtime's router emits them. */
+	public function emitZones(frameIndex:Int):Void
+	{
+		if (!hasSinks() || !PrimaryRuntime.claim(this)) return;
+		emit("zones", "frame", TimeTools.nowMicroseconds(), ZoneRecorder.takeFramePayload(), frameIndex);
 	}
 
 	/** Emits a generic telemetry record. */
@@ -125,7 +141,7 @@ class TelemetryRouter implements RuntimeTelemetry
 		var record = new TelemetryRecord(stream, kind, tsUs, runtimeId, ++sequence, payload, frame);
 		for (sink in sinks)
 		{
-			if (sink != null) sink.accept(record);
+			if (sink != null && sink.isActive()) sink.accept(record);
 		}
 	}
 
@@ -149,25 +165,48 @@ class TelemetryRouter implements RuntimeTelemetry
 			});
 		}
 		clearSinks();
+		PrimaryRuntime.release(this);
 	}
 
 	private inline function ensureSessionStarted(tsUs:Float):Void
 	{
 		if (sessionStarted) return;
 		sessionStarted = true;
+		sessionStartTsUs = tsUs;
+		sessionStartedAtMs = Date.now().getTime();
 		emit("runtime", "session_start", tsUs, {
 			runtimeId: runtimeId,
-			startedAtMs: Date.now().getTime()
+			startedAtMs: sessionStartedAtMs
 		});
 		emit("runtime", "capabilities", tsUs, buildCapabilitiesPayload());
 	}
 
+	/**
+	 * Re-sends this session's start and capabilities to one sink (a link that just reconnected). The replay
+	 * carries the original `startedAtMs`, which is how the companion recognizes a session it already has.
+	 */
+	public function replayBootstrap(sink:TelemetrySink):Void
+	{
+		if (!sessionStarted || sink == null) return;
+		emitSessionStartToSink(sink, sessionStartTsUs);
+		emitCapabilitiesToSink(sink, sessionStartTsUs);
+	}
+
+	#if crossbyte
+	/** Attaches this router to the process's profiler link. */
+	public function addLinkSink():RuntimeTelemetryBinding
+	{
+		return addSinkInternal(new gx.telemetry._internal.link.ProfilerLinkSink(gx.telemetry._internal.link.ProfilerLink.instance, this));
+	}
+	#end
+
 	private inline function emitSessionStartToSink(sink:TelemetrySink, tsUs:Float):Void
 	{
 		if (sink == null) return;
+		if (sessionStartedAtMs <= 0.0) sessionStartedAtMs = Date.now().getTime();
 		sink.accept(new TelemetryRecord("runtime", "session_start", tsUs, runtimeId, ++sequence, {
 			runtimeId: runtimeId,
-			startedAtMs: Date.now().getTime()
+			startedAtMs: sessionStartedAtMs
 		}));
 	}
 

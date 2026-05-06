@@ -47,6 +47,7 @@ import gx.rendering.RenderContext;
 import gx.rendering.RenderStats;
 import gx.rendering.SamplerState;
 import gx.system.System;
+import gx.telemetry.Profile;
 import gx.text.TextField;
 import gx.textures.RenderTexture;
 import gx.textures.Texture;
@@ -68,6 +69,15 @@ import gx.display.BitmapData;
 class GraphaxeRuntime extends EventDispatcher
 {
 	private static final PRESENT_NEAREST_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.NONE);
+	// Profiler zones. Without `-D telemetry` these are the constant 0 and every Profile call compiles away.
+	private static final ZONE_UPDATE:Int = Profile.zone("runtime.update");
+	private static final ZONE_UPDATE_POINTER:Int = Profile.zone("runtime.update.pointer");
+	private static final ZONE_UPDATE_ENTER_FRAME:Int = Profile.zone("runtime.update.enterFrame");
+	private static final ZONE_UPDATE_MOVIE_CLIPS:Int = Profile.zone("runtime.update.movieClips");
+	private static final ZONE_UPDATE_SCHEDULER:Int = Profile.zone("runtime.update.scheduler");
+	private static final ZONE_RENDER:Int = Profile.zone("runtime.render");
+	private static final ZONE_RENDER_SCENE:Int = Profile.zone("runtime.render.scene");
+	private static final ZONE_RENDER_TELEMETRY:Int = Profile.zone("runtime.render.telemetry");
 
 	/** The runtime currently active on this thread. */
 	public static var current(default, null):GraphaxeRuntime;
@@ -379,29 +389,47 @@ class GraphaxeRuntime extends EventDispatcher
 	public function advanceTime(deltaSeconds:Float):Void
 	{
 		if (disposed || faulted) return;
+		Profile.begin(ZONE_UPDATE);
 		var updateObserver=workObserver,workStart=updateObserver!=null ? TimeTools.nowSeconds() : 0;
 		lastUpdateMetrics.reset();
 		if (updateMetricsEnabled)
 		{
 			var startUs = nowUs();
+			Profile.begin(ZONE_UPDATE_POINTER);
 			pointerProcessor.advanceTime(deltaSeconds);
+			Profile.end(ZONE_UPDATE_POINTER);
+			Profile.begin(ZONE_UPDATE_ENTER_FRAME);
 			stage.advanceEnterFrame(deltaSeconds, lastUpdateMetrics);
+			Profile.end(ZONE_UPDATE_ENTER_FRAME);
 			var movieClipStartUs = nowUs();
+			Profile.begin(ZONE_UPDATE_MOVIE_CLIPS);
 			lastUpdateMetrics.movieClipCount = stage.__advanceMovieClips(deltaSeconds);
+			Profile.end(ZONE_UPDATE_MOVIE_CLIPS);
 			lastUpdateMetrics.movieClipUs = nowUs() - movieClipStartUs;
 			var jugglerStartUs = nowUs();
+			Profile.begin(ZONE_UPDATE_SCHEDULER);
 			scheduler.advanceTime(deltaSeconds);
+			Profile.end(ZONE_UPDATE_SCHEDULER);
 			lastUpdateMetrics.jugglerUs = nowUs() - jugglerStartUs;
 			lastUpdateMetrics.totalUs = nowUs() - startUs;
 		}
 		else
 		{
+			Profile.begin(ZONE_UPDATE_POINTER);
 			pointerProcessor.advanceTime(deltaSeconds);
+			Profile.end(ZONE_UPDATE_POINTER);
+			Profile.begin(ZONE_UPDATE_ENTER_FRAME);
 			stage.advanceEnterFrame(deltaSeconds, null);
+			Profile.end(ZONE_UPDATE_ENTER_FRAME);
+			Profile.begin(ZONE_UPDATE_MOVIE_CLIPS);
 			stage.__advanceMovieClips(deltaSeconds);
+			Profile.end(ZONE_UPDATE_MOVIE_CLIPS);
+			Profile.begin(ZONE_UPDATE_SCHEDULER);
 			scheduler.advanceTime(deltaSeconds);
+			Profile.end(ZONE_UPDATE_SCHEDULER);
 		}
-		if(updateObserver!=null && workObserver==updateObserver)pendingUpdateMilliseconds+=(TimeTools.nowSeconds()-workStart)*1000;
+		if(updateObserver!=null && workObserver==updateObserver)pendingUpdateMilliseconds+=Math.max(0,(TimeTools.nowSeconds()-workStart)*1000);
+		Profile.end(ZONE_UPDATE);
 	}
 
 	/**
@@ -415,33 +443,53 @@ class GraphaxeRuntime extends EventDispatcher
 	public function render(?hostTransform:Matrix, ?clear:Bool, allowRetainedReuse:Bool = true):RenderStats
 	{
 		if (disposed || faulted) return new RenderStats();
+		Profile.begin(ZONE_RENDER);
 		var observer=workObserver,workStart=observer!=null ? TimeTools.nowSeconds() : 0;
 		var endStart=painter.frameEndSeconds;
 		if(observer!=null)observer.renderStarting(pendingUpdateMilliseconds,mainLoopProfile==MainLoopProfile.UNCAPPED ? 0 : targetFrameRate);
 		pendingUpdateMilliseconds=0;
-		finalizePendingRenderTextureBundle();
-		if (hostTransform == null) hostTransform = new Matrix();
-		if (clear == null) clear = config.autoClear;
-		stage.advanceRender();
+		try
+		{
+			finalizePendingRenderTextureBundle();
+			if (hostTransform == null) hostTransform = new Matrix();
+			if (clear == null) clear = config.autoClear;
+			stage.advanceRender();
+		}
+		catch (error:Dynamic)
+		{
+			// renderStarting was already reported; the observer contract needs a matching completion.
+			if (observer != null) observer.renderCompleted(0, false);
+			Profile.end(ZONE_RENDER);
+			throw error;
+		}
 		renderFrameIndex++;
 		renderFrameActive = true;
 		try
 		{
 			var antialiasMode = get_antialiasMode();
 			#if telemetry
-			telemetryHooks.prepareFrame(painter);
+			telemetryHooks.prepareFrame(this, painter);
 			#end
+			Profile.begin(ZONE_RENDER_SCENE);
 			var stats = AntialiasModeTools.isEnabled(antialiasMode)
 				? renderWithAntialiasing(antialiasMode, hostTransform, clear)
 				: painter.render(stage, context, viewportState, hostTransform, config.clearColor, config.clearAlpha, clear,
 					allowRetainedReuse && !renderTexturesDirtySinceLastRender);
+			Profile.end(ZONE_RENDER_SCENE);
 			renderTexturesDirtySinceLastRender = false;
 			cacheLastRenderStats(stats);
 			#if telemetry
+			Profile.begin(ZONE_RENDER_TELEMETRY);
 			telemetryHooks.dispatchFrame(this, context, stats, lastUpdateMetrics, function(event) dispatchEvent(event));
+			telemetryHooks.endFrame(this);
+			Profile.end(ZONE_RENDER_TELEMETRY);
 			#end
 			renderFrameActive = false;
 			if(observer!=null)observer.renderCompleted(Math.max(0,(TimeTools.nowSeconds()-workStart-(painter.frameEndSeconds-endStart))*1000),true);
+			Profile.end(ZONE_RENDER);
+			#if telemetry
+			telemetryHooks.finishFrameZones(this);
+			#end
 			return stats;
 		}
 		catch (error:Dynamic)
@@ -453,6 +501,7 @@ class GraphaxeRuntime extends EventDispatcher
 			{
 				var recoveredStats = new RenderStats();
 				cacheLastRenderStats(recoveredStats);
+				Profile.end(ZONE_RENDER);
 				return recoveredStats;
 			}
 			if (context != null && context.isFrameActive())
@@ -463,6 +512,7 @@ class GraphaxeRuntime extends EventDispatcher
 				}
 				catch (_:Dynamic) {}
 			}
+			Profile.end(ZONE_RENDER);
 			throw error;
 		}
 	}
