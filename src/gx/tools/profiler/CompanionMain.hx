@@ -12,6 +12,10 @@ import gx.tools.build.internal.StaticFileServer;
 import gx.tools.build.internal.StaticFileServer.StaticFileRequest;
 import gx.tools.build.internal.StaticFileServer.StaticFileResponse;
 import gx.tools.build.internal.ToolEnvironment;
+#if crossbyte
+import gx.tools.profiler.ingest.ProfilerIngest;
+import gx.tools.profiler.ingest.TraceWriter;
+#end
 
 @:dox(hide)
 class CompanionMain
@@ -41,6 +45,8 @@ class CompanionMain
 		var openPaths:Array<String> = [];
 		var readyFile:String = null;
 		var traceFile:String = null;
+		var rpcPort:Int = gx.telemetry._internal.link.ProfilerWire.DEFAULT_TCP_PORT;
+		var wsPort:Int = gx.telemetry._internal.link.ProfilerWire.DEFAULT_WS_PORT;
 
 		var index = 0;
 		while (index < args.length)
@@ -62,6 +68,12 @@ class CompanionMain
 				case "--trace-file":
 					traceFile = args[index + 1];
 					index += 2;
+				case "--rpc-port":
+					rpcPort = Std.parseInt(args[index + 1]);
+					index += 2;
+				case "--ws-port":
+					wsPort = Std.parseInt(args[index + 1]);
+					index += 2;
 				default:
 					throw new BuildError("Unknown profiler companion argument `" + args[index] + "`.");
 			}
@@ -74,6 +86,32 @@ class CompanionMain
 
 		var nativeTraceMonitor = traceFile != null && traceFile.length > 0 ? new NativeTraceMonitor(PathTools.normalize(traceFile)) : null;
 		var viewerControl = new ViewerControl(openPaths);
+		var idleTick:Void->Void = nativeTraceMonitor != null ? nativeTraceMonitor.tick : null;
+		var idleTickSeconds = 1.0;
+		#if crossbyte
+		var ingest:ProfilerIngest = null;
+		if (nativeTraceMonitor != null)
+		{
+			ingest = new ProfilerIngest(new TraceWriter(nativeTraceMonitor.tracePath), rpcPort, wsPort);
+			viewerControl.ingest = ingest;
+			nativeTraceMonitor.tablesBootstrap = ingest.buildTablesBootstrap;
+			Sys.println("Graphaxe profiler link listening on tcp://127.0.0.1:" + ingest.tcpPort + " and ws://127.0.0.1:" + ingest.wsPort);
+			// The link needs frequent pumping; the trace monitor re-reads the file on every change, so it runs
+			// at most every 250 ms.
+			var lastMonitorTick = 0.0;
+			idleTickSeconds = 0.01;
+			idleTick = function():Void
+			{
+				ingest.pump();
+				var now = haxe.Timer.stamp();
+				if (now - lastMonitorTick >= 0.25)
+				{
+					lastMonitorTick = now;
+					nativeTraceMonitor.tick();
+				}
+			};
+		}
+		#end
 		var server = new StaticFileServer(
 			PathTools.normalize(root),
 			null,
@@ -84,7 +122,8 @@ class CompanionMain
 				if (response != null) return response;
 				return nativeTraceMonitor != null ? nativeTraceMonitor.handleRequest(request) : null;
 			},
-			nativeTraceMonitor != null ? nativeTraceMonitor.tick : null
+			idleTick,
+			idleTickSeconds
 		);
 		var rootUrl = server.getRootUrl();
 		viewerControl.rootUrl = rootUrl;
@@ -107,7 +146,11 @@ class CompanionMain
 			PathTools.ensureDirectory(haxe.io.Path.directory(readyFile));
 			File.saveContent(readyFile, rootUrl);
 		}
-		writeActiveInstanceFile(activeFile, rootUrl, server.port);
+		#if crossbyte
+		writeActiveInstanceFile(activeFile, rootUrl, server.port, ingest != null ? ingest.tcpPort : -1, ingest != null ? ingest.wsPort : -1);
+		#else
+		writeActiveInstanceFile(activeFile, rootUrl, server.port, -1, -1);
+		#end
 		var caughtError:Dynamic = null;
 		try
 		{
@@ -121,13 +164,15 @@ class CompanionMain
 		if (caughtError != null) throw caughtError;
 	}
 
-	private static function writeActiveInstanceFile(path:String, rootUrl:String, port:Int):Void
+	private static function writeActiveInstanceFile(path:String, rootUrl:String, port:Int, rpcPort:Int, wsPort:Int):Void
 	{
 		if (path == null || path.length == 0) return;
 		PathTools.ensureDirectory(haxe.io.Path.directory(path));
 		File.saveContent(path, Json.stringify({
 			rootUrl: rootUrl,
 			port: port,
+			rpcPort: rpcPort,
+			wsPort: wsPort,
 			startedAtMs: Date.now().getTime()
 		}));
 	}
@@ -156,6 +201,9 @@ class CompanionMain
 private class ViewerControl
 {
 	public var rootUrl:String;
+	#if crossbyte
+	public var ingest:ProfilerIngest;
+	#end
 
 	private var openPaths:Array<String>;
 
@@ -173,9 +221,52 @@ private class ViewerControl
 				StaticFileResponse.json(buildViewerStatus(nativeTraceMonitor, false, false));
 			case "/api/viewer/ensure":
 				handleEnsure(nativeTraceMonitor);
+			case "/api/control/status":
+				StaticFileResponse.json(buildControlStatus());
+			case "/api/control/capture":
+				handleCapture(request);
 			default:
 				null;
 		};
+	}
+
+	/** Changes capture options in every connected app. Absent parameters keep their current value. */
+	private function handleCapture(request:StaticFileRequest):StaticFileResponse
+	{
+		#if crossbyte
+		if (ingest != null)
+		{
+			ingest.setCaptureOptions(readFlag(request, "detail", ingest.detailEveryFrame), readFlag(request, "cpu", ingest.cpuSampling),
+				readFlag(request, "alloc", ingest.allocationTracking));
+		}
+		#end
+		return StaticFileResponse.json(buildControlStatus());
+	}
+
+	private function buildControlStatus():Dynamic
+	{
+		#if crossbyte
+		if (ingest != null)
+		{
+			return {
+				ok: true,
+				live: true,
+				detailEveryFrame: ingest.detailEveryFrame,
+				cpuSampling: ingest.cpuSampling,
+				allocationTracking: ingest.allocationTracking,
+				allocationTrackingAvailable: ProfilerIngest.ALLOCATION_TRACKING_AVAILABLE,
+				connectedApps: ingest.connectedApps
+			};
+		}
+		#end
+		return {ok: true, live: false};
+	}
+
+	private static function readFlag(request:StaticFileRequest, name:String, current:Bool):Bool
+	{
+		var value = request.query.get(name);
+		if (value == null) return current;
+		return value == "1" || value == "true";
 	}
 
 	private function handleEnsure(nativeTraceMonitor:NativeTraceMonitor):StaticFileResponse
@@ -233,6 +324,8 @@ private class NativeTraceMonitor
 	private static inline final SEEK_SCAN_CHUNK_BYTES:Int = 4096;
 
 	public var tracePath(default, null):String;
+	/** Extra bootstrap NDJSON (name and node tables) from the live link, when there is one. */
+	public var tablesBootstrap:Void->String;
 
 	private var lastKnownTraceSize:Int = 0;
 	private var lastKnownTraceMtimeMs:Float = 0.0;
@@ -295,7 +388,12 @@ private class NativeTraceMonitor
 		var cursor = parseCursor(request.query.get("cursor"));
 		if (isNewViewer && parseBool(request.query.get("fresh")))
 		{
-			return StaticFileResponse.json(buildStatusPayload(now, viewerId, getCurrentTraceSize(), ""));
+			// A viewer joining mid-session starts at the end of the trace, so hand it the session start and
+			// capabilities it skipped; without them it has no session to attach frames to.
+			var sessionActive = runtimeConnected && cachedSnapshot.hasStart && !cachedSnapshot.hasEnd;
+			var bootstrap = sessionActive ? cachedSnapshot.bootstrapData : "";
+			if (sessionActive && tablesBootstrap != null) bootstrap += tablesBootstrap();
+			return StaticFileResponse.json(buildStatusPayload(now, viewerId, getCurrentTraceSize(), bootstrap));
 		}
 		var chunk = readTraceChunk(cursor);
 		return StaticFileResponse.json(buildStatusPayload(now, viewerId, chunk.nextCursor, chunk.data));
@@ -409,11 +507,6 @@ private class NativeTraceMonitor
 			runtimeConnected = false;
 			Sys.println("Graphaxe profiler runtime disconnected: idle 30s.");
 		}
-	}
-
-	private function readRuntimeBootstrap():String
-	{
-		return cachedSnapshot.bootstrapData;
 	}
 
 	private function readTraceSnapshot(size:Int):NativeTraceSnapshot
@@ -601,7 +694,15 @@ private class NativeTraceMonitor
 					if (scanLength > MAX_RECORD_SCAN_BYTES) scanLength = MAX_RECORD_SCAN_BYTES;
 					var scannedBytes = readBytes(input, nextCursor, scanLength);
 					var safeLength = findSafeChunkLength(scannedBytes);
-					if (safeLength <= 0)
+					if (safeLength <= 0 && scanLength < MAX_RECORD_SCAN_BYTES)
+					{
+						// The record at the cursor is still being written; wait for its newline.
+						result = {
+							data: "",
+							nextCursor: nextCursor
+						};
+					}
+					else if (safeLength <= 0)
 					{
 						var skipCursor = scanToNextLineBoundary(input, size, nextCursor, MAX_RECORD_SCAN_BYTES);
 						result = {
@@ -691,7 +792,7 @@ private class NativeTraceMonitor
 		var preferredLength = bytes.length > MAX_POLL_CHUNK_BYTES ? MAX_POLL_CHUNK_BYTES : bytes.length;
 		var safeLength = findLastNewline(bytes, preferredLength);
 		if (safeLength > 0) return safeLength;
-		if (bytes.length <= MAX_POLL_CHUNK_BYTES) return bytes.length;
+		// Without a newline the last record is incomplete; returning 0 keeps it unread until it is finished.
 		return findLastNewline(bytes, bytes.length);
 	}
 

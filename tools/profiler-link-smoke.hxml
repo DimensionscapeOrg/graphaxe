@@ -1,0 +1,5 @@
+# End-to-end check of the profiler link (companion ingest plus an app uplink, over TCP) on the interpreter.
+-cp src
+-cp tools
+-lib crossbyte
+--run ProfilerLinkSmoke
