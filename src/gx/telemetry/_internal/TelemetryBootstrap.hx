@@ -23,7 +23,6 @@ import js.html.StorageEvent;
 @:dox(hide)
 class TelemetryBootstrap
 {
-	private static inline final DEFAULT_CHANNEL:String = "gx.profiler";
 	private static inline final ENV_FILE_PATH:String = "GRAPHAXE_TELEMETRY_FILE";
 	private static inline final ENV_FILE_APPEND:String = "GRAPHAXE_TELEMETRY_APPEND";
 
@@ -47,13 +46,21 @@ class TelemetryBootstrap
 	{
 		if (runtime == null) return;
 
+		#if crossbyte
+		(cast runtime.telemetry : TelemetryRouter).addLinkSink();
+		#end
+
 		#if sys
 		maybeAttachFileSink(runtime);
 		#end
 
 		#if js
-		maybeAttachBrowserSink(runtime, resolveBrowserChannel());
-		attachBrowserStorageListener(runtime);
+		// Node and web workers have no `window`; browser sinks only make sense in a page.
+		if (js.Browser.supported)
+		{
+			maybeAttachBrowserSink(runtime, resolveBrowserChannel());
+			attachBrowserStorageListener(runtime);
+		}
 		#end
 	}
 
@@ -72,10 +79,23 @@ class TelemetryBootstrap
 	#if sys
 	private static function maybeAttachFileSink(runtime:GraphaxeRuntime):Void
 	{
-		var path = trimOrNull(Sys.getEnv(ENV_FILE_PATH));
-		if (path == null) path = resolveDefaultFilePath();
-		if (path == null) return;
-		runtime.telemetry.addNdjsonFileSink(path, parseBool(Sys.getEnv(ENV_FILE_APPEND)));
+		try
+		{
+			var path = trimOrNull(Sys.getEnv(ENV_FILE_PATH));
+			#if crossbyte
+			// The live link carries the session; a trace file is written only when one is asked for.
+			if (path == null) return;
+			#else
+			if (path == null) path = resolveDefaultFilePath();
+			if (path == null) return;
+			#end
+			runtime.telemetry.addNdjsonFileSink(path, parseBool(Sys.getEnv(ENV_FILE_APPEND)));
+		}
+		catch (error:Dynamic)
+		{
+			// Startup must never fail because of telemetry (read-only install folders, Android system paths).
+			haxe.Log.trace("Graphaxe telemetry: no trace file: " + Std.string(error), null);
+		}
 	}
 
 	private static function resolveDefaultFilePath():String
@@ -85,6 +105,12 @@ class TelemetryBootstrap
 		if (programDirectory == null || programDirectory.length == 0) return null;
 
 		var normalizedDirectory = StringTools.replace(Path.normalize(programDirectory), "\\", "/");
+		// A macOS bundle runs from `<App>.app/Contents/MacOS`; resolve from the folder that holds the bundle.
+		if (StringTools.endsWith(normalizedDirectory, "/Contents/MacOS"))
+		{
+			var bundleDirectory = Path.directory(Path.directory(normalizedDirectory));
+			if (StringTools.endsWith(bundleDirectory, ".app")) normalizedDirectory = Path.directory(bundleDirectory);
+		}
 		var programDirName = Path.withoutDirectory(normalizedDirectory);
 		var targetDirectory = Path.directory(normalizedDirectory);
 		if (programDirName == "bin" && targetDirectory != null && targetDirectory.length > 0)
@@ -200,8 +226,9 @@ class TelemetryBootstrap
 		var fromStorage = trimOrNull(readStorageValue(JS_STORAGE_CHANNEL));
 		if (fromStorage != null) return fromStorage;
 
-		var fromLegacyStorage = trimOrNull(readStorageValue(JS_STORAGE_PROFILER_CHANNEL));
-		return fromLegacyStorage != null ? fromLegacyStorage : DEFAULT_CHANNEL;
+		// No default channel: the profiler viewer streams over the live link, so a BroadcastChannel sink is attached
+		// only for pages that ask for one (global, query parameter, or localStorage).
+		return trimOrNull(readStorageValue(JS_STORAGE_PROFILER_CHANNEL));
 	}
 
 	private static function readBrowserGlobal(name:String):String

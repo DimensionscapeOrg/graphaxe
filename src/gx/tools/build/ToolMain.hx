@@ -9,6 +9,8 @@ import gx.build.BuildCondition;
 import gx.build.BuildCondition.BuildToken;
 import gx.build.BuildCommand.BuildHookPhase;
 import gx.build.ProjectSpec;
+import gx.build.ProjectSpec.LibrarySpec;
+import gx.telemetry._internal.link.ProfilerWire;
 import gx.tools.build.internal.BuildError;
 import gx.tools.build.internal.FontPipelineBuilder;
 import gx.tools.build.internal.FontToolProvisioner;
@@ -43,6 +45,8 @@ class ToolMain
 	private static inline final CLEAN_PURGE_CACHE_FLAG:String = "--purge-cache";
 	private static inline final PROFILER_FLAG:String = "--profiler";
 	private static inline final PROFILER_COMPAT_FLAG:String = "-profiler";
+	private static inline final PROFILER_CPU_FLAG:String = "--profiler-cpu";
+	private static inline final TELEMETRY_CPU_DEFINE:String = "telemetry_cpu";
 	private static inline final TEXTURE_JOBS_FLAG:String = "--texture-jobs";
 	private static inline final TEXTURE_JOBS_ENV:String = "GRAPHAXE_TEXTURE_JOBS";
 	private static inline final PROFILER_BASE_PORT:Int = 17355;
@@ -177,20 +181,24 @@ class ToolMain
 					});
 					return 0;
 				case "build":
-					var buildProfilerEnabled = consumeProfilerFlag(passthrough);
+					var buildCpuProfiling = consumeFlag(passthrough, PROFILER_CPU_FLAG);
+					var buildProfilerEnabled = consumeProfilerFlag(passthrough) || buildCpuProfiling;
 					if (target == null)
 					{
 						if (passthrough.length == 0) throw new BuildError("`graphaxe build` requires a target, for example `graphaxe build windows`.");
 						target = passthrough.shift();
 					}
+					if (buildCpuProfiling) enableCpuProfiling(target, passthrough);
 					return buildProject(resolved, target, passthrough, outputPath, buildProfilerEnabled, textureJobCount);
 				case "test":
-					var testProfilerEnabled = consumeProfilerFlag(passthrough);
+					var testCpuProfiling = consumeFlag(passthrough, PROFILER_CPU_FLAG);
+					var testProfilerEnabled = consumeProfilerFlag(passthrough) || testCpuProfiling;
 					if (target == null)
 					{
 						if (passthrough.length == 0) throw new BuildError("`graphaxe test` requires a target, for example `graphaxe test html5`.");
 						target = passthrough.shift();
 					}
+					if (testCpuProfiling) enableCpuProfiling(target, passthrough);
 					return testProject(resolved, target, passthrough, outputPath, testProfilerEnabled, textureJobCount);
 				case "profile":
 					if (target == null)
@@ -442,6 +450,7 @@ class ToolMain
 			textureJobCount:Int):Int
 	{
 		var activeProfiler = resolveProfilerEnabled(resolved, target, passthrough, profilerEnabled);
+		if (activeProfiler) ensureProfilerLibrary(resolved);
 		var result = executeLimeCommand("build", resolved, target, passthrough, outputPath, true, true, true, true, textureJobCount);
 		if (activeProfiler && result == 0)
 		{
@@ -454,8 +463,11 @@ class ToolMain
 			textureJobCount:Int):Int
 	{
 		var activeProfiler = resolveProfilerEnabled(resolved, target, passthrough, profilerEnabled);
+		if (activeProfiler) ensureProfilerLibrary(resolved);
 		if (activeProfiler) ensureProfilerToolCache();
 		if (activeProfiler) launchProfilerCompanion(resolved, target);
+		// The app reaches the companion over the live link; the companion writes the trace file.
+		if (activeProfiler) Sys.putEnv("GRAPHAXE_PROFILER_URI", "tcp://127.0.0.1:" + readCompanionRpcPort());
 
 		var result = executeLimeCommand("test", resolved, target, passthrough, outputPath, true, true, true, true, textureJobCount);
 
@@ -471,6 +483,9 @@ class ToolMain
 		ensureProfilerSupportedTarget(target, true);
 		var profiler = ensureProfilerToolCache();
 		describeProfilerPreparation(profiler, target, getProfilerTracePath(resolved, target), false);
+		Sys.println("  Telemetry builds connect by themselves (native: tcp://127.0.0.1:" + ProfilerWire.DEFAULT_TCP_PORT + ", html5: ws://127.0.0.1:"
+			+ ProfilerWire.DEFAULT_WS_PORT + ProfilerWire.DEFAULT_WS_PATH + ").");
+		Sys.println("  If the companion reports another port, start the app with GRAPHAXE_PROFILER_URI (native) or ?gxProfilerUri= (html5).");
 		launchProfilerCompanion(resolved, target);
 		return 0;
 	}
@@ -550,11 +565,60 @@ class ToolMain
 		if (target == null) return false;
 		return switch (target.toLowerCase())
 		{
-			case "html5":
-				false;
 			default:
 				true;
 		};
+	}
+
+	/** Adds the defines for hxcpp CPU sampling. Native targets only: browsers cannot sample Haxe stacks. */
+	private static function enableCpuProfiling(target:String, passthrough:Array<String>):Void
+	{
+		if (target != null && target.toLowerCase() == "html5")
+		{
+			throw new BuildError("`" + PROFILER_CPU_FLAG + "` needs a native target; html5 profiling streams zones and frames through `" + PROFILER_FLAG
+				+ "`.");
+		}
+		ensureCliDefine(passthrough, TELEMETRY_CPU_DEFINE);
+		ensureCliDefine(passthrough, "HXCPP_TELEMETRY");
+		ensureCliDefine(passthrough, "HXCPP_STACK_TRACE");
+	}
+
+	/** Telemetry builds made with the profiler reach the companion through the crossbyte haxelib. */
+	private static function ensureProfilerLibrary(resolved:ResolvedProject):Void
+	{
+		ensureCrossbyteInstalled();
+		for (library in resolved.libraries) if (library.name == "crossbyte") return;
+		resolved.libraries.push(LibrarySpec.haxelib("crossbyte", null, null, BuildCondition.when(BuildToken.TELEMETRY)));
+	}
+
+	private static var crossbyteChecked:Bool = false;
+
+	private static function ensureCrossbyteInstalled():Void
+	{
+		if (crossbyteChecked) return;
+		var result = ProcessTools.capture("haxelib", ["path", "crossbyte"]);
+		if (result.code != 0)
+		{
+			throw new BuildError("The Graphaxe live profiler needs the `crossbyte` haxelib. Install it with `haxelib install crossbyte`.");
+		}
+		crossbyteChecked = true;
+	}
+
+	/** The link port the running companion bound, from its active-instance file. */
+	private static function readCompanionRpcPort():Int
+	{
+		var path = ToolEnvironment.getProfilerActiveInstancePath();
+		try
+		{
+			if (path != null && FileSystem.exists(path))
+			{
+				var payload:Dynamic = Json.parse(File.getContent(path));
+				var port:Dynamic = payload != null ? Reflect.field(payload, "rpcPort") : null;
+				if (port != null && Std.int(port) > 0) return Std.int(port);
+			}
+		}
+		catch (_:Dynamic) {}
+		return ProfilerWire.DEFAULT_TCP_PORT;
 	}
 
 	private static function getProfilerTracePath(resolved:ResolvedProject, target:String):String
@@ -585,12 +649,15 @@ class ToolMain
 
 	private static function getProfilerTargetRoot(resolved:ResolvedProject, target:String):String
 	{
-		return PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), PathTools.join("telemetry", sanitizeCacheSegment(target)));
+		// Lime writes the `mac` target into a `macos` folder; the runtime derives its trace path from that folder.
+		var folder = target != null && target.toLowerCase() == "mac" ? "macos" : target;
+		return PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), PathTools.join("telemetry", sanitizeCacheSegment(folder)));
 	}
 
 	private static function launchProfilerCompanion(resolved:ResolvedProject, target:String):Void
 	{
 		ensureProfilerSupportedTarget(target, true);
+		ensureCrossbyteInstalled();
 		var runningRootUrl = findRunningProfilerCompanionRootUrl();
 		if (runningRootUrl != null)
 		{
@@ -601,7 +668,7 @@ class ToolMain
 
 		var normalizedTarget = target != null ? target.toLowerCase() : "";
 		var graphaxeRoot = ToolEnvironment.getGraphaxeRoot();
-		var args = ["-cp", PathTools.join(graphaxeRoot, "src"), "-lib", "lime", "--run", "gx.tools.profiler.CompanionMain"];
+		var args = ["-cp", PathTools.join(graphaxeRoot, "src"), "-lib", "lime", "-lib", "crossbyte", "--run", "gx.tools.profiler.CompanionMain"];
 		var profiler = ensureProfilerToolCache();
 		var root:String = profiler.bundleRoot;
 		var openPaths:Array<String>;
@@ -613,8 +680,6 @@ class ToolMain
 
 		switch (normalizedTarget)
 		{
-			case "html5":
-				throw new BuildError("Graphaxe profiler currently supports native targets only. HTML5 profiling will return later through the framework-owned profiler app.");
 			default:
 				var tracePath = getProfilerTracePath(resolved, target);
 				if (!FileSystem.exists(tracePath))
@@ -972,7 +1037,9 @@ class ToolMain
 		Sys.println("  Or set `" + TEXTURE_JOBS_ENV + "=N` to make that the default for the current shell.");
 		Sys.println("");
 		Sys.println("Profiler:");
-		Sys.println("  Add `" + PROFILER_FLAG + "` to `build` or `test` for native targets to launch the cached Graphaxe profiler tool.");
+		Sys.println("  Add `" + PROFILER_FLAG + "` to `build` or `test` to stream live telemetry (frames, zones) to the Graphaxe profiler.");
+		Sys.println("  Add `" + PROFILER_CPU_FLAG + "` instead to also sample CPU stacks (hxcpp targets; the app runs slower).");
+		Sys.println("  Both need the crossbyte haxelib.");
 	}
 
 	private static function printBanner():Void
