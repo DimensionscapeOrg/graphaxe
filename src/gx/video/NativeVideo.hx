@@ -936,6 +936,7 @@ class NativeVideo
 
 	private function audioThreadMain():Void
 	{
+		gx.telemetry.Profile.excludeCurrentThread();
 		audioThreadAlive.store(true);
 		try
 		{
