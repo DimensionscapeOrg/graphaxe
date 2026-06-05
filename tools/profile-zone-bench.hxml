@@ -1,0 +1,6 @@
+# Cost of gx.telemetry.Profile zones on hxcpp. Run the built executable from tools/.profile-zone-bench.
+-cp src
+-cp tools
+-D telemetry
+-main ProfileZoneBench
+-cpp tools/.profile-zone-bench

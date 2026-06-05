@@ -129,23 +129,112 @@ That typing matters because the profiler view is not just showing counters anymo
 - the textures and material involved
 - the contributing display-object tree for that group
 
-## Current Native Profiler Flow
+## Using The Profiler
 
-The current built-in profiler flow is still early, but the shape is clear:
+Add `--profiler` to `graphaxe build` or `graphaxe test`:
 
-- one Graphaxe-owned profiler tool
-- one local server
-- one HTML-based viewer hosted by that tool
-- native telemetry written in a way the profiler can follow safely
+```bash
+graphaxe test windows --profiler
+graphaxe test html5 --profiler
+```
 
-At the moment the native flow is file-follow based. That is a pragmatic early transport, not the
-final word on telemetry.
+That builds with the `telemetry` define, starts the profiler companion (a small local server), and opens the
+viewer in your browser. The app connects to the companion by itself and streams live:
 
-Important detail:
+- native apps over TCP, to `tcp://127.0.0.1:17455`
+- html5 apps over WebSocket, to `ws://127.0.0.1:17456/profiler`
 
-- HTML viewer is still a good fit for the profiler UI
-- per-project profiler bundles are not the long-term model
-- profiler tooling should belong to Graphaxe, not to each user project
+The live link is built on the `crossbyte` haxelib, which the CLI adds to profiler builds only. Graphaxe
+itself, and every build without `--profiler`, still depends on Lime alone.
+
+`graphaxe profile windows` starts only the companion and viewer, for an app you launch yourself (from an
+IDE, for example). Any telemetry build connects to a companion that is running, and keeps trying while none
+is: you can start, stop and restart the companion while the app runs.
+
+If a port is busy, the companion picks another for native apps and prints it. Start a native app with
+`GRAPHAXE_PROFILER_URI=tcp://127.0.0.1:<port>`, or open an html5 app with
+`?gxProfilerUri=ws://127.0.0.1:<port>/profiler`.
+
+The companion writes everything it receives to `bin/telemetry/<target>/trace/live.ndjson`. That file is a
+recording: load it into the viewer later with Load Sessions. To write a trace without the companion, set
+`GRAPHAXE_TELEMETRY_FILE=<path>` before starting the app.
+
+### What the viewer shows
+
+The viewer is one screen, built around frames:
+
+- **Frame strip** (top): one bar per frame, stacked by Graphaxe phase: update, scene, other render work,
+  profiler overhead, GC, and the idle wait for the next frame. "Work" scales the bars to the time spent
+  working (the default); "Frame time" shows whole frames against the 60 and 30 fps budgets. Frames over the
+  30 fps budget are marked red in both. Drag to select frames, wheel to zoom, shift+wheel to pan; the minimap
+  below covers the whole session.
+- **Timeline** (middle): the selected frames in real time. Zones are drawn where they ran, nested by depth,
+  with draw calls, quads, texture uploads and heap as tracks on the same time axis. Wheel zooms, dragging
+  pans, clicking a zone inspects it, double-click (or F) fits the selection.
+- **Inspector** (right): the selection's frame times, how they split into phases, what the renderer did, and
+  memory; or, with a zone focused, that zone across the selection.
+- **Dock** (bottom): Zones (statistics), Hotspots (CPU functions, call tree and flame graph, for
+  `--profiler-cpu` builds), Draw calls (a frame's batches, why they split, their textures and the display
+  objects that fed them), Memory (heap and GC), Records, and System.
+
+Draw-call detail is captured every 30th frame; turn on "Draw detail every frame" in the top bar to capture
+it on every frame. Press `?` in the viewer for keyboard shortcuts, and drop a trace file on the page to open
+it. Save writes the session as a trace (`.gxtrace.ndjson`) in the same format as `live.ndjson`.
+
+### Zones
+
+```haxe
+import gx.telemetry.Profile;
+
+class Physics
+{
+	static final ZONE_STEP:Int = Profile.zone("game.physics.step");
+
+	public function step(dt:Float):Void
+	{
+		Profile.begin(ZONE_STEP);
+		// ...
+		Profile.end(ZONE_STEP);
+	}
+}
+```
+
+Zones are main-thread only and nest. Every `begin` needs an `end` with the same id; an unbalanced pair shows
+up as a mismatch in the zones panel. Without `-D telemetry` every `Profile` call is empty and compiles away,
+so zones can stay in shipping code.
+
+### CPU sampling
+
+```bash
+graphaxe test windows --profiler-cpu
+```
+
+`--profiler-cpu` adds `telemetry_cpu` and hxcpp's `HXCPP_TELEMETRY` and `HXCPP_STACK_TRACE`. hxcpp then
+samples the main thread's Haxe call stack every millisecond. Stack tracking slows the whole app down, so
+compare relative costs between functions rather than absolute times, and use zones for precise timings.
+Samples are 1 ms apart, so select a range of frames rather than a single one. Time spent outside Haxe code
+(Lime's native loop, the GPU driver, waiting for vsync) appears as `(outside haxe)`.
+
+When switching a project between `--profiler-cpu` and other builds, build with `-clean` once: hxcpp can reuse
+objects compiled without stack tracking, and the link step then fails.
+
+hxcpp samples every Haxe thread, but only the main thread hands its samples over. A thread you create
+yourself keeps collecting samples for as long as it runs, so call `Profile.excludeCurrentThread()` first
+thing on it. It is empty in every other build.
+
+Allocation tracking ("Track allocations" in the viewer) is experimental and not available yet: the app side
+and the decoding are in place, but the companion runs on the Haxe interpreter, which cannot keep up with an
+allocation stream, so the option stays greyed out until the companion is compiled. When it is available it
+slows the app considerably, and once switched on it can be paused but not fully switched off until the app
+restarts.
+
+### When something does not connect
+
+- `The Graphaxe live profiler needs the crossbyte haxelib`: run `haxelib install crossbyte`.
+- An html5 app does not appear: check that the companion printed `ws://127.0.0.1:17456`. Without a companion
+  the browser console shows one failed WebSocket connection per retry; that is expected.
+- A native app crashes at startup with `Could not find primitive lime_...`: Lime's native library is older
+  than Lime's Haxe sources. Run `lime rebuild windows`.
 
 ## Build Ownership
 
@@ -182,24 +271,14 @@ This matters because a profiler that silently sits there is hard to trust.
 
 ## Where This Will Likely Grow
 
-The current system is intentionally scoped around Graphaxe-owned instrumentation first.
+Natural next steps:
 
-That means the next natural expansions are things like:
+- macro-assisted instrumentation (`@:profile` on a method) where zones by hand get repetitive
+- JavaScript stack sampling through the Chrome DevTools Protocol
+- GPU timer queries next to the CPU zones
 
-- better typed telemetry payloads outside render frames too
-- manual markers or scoped timing
-- annotation or macro-assisted instrumentation where it really helps
-- stronger native profiler transport than simple file-following
-
-What Graphaxe is not trying to solve first is full VM/runtime introspection on every target. The
-current focus is:
-
-- draw calls
-- batching behavior
-- object provenance
-- Graphaxe-owned frame/update metrics
-
-That keeps the profiler grounded in problems the framework can actually solve well across targets.
+The implementation plan and the reasoning behind the current design are in
+`docs/profiler/built-in-profiler-design.md`.
 
 ## Tips
 

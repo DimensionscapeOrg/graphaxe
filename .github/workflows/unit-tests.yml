@@ -20,5 +20,8 @@ jobs:
       - name: Install test dependencies
         run: haxelib --always install test.hxml --quiet
 
+      - name: Run profiler unit tests
+        run: haxe test-profiler.hxml
+
       - name: Run unit tests
         run: haxe test.hxml

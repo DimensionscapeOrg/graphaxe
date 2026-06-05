@@ -55,3 +55,6 @@ project.video-temp.xml
 .idea/
 .DS_Store
 Thumbs.db
+
+# Profiler zone benchmark build output
+/tools/.profile-zone-bench/
