@@ -1,171 +1,91 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>Graphaxe Profiler</title>
-	<link rel="stylesheet" href="./style.css">
+	<link rel="icon" href="graphaxe-mark.svg" type="image/svg+xml">
+	<link rel="stylesheet" href="profiler.css">
 </head>
 <body>
-	<header class="hero">
-		<div class="hero-copy">
-			<h1>Graphaxe Profiler</h1>
-			<p class="subtitle">Session-based native profiling with draw-call group inspection and object provenance.</p>
+	<header class="topbar">
+		<div class="brand"><img src="graphaxe-mark.svg" alt="" width="22" height="22"><span>Graphaxe <b>Profiler</b></span></div>
+		<select id="session-select" title="Session"></select>
+		<span id="live-pill" class="pill offline"><span class="dot"></span><span class="pill-text">Offline</span></span>
+		<button type="button" id="follow-button" title="Follow the newest frame (L)">Go live</button>
+		<button type="button" id="pause-button" title="Pause reading the live session (Space)">Pause</button>
+		<div class="options" title="Capture options, sent to the connected app">
+			<label class="chip"><input type="checkbox" id="opt-detail"><span>Draw detail every frame</span></label>
+			<label class="chip"><input type="checkbox" id="opt-cpu"><span>CPU samples</span></label>
+			<label class="chip"><input type="checkbox" id="opt-alloc"><span>Allocations</span></label>
 		</div>
-			<div class="hero-actions">
-				<div class="status-pill offline" id="live-status" title="Profiler connection state. Ready means the viewer is waiting for a telemetry runtime; live means a session is actively streaming.">Idle</div>
-			</div>
+		<div class="spacer"></div>
+		<button type="button" id="open-button" title="Open a trace (.ndjson) or an older saved session">Open</button>
+		<button type="button" id="save-button" title="Save this session as a trace">Save</button>
+		<button type="button" id="remove-button" title="Close this session">Close</button>
+		<button type="button" id="help-button" class="icon" title="Keyboard shortcuts (?)">?</button>
+		<input type="file" id="file-input" accept=".ndjson,.json,.txt" multiple hidden>
 	</header>
 
-	<div class="app-shell">
-		<aside class="sidebar">
-			<section class="panel sidebar-panel">
-				<div class="sidebar-section">
-					<div class="eyebrow">Capture</div>
-					<p class="sidebar-copy">The profiler stays ready automatically. When a telemetry runtime starts, it becomes the active session until it ends or you stop capture.</p>
-				</div>
+	<section class="strip-area" aria-label="Frame times">
+		<canvas id="strip" class="strip"></canvas>
+		<canvas id="minimap" class="minimap"></canvas>
+		<div class="strip-legend">
+			<div class="segmented" id="strip-scale" title="Bar height: the work done in each frame, or the whole frame including the wait for the next one">
+				<button type="button" data-scale="work">Work</button><button type="button" data-scale="frame">Frame time</button>
+			</div>
+			<span><i style="background:#14b8a6"></i>Update</span>
+			<span><i style="background:#f97316"></i>Scene</span>
+			<span><i style="background:#fdba74"></i>Render other</span>
+			<span><i style="background:#8b8fd8"></i>Profiler</span>
+			<span><i style="background:#ef4444"></i>GC</span>
+			<span><i style="background:#24364f"></i>Idle / wait</span>
+			<span class="muted">Drag to select · wheel to zoom · shift+wheel to pan · double-click to go live</span>
+		</div>
+	</section>
 
-				<div class="sidebar-section session-actions sidebar-actions">
-					<button id="pause-button" type="button" title="Pause live polling without removing the current session from view.">Pause</button>
-					<button id="resume-button" type="button" title="Resume live polling and continue following the active runtime session.">Resume</button>
-					<button id="stop-button" type="button" title="Stop live capture for this viewer instance and close any active session in the UI.">Stop</button>
-					<button id="save-button" type="button" title="Save the selected session to disk for offline inspection later.">Save Session</button>
-					<button id="load-button" type="button" title="Load one or more previously saved profiler sessions.">Load Sessions</button>
-					<button id="remove-button" type="button" title="Remove the selected session from this viewer without affecting saved files.">Remove Session</button>
-					<button id="clear-button" type="button" title="Remove every loaded session from this viewer.">Clear All</button>
-					<input id="session-file-input" type="file" accept=".json,.ndjson,.txt" hidden>
-				</div>
+	<main class="workspace">
+		<section class="timeline-area" aria-label="Timeline">
+			<div id="timeline-scroll" class="timeline-scroll"><canvas id="timeline" class="timeline"></canvas></div>
+		</section>
+		<aside id="inspector" class="inspector" aria-label="Inspector"></aside>
+	</main>
 
-				<div class="sidebar-section session-list-shell">
-					<div class="panel-header">
-						<h2>Sessions</h2>
-						<div class="metric-note" id="session-count">0 sessions</div>
-					</div>
-					<div class="session-list" id="session-list"></div>
-				</div>
-			</section>
-		</aside>
+	<div id="splitter" class="splitter" title="Drag to resize"></div>
 
-		<main class="workspace-main">
-			<section class="panel session-shell">
-				<div class="session-shell-head">
-					<div class="session-current">
-						<div class="eyebrow">Current Session</div>
-						<h2 class="session-title" id="session-title">Waiting for a session</h2>
-						<p class="session-subtitle" id="session-subtitle">Launch a telemetry-enabled app to capture a new session, or load a saved session file.</p>
-					</div>
-					<div class="session-overview">
-						<article class="session-stat">
-							<span class="session-stat-label">State</span>
-							<strong id="session-state">idle</strong>
-						</article>
-						<article class="session-stat">
-							<span class="session-stat-label">Type</span>
-							<strong id="session-source">none</strong>
-						</article>
-						<article class="session-stat">
-							<span class="session-stat-label">Records</span>
-							<strong id="session-records">0</strong>
-						</article>
-						<article class="session-stat">
-							<span class="session-stat-label">Last Frame</span>
-							<strong id="frame-index">-</strong>
-						</article>
-					</div>
-				</div>
-			</section>
+	<section id="dock" class="dock" aria-label="Details">
+		<nav id="dock-tabs" class="dock-tabs" role="tablist"></nav>
+		<div id="dock-body" class="dock-body"></div>
+	</section>
 
-			<section class="summary-grid">
-				<article class="panel metric">
-					<h2>Frame</h2>
-					<div class="metric-value" id="frame-draws">draw calls -</div>
-					<div class="metric-note" id="frame-window-note">waiting for data</div>
-				</article>
-				<article class="panel metric">
-					<h2>Profile</h2>
-					<div class="metric-value" id="graphics-profile">-</div>
-					<div class="metric-note" id="graphics-backend">backend -</div>
-				</article>
-				<article class="panel metric">
-					<h2>Batching</h2>
-					<div class="metric-value" id="batch-mode-mix">-</div>
-					<div class="metric-note" id="batch-binds">binds -</div>
-				</article>
-			</section>
+	<footer class="statusbar">
+		<span id="status-connection"></span>
+		<span id="status-selection"></span>
+		<span id="status-session"></span>
+	</footer>
 
-			<section class="panel chart-panel">
-				<div class="panel-header">
-					<h2>Recent Frames</h2>
-					<div class="chart-header-tools">
-						<div class="metric-note" id="chart-session-note">No session selected.</div>
-						<div class="chart-controls">
-							<button id="chart-back-button" type="button" title="Move the visible frame window backward through retained history.">Back</button>
-							<button id="chart-forward-button" type="button" title="Move the visible frame window forward through retained history.">Forward</button>
-							<div class="chart-jump">
-								<input id="chart-jump-input" type="number" min="0" step="1" placeholder="Frame #" title="Jump to a retained frame number. The profiler will center the chart on the nearest retained frame if the exact one is no longer in memory.">
-								<button id="chart-jump-button" type="button" title="Center the chart on a retained frame number and select it.">Jump</button>
-							</div>
-							<button id="chart-live-button" type="button" title="Return the chart to live-follow mode and clear any pinned frame selection.">Live</button>
-						</div>
-					</div>
-				</div>
-				<canvas id="frame-chart" width="1000" height="260" title="Click a frame to inspect it. Drag to select a frame range. Double-click to clear the selection and return to the latest frame."></canvas>
-			</section>
+	<div id="tooltip" class="tooltip" hidden></div>
 
-			<section class="detail-grid">
-				<article class="panel draw-groups-panel">
-					<div class="panel-header">
-						<h2>Draw Call Groups</h2>
-						<div class="metric-note" id="draw-group-summary">No draw groups yet.</div>
-					</div>
-					<div class="group-list" id="draw-group-list"></div>
-				</article>
-				<article class="panel draw-inspector-panel">
-					<div class="panel-header">
-						<h2>Draw Call Inspector</h2>
-						<div class="metric-note" id="selected-group-title">No draw call selected.</div>
-					</div>
-					<div class="group-meta" id="selected-group-meta"></div>
-					<div class="inspector-section">
-						<h3>Batch Boundaries</h3>
-						<div class="boundary-list" id="group-boundary-list">No draw call selected.</div>
-					</div>
-					<div class="inspector-section">
-						<h3>Textures</h3>
-						<div class="texture-list" id="group-texture-list">No draw call selected.</div>
-					</div>
-					<div class="inspector-section">
-						<h3>Object Tree</h3>
-						<div class="source-tree" id="group-source-tree">No draw call selected.</div>
-					</div>
-					<div class="inspector-section">
-						<h3>Draw Payload</h3>
-						<pre id="selected-group-view">No draw call selected.</pre>
-					</div>
-				</article>
-			</section>
-
-			<section class="detail-grid">
-				<article class="panel">
-					<h2>Capabilities</h2>
-					<pre id="capabilities-view">No capability record yet.</pre>
-				</article>
-				<article class="panel">
-					<h2>Latest Frame Summary</h2>
-					<pre id="frame-view">No frame record yet.</pre>
-				</article>
-			</section>
-
-			<section class="panel">
-				<div class="panel-header">
-					<h2>Session Log</h2>
-					<div class="metric-note" id="log-count">0 shown</div>
-				</div>
-				<div class="log" id="record-log"></div>
-			</section>
-		</main>
+	<div id="help" class="overlay" hidden>
+		<div class="help-card">
+			<h2>Keyboard and mouse</h2>
+			<table>
+				<tr><td>Drag on the frame strip</td><td>Select frames</td></tr>
+				<tr><td>← →</td><td>Previous or next frame (shift extends the selection)</td></tr>
+				<tr><td>Wheel</td><td>Zoom the strip or the timeline</td></tr>
+				<tr><td>Shift + wheel, or drag the timeline</td><td>Pan</td></tr>
+				<tr><td>Click a zone</td><td>Inspect it across the selection</td></tr>
+				<tr><td>F, or double-click the timeline</td><td>Fit the timeline to the selection</td></tr>
+				<tr><td>L, End, or double-click the strip</td><td>Follow the newest frame</td></tr>
+				<tr><td>Space</td><td>Pause or resume the live session</td></tr>
+				<tr><td>1 to 6</td><td>Detail tabs</td></tr>
+				<tr><td>Esc</td><td>Clear focus and highlight</td></tr>
+			</table>
+			<p class="muted">Drop a trace file anywhere to open it.</p>
+			<button type="button" data-close>Close</button>
+		</div>
 	</div>
 
-	<script src="./app.js"></script>
+	<script type="module" src="js/main.js"></script>
 </body>
 </html>

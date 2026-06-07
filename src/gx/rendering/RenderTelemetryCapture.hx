@@ -93,12 +93,25 @@ class RenderTelemetryCapture
 		item.indices += indices > 0 ? indices : 0;
 	}
 
+	/** `TextureBatchMode` is an Int abstract, so `Std.string` would give the number; the profiler shows the name. */
+	private static function batchModeName(mode:TextureBatchMode):String
+	{
+		return switch (mode)
+		{
+			case SINGLE: "SINGLE";
+			case MULTI_SAMPLER: "MULTI_SAMPLER";
+			case TEXTURE_ARRAY: "TEXTURE_ARRAY";
+			case MULTI_ARRAY_SAMPLER: "MULTI_ARRAY_SAMPLER";
+			default: Std.string(mode);
+		};
+	}
+
 	/** Commits a buffered batch draw group to the current frame. */
 	public function commitBufferedGroup(kind:String, batchMode:TextureBatchMode, blendMode:BlendMode, quadCount:Int, vertexCount:Int, indexCount:Int, projected:Bool,
 			materialLabel:String, textureSlotCount:Int, textureSlotCapacity:Int, splitReason:String, textureItems:Array<RenderBatchTextureTelemetry>,
 			sourceItems:Array<RenderBatchSourceTelemetry>):Void
 	{
-		groups.push(new RenderBatchGroupTelemetry(nextDrawIndex++, kind, Std.string(batchMode), blendMode != null ? Std.string(blendMode) : "UNKNOWN",
+		groups.push(new RenderBatchGroupTelemetry(nextDrawIndex++, kind, batchModeName(batchMode), blendMode != null ? Std.string(blendMode) : "UNKNOWN",
 			quadCount, vertexCount, indexCount, projected, materialLabel, textureSlotCount, textureSlotCapacity, splitReason, textureLabelsFromItems(textureItems),
 			textureItems, null, sourceItems));
 	}
