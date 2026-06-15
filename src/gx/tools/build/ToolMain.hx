@@ -18,6 +18,7 @@ import gx.tools.build.internal.GeneratedEntryWriter;
 import gx.tools.build.internal.LimeXmlExporter;
 import gx.tools.build.internal.ManifestPipelineBuilder;
 import gx.tools.build.internal.PathTools;
+import gx.tools.build.internal.ProfilerCompanionBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder.ProfilerToolBuildReport;
 import gx.tools.build.internal.ProcessTools;
@@ -668,7 +669,8 @@ class ToolMain
 
 		var normalizedTarget = target != null ? target.toLowerCase() : "";
 		var graphaxeRoot = ToolEnvironment.getGraphaxeRoot();
-		var args = ["-cp", PathTools.join(graphaxeRoot, "src"), "-lib", "lime", "-lib", "crossbyte", "--run", "gx.tools.profiler.CompanionMain"];
+		// Companion arguments; the launcher (native executable or interpreter) is chosen below.
+		var args:Array<String> = [];
 		var profiler = ensureProfilerToolCache();
 		var root:String = profiler.bundleRoot;
 		var openPaths:Array<String>;
@@ -709,7 +711,13 @@ class ToolMain
 			args.push(relative);
 		}
 
-		var exitCode = ProcessTools.launchDetached("haxe", args, graphaxeRoot);
+		// Native apps can stream allocation data, which needs the compiled companion. Browser apps send little,
+		// so the interpreter serves them without a build step.
+		var companion = normalizedTarget != "html5" ? ProfilerCompanionBuilder.ensure() : null;
+		var exitCode = companion != null
+			? ProcessTools.launchDetached(companion, args, graphaxeRoot)
+			: ProcessTools.launchDetached("haxe", ["-cp", PathTools.join(graphaxeRoot, "src"), "-lib", "crossbyte", "--run", "gx.tools.profiler.CompanionMain"].concat(args),
+				graphaxeRoot);
 		if (exitCode != 0)
 		{
 			throw new BuildError("Failed to launch the Graphaxe profiler companion.");
@@ -868,8 +876,10 @@ class ToolMain
 		{
 			case "tools":
 				var profiler = ensureProfilerToolCache(true);
+				var companion = ProfilerCompanionBuilder.ensure(true);
 				Sys.println("Rebuilt Graphaxe tool cache:");
 				Sys.println("  Profiler UI: " + profiler.launchPath);
+				Sys.println("  Profiler companion: " + (companion != null ? companion : "not built (the interpreter will be used)"));
 				0;
 			default:
 				throw new BuildError("Unknown rebuild target `" + subject + "`. Try `graphaxe rebuild tools`.");

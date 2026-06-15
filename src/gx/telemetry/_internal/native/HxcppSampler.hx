@@ -37,6 +37,8 @@ class HxcppSampler
 
 	private static var allocationsEnabledOnce:Bool = false;
 	private static var allocationsPaused:Bool = false;
+	private static var ownWorkActive:Bool = false;
+	private static var ownWorkPaused:Bool = false;
 
 	/** Turns sampling off for the calling thread, so a thread that never stashes cannot pile up samples. */
 	public static function excludeCurrentThread():Void
@@ -51,7 +53,6 @@ class HxcppSampler
 	public static function collect(link:ProfilerLink, router:TelemetryRouter, frame:Int):Void
 	{
 		ensureStarted(link);
-		if (link != null) applyAllocationOption(link.allocationTracking);
 		if (!reader.stashAndRead(threadId)) return;
 		for (name in reader.names) nativeNames.push(name);
 		if (allocationsEnabledOnce) collectStackDefs();
@@ -87,6 +88,36 @@ class HxcppSampler
 				chunk -> uplink.nativeAllocations(currentEpoch, chunk));
 		}
 		uplink.nativeFrameEnd(epoch, router.runtimeId, frame, TimeTools.nowMicroseconds(), threadId, reader.gcTimeUs, reader.gcOverheadUs, truncated);
+	}
+
+	/**
+	 * Applies the companion's allocation option. Call it outside `beginOwnWork`/`endOwnWork`: switching tracking
+	 * on restarts hxcpp's telemetry object, which would lose a pause taken on the old one.
+	 */
+	public static function applyOptions(link:ProfilerLink):Void
+	{
+		ensureStarted(link);
+		if (link != null && !ownWorkActive) applyAllocationOption(link.allocationTracking);
+	}
+
+	/**
+	 * Stops tracking allocations while the profiler does its own per-frame work (encoding records, copying
+	 * samples, link I/O), which would otherwise be most of what allocation tracking reports.
+	 */
+	public static function beginOwnWork():Void
+	{
+		if (ownWorkActive) return;
+		ownWorkActive = true;
+		ownWorkPaused = allocationsEnabledOnce && !allocationsPaused;
+		if (ownWorkPaused) HxcppTelemetryReader.setAllocationsPaused(true);
+	}
+
+	public static function endOwnWork():Void
+	{
+		if (!ownWorkActive) return;
+		ownWorkActive = false;
+		if (ownWorkPaused) HxcppTelemetryReader.setAllocationsPaused(false);
+		ownWorkPaused = false;
 	}
 
 	/** After a (re)connection the companion may be new: send every name and stack definition again. */

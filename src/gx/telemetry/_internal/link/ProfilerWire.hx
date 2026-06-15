@@ -19,9 +19,10 @@ class ProfilerWire
 	public static inline final MAX_CALL_INTS:Int = 131072;
 	public static inline final MAX_ZONES_PER_FRAME:Int = 4096;
 	/**
-	 * Allocation data above this many Ints in one frame is dropped and counted as truncated. Kept low on purpose:
-	 * the companion runs on the Haxe interpreter, and a larger stream backs the link up until it disconnects.
+	 * Allocation data above this many Ints in one frame is dropped and counted as truncated: about 200,000
+	 * allocations, or 500,000 collections (one GC). Allocation tracking is only offered by the compiled
+	 * companion, which keeps up with this.
 	 */
-	public static inline final MAX_ALLOC_INTS_PER_FRAME:Int = 32768;
+	public static inline final MAX_ALLOC_INTS_PER_FRAME:Int = 1048576;
 	public static inline final LINK_STATS_INTERVAL_FRAMES:Int = 60;
 }

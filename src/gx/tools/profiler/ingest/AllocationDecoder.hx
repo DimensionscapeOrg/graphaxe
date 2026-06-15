@@ -13,8 +13,8 @@ package gx.tools.profiler.ingest;
 @:dox(hide)
 class AllocationDecoder
 {
-	// The companion runs on the interpreter, where every tracked object costs an object of its own.
-	public static inline final MAX_LIVE_OBJECTS:Int = 500000;
+	// Every tracked object costs an object of its own, which the interpreter cannot afford at this scale.
+	public static inline final MAX_LIVE_OBJECTS:Int = #if eval 500000 #else 4000000 #end;
 
 	private var names:NameTable;
 	private var nodes:NodeTable;
@@ -117,6 +117,14 @@ class AllocationDecoder
 	/** @return The `memory/allocations` payload for the frame, then starts a new frame. */
 	public function takeFramePayload(truncatedInts:Int):Dynamic
 	{
+		// Truncation drops collections as well as allocations, so live totals stop adding up. Start them over:
+		// from then on they count objects allocated since this frame, which stays correct.
+		if (truncatedInts > 0 && live != null)
+		{
+			live = new Map();
+			liveObjects = 0;
+			liveBytes = 0.0;
+		}
 		var rowList:Array<Array<Dynamic>> = [];
 		for (key in rows.keys())
 		{
@@ -175,7 +183,12 @@ class AllocationDecoder
 
 	private function collect(objectId:Int):Void
 	{
-		if (live == null) return;
+		if (live == null)
+		{
+			// Live tracking is off: the collection still counts, its size is unknown.
+			freedCount++;
+			return;
+		}
 		var entry = live.get(objectId);
 		if (entry == null) return;
 		live.remove(objectId);

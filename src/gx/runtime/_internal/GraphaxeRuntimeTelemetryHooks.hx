@@ -26,7 +26,14 @@ class GraphaxeRuntimeTelemetryHooks
 	public inline function prepareFrame(runtime:GraphaxeRuntime, painter:Painter):Void
 	{
 		#if crossbyte
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.applyOptions(gx.telemetry._internal.link.ProfilerLink.instance);
+		gx.telemetry._internal.native.HxcppSampler.beginOwnWork();
+		#end
 		gx.telemetry._internal.link.ProfilerLink.instance.pump();
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.endOwnWork();
+		#end
 		var linkWantsDetail = gx.telemetry._internal.link.ProfilerLink.instance.detailEveryFrame;
 		#else
 		var linkWantsDetail = false;
@@ -49,7 +56,14 @@ class GraphaxeRuntimeTelemetryHooks
 	 */
 	public inline function finishFrameZones(runtime:GraphaxeRuntime):Void
 	{
-		if (router != null && router.hasSinks()) router.emitZones(renderTelemetryFrameIndex);
+		if (router == null || !router.hasSinks()) return;
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.beginOwnWork();
+		#end
+		router.emitZones(renderTelemetryFrameIndex);
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.endOwnWork();
+		#end
 	}
 
 	/** Runs after `dispatchFrame` on every render: link statistics, then sends the frame's buffered records. */
@@ -58,6 +72,7 @@ class GraphaxeRuntimeTelemetryHooks
 		#if crossbyte
 		var link = gx.telemetry._internal.link.ProfilerLink.instance;
 		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.beginOwnWork();
 		// Without a primary every runtime drains the sampler (the data is discarded, memory stays bounded);
 		// once there is one, only it does, and only it sends.
 		var owner = gx.telemetry._internal.PrimaryRuntime.owner;
@@ -76,6 +91,9 @@ class GraphaxeRuntimeTelemetryHooks
 			router.emit("runtime", "link", gx.utils.TimeTools.nowMicroseconds(), link.statsPayload(), renderTelemetryFrameIndex);
 		}
 		link.flushFrame();
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.endOwnWork();
+		#end
 		#end
 	}
 
@@ -88,6 +106,9 @@ class GraphaxeRuntimeTelemetryHooks
 		if (stats == null || (!hasRouterSinks && !hasFrameListeners) || runtime == null || context == null) return;
 
 		renderTelemetryFrameIndex++;
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.beginOwnWork();
+		#end
 		var event = new gx.events.RenderTelemetryEvent(
 			runtime,
 			renderTelemetryFrameIndex,
@@ -106,6 +127,9 @@ class GraphaxeRuntimeTelemetryHooks
 			context.getTextureArraySupportReason()
 		);
 		if (hasRouterSinks) activeRouter.emitFrame(event);
+		#if (cpp && telemetry_cpu)
+		gx.telemetry._internal.native.HxcppSampler.endOwnWork();
+		#end
 		if (hasFrameListeners && dispatchEventCallback != null) dispatchEventCallback(event);
 	}
 

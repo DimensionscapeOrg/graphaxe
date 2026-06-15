@@ -108,15 +108,29 @@ export const memoryTab = {
 		const byType = new Map();
 		let any = false;
 		let truncated = 0;
+		let allocatedCount = 0;
+		let allocatedBytes = 0;
+		let freedCount = 0;
+		let freedBytes = 0;
+		let live = null;
+		let sizesKnown = true;
 		for (const frame of frames) {
 			if (!frame.alloc) continue;
 			any = true;
 			truncated += Number(frame.alloc.truncated) || 0;
+			freedCount += Number(frame.alloc.freedCount) || 0;
+			freedBytes += Number(frame.alloc.freedBytes) || 0;
+			// -1 means the companion stopped following live objects (too many to keep): freed sizes are unknown.
+			const following = Number(frame.alloc.liveCount) >= 0;
+			if (!following) sizesKnown = false;
+			live = following ? frame.alloc : null;
 			for (const row of frame.alloc.rows || []) {
 				const name = session.functionName(Number(row[0]));
 				const entry = byType.get(name) || { name, count: 0, bytes: 0, stacks: new Map() };
 				entry.count += Number(row[2]) || 0;
 				entry.bytes += Number(row[3]) || 0;
+				allocatedCount += Number(row[2]) || 0;
+				allocatedBytes += Number(row[3]) || 0;
 				const stack = entry.stacks.get(row[1]) || { count: 0, bytes: 0 };
 				stack.count += Number(row[2]) || 0;
 				stack.bytes += Number(row[3]) || 0;
@@ -125,10 +139,14 @@ export const memoryTab = {
 			}
 		}
 		if (!any) {
-			return session.hasCpu ? "<p class=\"muted note\">Allocation tracking is off. It needs a compiled profiler companion; see the profiler chapter of the book.</p>" : "";
+			return session.hasCpu ? "<p class=\"muted note\">No allocations in the selection. Turn on Allocations in the top bar; it needs the compiled profiler companion (see the profiler chapter of the book).</p>" : "";
 		}
 		const rows = [...byType.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 150);
 		let html = "<h4>Allocations" + (truncated ? " <span class=\"warn\">(" + formatCount(truncated) + " values cut)</span>" : "") + "</h4>"
+			+ "<p class=\"muted note\">Allocated " + formatCount(allocatedCount) + " (" + formatBytes(allocatedBytes) + "), freed "
+			+ formatCount(freedCount) + (sizesKnown ? " (" + formatBytes(freedBytes) + ")" : "")
+			+ (live ? "; tracked objects still live at the end: " + formatCount(Number(live.liveCount)) + " (" + formatBytes(Number(live.liveBytes)) + ")" : "")
+			+ ".</p>"
 			+ "<table class=\"grid\"><thead><tr><th>Type, then allocating stack</th><th class=\"num\">Count</th><th class=\"num\">Bytes</th></tr></thead><tbody>";
 		for (const row of rows) {
 			const open = this.expanded.has(row.name);

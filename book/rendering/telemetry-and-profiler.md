@@ -147,6 +147,12 @@ viewer in your browser. The app connects to the companion by itself and streams 
 The live link is built on the `crossbyte` haxelib, which the CLI adds to profiler builds only. Graphaxe
 itself, and every build without `--profiler`, still depends on Lime alone.
 
+For native targets the companion is compiled with hxcpp the first time you profile, which takes a minute or
+two, and cached under Graphaxe's `.graphaxe/tools/profiler/companion`. Later runs reuse it until Graphaxe's
+tool sources or Crossbyte change; `graphaxe rebuild tools` rebuilds it on demand. When it cannot be compiled
+(no C++ toolchain), the CLI prints why and runs the companion on the Haxe interpreter instead, without
+allocation tracking. html5 profiling always uses the interpreter companion, so it needs no C++ compiler.
+
 `graphaxe profile windows` starts only the companion and viewer, for an app you launch yourself (from an
 IDE, for example). Any telemetry build connects to a companion that is running, and keeps trying while none
 is: you can start, stop and restart the companion while the app runs.
@@ -222,11 +228,19 @@ hxcpp samples every Haxe thread, but only the main thread hands its samples over
 yourself keeps collecting samples for as long as it runs, so call `Profile.excludeCurrentThread()` first
 thing on it. It is empty in every other build.
 
-Allocation tracking ("Track allocations" in the viewer) is experimental and not available yet: the app side
-and the decoding are in place, but the companion runs on the Haxe interpreter, which cannot keep up with an
-allocation stream, so the option stays greyed out until the companion is compiled. When it is available it
-slows the app considerably, and once switched on it can be paused but not fully switched off until the app
-restarts.
+### Allocation tracking
+
+With a `--profiler-cpu` build and the compiled companion, the Allocations option in the viewer records every
+allocation on the main thread: its type, size and call stack, and when the GC frees it. The Memory tab then
+lists allocations by type and by call stack for the selected frames, how many were allocated and freed,
+and how many tracked objects were still live at the end. The profiler's own per-frame work is left out, so
+what you see is your app's.
+
+Tracking slows the app considerably, so switch it on for the frames you want to study. Once switched on it
+can be paused but not fully switched off until the app restarts. A frame with more than about 200,000
+allocations, or a GC that frees more than about 500,000 objects, keeps the first ones and reports the rest
+as truncated; the live totals then start over from that frame. The option is greyed out when the companion
+runs on the interpreter, which cannot keep up with an allocation stream.
 
 ### When something does not connect
 

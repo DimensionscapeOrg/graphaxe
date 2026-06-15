@@ -60,12 +60,16 @@ export class ViewState extends EventTarget {
 		const session = this.session;
 		if (!session || !session.frames.length) return [];
 		if (!this.selection) {
-			// The newest frame may still lack its zones; prefer the newest one that is complete.
+			// The newest frame may still lack its zones (they come with the next batch); prefer the newest one
+			// that is complete, then the newest one with its timing.
+			let timed = null;
 			for (let index = session.frames.length - 1; index >= Math.max(0, session.frames.length - 4); index--) {
 				const frame = session.frames[index];
-				if (frame.tsUs != null && frame.durUs != null) return [frame];
+				if (frame.tsUs == null || frame.durUs == null) continue;
+				if (frame.zones != null) return [frame];
+				if (!timed) timed = frame;
 			}
-			return [session.lastFrame];
+			return [timed || session.lastFrame];
 		}
 		return session.range(this.selection.from, this.selection.to);
 	}

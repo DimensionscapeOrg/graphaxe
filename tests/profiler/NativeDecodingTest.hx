@@ -125,12 +125,26 @@ class NativeDecodingTest extends Test
 		decoder.acceptAllocations(1, [0, 1, 1, 10, -1, 0, 2, 1, 20, -1]);
 		decoder.takeFramePayload(0);
 		decoder.acceptAllocations(1, [1, 1, 2, 2, 3, 50, 1, 999]);
-		var payload:Dynamic = decoder.takeFramePayload(7);
+		var payload:Dynamic = decoder.takeFramePayload(0);
 		Assert.equals(1, payload.freedCount);
 		Assert.floatEquals(10.0, payload.freedBytes);
 		Assert.equals(1, payload.liveCount);
 		Assert.floatEquals(50.0, payload.liveBytes);
-		Assert.equals(7, payload.truncated);
+	}
+
+	function testTruncationRestartsLiveTotals():Void
+	{
+		var names = new NameTable();
+		names.setNativeNames(1, 1, ["T"]);
+		var decoder = new AllocationDecoder(names, new NodeTable());
+		decoder.acceptAllocations(1, [0, 1, 1, 10, -1]);
+		var truncated:Dynamic = decoder.takeFramePayload(7);
+		Assert.equals(7, truncated.truncated);
+		Assert.equals(0, truncated.liveCount);
+		decoder.acceptAllocations(1, [0, 2, 1, 30, -1, 1, 1]);
+		var next:Dynamic = decoder.takeFramePayload(0);
+		Assert.equals(1, next.liveCount);
+		Assert.floatEquals(30.0, next.liveBytes);
 	}
 
 	function testMalformedAllocationDataIsCounted():Void
