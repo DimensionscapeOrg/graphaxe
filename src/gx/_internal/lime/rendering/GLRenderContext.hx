@@ -71,7 +71,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext
 {
 	private static inline var FLOATS_PER_VERTEX:Int = VertexData.ELEMENTS_PER_VERTEX;
 	private static inline var ARRAY_SHADER_FLAVOR_LEGACY:Int = 0;
@@ -606,6 +606,15 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (texture == null || texture.data == null) return null;
 		ensureInitialized();
 		return uploadTexture(texture.data);
+	}
+	public function prepareTextureArrayBinding(family:TextureArrayFamily,layer:Int):TextureHandle {
+		if(family==null || layer<0 || layer>=family.layerCount || family.getTextureDataAt(layer)==null || family.getTextureDataAt(layer).disposed)
+			throw new ArgumentError("External array binding requires a live family layer.");
+		ensureInitialized();
+		var handle=textureArrayHandles.get(family);
+		if(handle!=null && handle.layerPreparations!=null && handle.layerPreparations.exists(family.getTextureDataAt(layer)))
+			throw new StateError("Complete explicit layer preparation before binding its layer.");
+		return uploadTextureArrayFamily(family);
 	}
 	public function cancelTexturePreparation(data:TextureData):Void {
 		if(isFrameActive())throw new StateError("Texture preparation cancellation must occur outside rendering.");
@@ -2156,6 +2165,39 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		return particlesInstancingSupported;
 	}
 
+	public function supportsIndexedInstancing():Bool {
+		ensureInitialized();
+		if(!particlesInstancingSupported)return false;
+		#if js
+		if(particleInstancingExtension!=null)return indexedInstancingMethod()!=null;
+		#end
+		return true;
+	}
+
+	public function setVertexAttributeDivisor(location:Int,divisor:Int):Void {
+		glVertexAttribDivisorCompat(location,divisor);
+	}
+
+	public function drawElementsInstanced(mode:Int,count:Int,indexType:Int,byteOffset:Int,instances:Int):Void {
+		#if js
+		if(particleInstancingExtension!=null) {
+			var method=indexedInstancingMethod();
+			if(method==null)throw new NotSupportedError("Indexed instancing is unavailable on this GL context.");
+			Reflect.callMethod(particleInstancingExtension,method,[mode,count,indexType,byteOffset,instances]);return;
+		}
+		#end
+		GL.drawElementsInstanced(mode,count,indexType,byteOffset,instances);
+	}
+
+	#if js
+	private function indexedInstancingMethod():Dynamic {
+		for(name in ["drawElementsInstancedANGLE","drawElementsInstancedEXT","drawElementsInstanced"]) {
+			var method=Reflect.field(particleInstancingExtension,name);if(Reflect.isFunction(method))return method;
+		}
+		return null;
+	}
+	#end
+
 	public function supportsOpaqueNormalAdditiveBatching():Bool
 	{
 		return false;
@@ -3546,6 +3588,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#end
 	}
 	public function getTextureMemoryStats():gx.rendering.TextureMemoryStats return textureMemory.snapshot();
+	public function getTextureGeneration():Int return contextGeneration;
 	public function getTextureDataMemoryBytes(data:TextureData):Float {
 		if(data==null)return 0;
 		return textureMemory.bytes(data.isRenderTarget() ? cast renderTargetHandles.get(data.renderTarget) : cast textureHandles.get(data));

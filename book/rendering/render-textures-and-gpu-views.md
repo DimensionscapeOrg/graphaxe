@@ -150,8 +150,16 @@ The render callback receives a `GPUContext`, which exposes:
 - logical and pixel dimensions
 - `clear(...)`
 - `requestRedraw()`
+- `prepareTexture(texture)` for the original raw 2D handle
+- `prepareTextureBinding(texture, scratch, allowArrays, allowRegions, repeat)` for
+  explicit current sampling transport, with shader capabilities off by default
+- `getGLInstancingContext()` for optional indexed GL/WebGL instancing transport;
+  check support and restore all divisors/instance attributes after external draws
 
 That is enough context to render deliberately without reaching into Graphaxe internals.
+Bindings are draw-local. Packed regions require the returned UV transform and edge
+clamp; array layers require an array shader. See
+[external sampling contracts](../../docs/texture-placement.md#external-gpu-sampling-bindings).
 
 ## When To Use Which
 

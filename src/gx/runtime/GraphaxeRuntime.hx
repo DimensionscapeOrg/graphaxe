@@ -1860,6 +1860,31 @@ class GraphaxeRuntime extends EventDispatcher
 		context.flushCommands();
 		return context.prepareTexture(texture);
 	}
+	/** Optional raw GL indexed-instancing transport for an external renderer. */
+	@:dox(hide)
+	public function getGLInstancingContext():gx.rendering.IGLInstancingContext {
+		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLInstancingContext) ? cast context : null;
+	}
+	/** Explicit draw-local placement/array transport. Does not change legacy raw prepareTexture.
+	 * Passing a scratch binding avoids allocation. Source usage is reported, but no batching
+	 * pressure is invented: an external renderer must separately describe a real compatible run.
+	 */
+	@:dox(hide)
+	public function prepareTextureBinding(texture:Texture,?binding:gx.rendering.TextureBinding,allowArrays:Bool=false,allowRegions:Bool=false,repeat:Bool=false):gx.rendering.TextureBinding {
+		if(binding==null)binding=new gx.rendering.TextureBinding();
+		if(disposed || faulted || context==null || texture==null || texture.data==null || texture.data.disposed)return binding.resolve(null);
+		finalizePendingRenderTextureBundle();context.flushCommands();
+		if(painter.textureUsageObserver!=null)painter.textureUsageObserver.observeTexture(texture);
+		// An observer or pending-bundle finalization may invalidate the source. Resolve
+		// only after these callbacks, never prepare a previously captured stale placement.
+		var arrays=allowArrays && Std.isOfType(context,gx.rendering.ITextureArrayBindingContext) && context.supportsTextureArrays();
+		binding.resolve(texture,arrays,allowRegions,repeat);
+		if(binding.backing==null)return binding;
+		binding.handle=binding.arrayLayer>=0
+			? (cast context:gx.rendering.ITextureArrayBindingContext).prepareTextureArrayBinding(binding.backing.data.arrayFamily,binding.arrayLayer)
+			: context.prepareTexture(binding.backing);
+		return binding;
+	}
 
 	/**
 	 * Clears the currently bound render target.

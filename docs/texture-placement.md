@@ -1,5 +1,60 @@
 # Borrowed texture placement
 
+## External GPU sampling bindings
+
+`GPUContext.prepareTextureBinding(source, scratch, allowArrays, allowRegions, repeat)`
+is an explicit draw-local contract for custom renderers. The two shader capabilities
+default to false. `TextureBinding` describes the current backing, native handle,
+array layer (or -1), root-source UV offset/scale, and packed source texel-center
+bounds. Reusing `scratch` avoids a per-draw descriptor allocation. Resolve again
+before every draw; do not cache its handle across maintenance or context changes.
+Original source UV buffers and ownership remain unchanged.
+
+When consuming a region, transform root-source UVs with `offset + uv * scale`,
+then clamp to the supplied min/max bounds when `clampRegion` is true. This preserves
+original root `CLAMP_TO_EDGE` behavior under linear filtering, without sampling
+neighboring packed content. A subtexture's precomputed root UVs remain authoritative;
+this API does not apply its region/rotation/trim a second time. Repeating samplers,
+invalid/stale placements or unsupported transports use the original texture.
+
+Array sampling additionally requires the optional `ITextureArrayBindingContext`.
+GL reuses its existing family cache and immediate upload path; no parallel cache
+or packing policy is added. Unsupported contexts keep a 2D source binding. Explicit
+whole-array or selected-layer preparations must complete before external binding;
+the API does not implicitly finish staged work or expose partially written layers.
+Ordinary original/authored uploads remain immediate, not deadline-budgeted.
+
+Source use is reported through the runtime's existing usage observer, but no batch
+pressure is invented by preparing a handle. Separate external draws cannot claim
+the 2D batcher's capacity savings. Legacy `prepareTexture` remains the original
+raw 2D handle API, with no discovery or borrowed-placement substitution.
+
+### Optional indexed GL instancing
+
+`GPUContext.getGLInstancingContext()` returns an optional `IGLInstancingContext` on
+GL/WebGL backends. Check `supportsIndexedInstancing()` before using its raw
+`setVertexAttributeDivisor` and `drawElementsInstanced` operations. Primitive/index
+arguments use GL enums and the offset is in bytes into the bound element buffer.
+Programs, buffers, attribute limits and state restoration remain the external
+renderer's responsibility. Restore divisors to zero and disable instance-only
+attributes before returning to GX. Calls use the existing backend extension
+machinery, not a second device/capability cache. This is transport, not grouping,
+promotion, memory accounting, or a mandatory non-GL renderer contract.
+
+## Context invalidation signal
+
+`ITextureGenerationContext.getTextureGeneration()` is an optional, allocation-free
+low-level signal. GL returns its existing resource generation; the value changes when
+`invalidate()` discards handles. It is an opaque token for comparisons within one
+context, not an upload counter or a global identity. Reading it does not initialize
+the device, scan sources or allocate a memory snapshot. No recovery policy is added
+to GX, and unsupported backends retain their existing behavior.
+
+GXE checks this signal at its safe maintenance boundary and drops lost, unpinned
+managed placements before submission. Originals remain usable while its existing
+builders prepare new generations. Ordinary GX resources, render targets and external
+bindings still use their normal backend recovery path.
+
 ## Raw memory diagnostics
 
 `ITextureMemoryContext` is an optional backend-neutral inspection contract, currently

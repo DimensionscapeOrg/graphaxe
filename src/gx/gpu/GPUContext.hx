@@ -68,6 +68,20 @@ class GPUContext
 	{
 		return runtime != null ? runtime.prepareTexture(texture) : null;
 	}
+	/** Resolve a current external-draw texture binding, opting into explicit UV/array support.
+	 * UVs must remain root-source-relative. Packed regions need transform plus source-edge
+	 * clamp uniforms. Repeat or unsupported transport retains original texture sampling.
+	 * The result is draw-local and must not be cached across frames or context resets.
+	 */
+	public function prepareTextureBinding(texture:Texture,?binding:gx.rendering.TextureBinding,allowArrays:Bool=false,allowRegions:Bool=false,repeat:Bool=false):gx.rendering.TextureBinding {
+		if(binding==null)binding=new gx.rendering.TextureBinding();
+		return runtime!=null ? runtime.prepareTextureBinding(texture,binding,allowArrays,allowRegions,repeat) : binding.resolve(null);
+	}
+	/** Optional external indexed-instancing transport. No renderer or grouping policy. */
+	public function getGLInstancingContext():gx.rendering.IGLInstancingContext {
+		if(runtime==null || (backend!=GPUBackend.OPENGL && backend!=GPUBackend.WEBGL))return null;
+		return runtime.getGLInstancingContext();
+	}
 
 	private function get_window():Window
 	{
