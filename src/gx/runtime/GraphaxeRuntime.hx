@@ -1865,6 +1865,12 @@ class GraphaxeRuntime extends EventDispatcher
 	public function getGLInstancingContext():gx.rendering.IGLInstancingContext {
 		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLInstancingContext) ? cast context : null;
 	}
+	/** Optional allocation-free invalidation signal for external resource caches.
+	 * Compare both adapter identity and generation. No preparation or recovery policy.
+	 */
+	public function getTextureGenerationContext():gx.rendering.ITextureGenerationContext {
+		return !disposed && !faulted && Std.isOfType(context,gx.rendering.ITextureGenerationContext) ? cast context : null;
+	}
 	/** Explicit draw-local placement/array transport. Does not change legacy raw prepareTexture.
 	 * Passing a scratch binding avoids allocation. Source usage is reported, but no batching
 	 * pressure is invented: an external renderer must separately describe a real compatible run.
