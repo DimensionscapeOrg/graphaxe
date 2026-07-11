@@ -21,6 +21,13 @@ class RuntimeWorkSmoke {
 		var runtime=Type.createEmptyInstance(GraphaxeRuntime),painter=new WorkPainter(),observer=new WorkObserver();
 		runtime.config=new gx.GraphaxeConfig();runtime.config.mainLoop.targetFrameRate=120;
 		runtime.stage=new Stage(8,8);runtime.painter=painter;runtime.renderFrameIndex=0;
+		runtime.explicitRenderDepth=0;
+		var preparedFrames=0;
+		runtime.stage.addEventListener(gx.events.Event.RENDER,function(_) {
+			check(runtime.__isMainRenderWorkActive(),"Main work includes RENDER preparation");
+			check(!runtime.__isRenderFrameActive(),"Accounting does not start the GPU frame early");
+			check(runtime.renderFrameIndex==++preparedFrames,"Preparation and presentation use one frame identity");
+		});
 		runtime.viewportState=new Viewport();runtime.lastUpdateMetrics=new gx.runtime.UpdatePhaseMetrics();
 		runtime.pointerProcessor=new gx.events.PointerProcessor(runtime.stage);
 		runtime.scheduler=new gx.motion.scheduler.Scheduler(new gx.motion.Juggler());
@@ -34,6 +41,7 @@ class RuntimeWorkSmoke {
 		check(painter.frameEndSeconds>.004 && observer.render>=0 && observer.render<painter.lastElapsed*1000-4,"Context presentation wait is excluded from CPU work");
 		#end
 		check(ends==1,"End-frame dispatch remains intact");
+		check(!runtime.__isMainRenderWorkActive() && !runtime.__isRenderFrameActive(),"Both boundaries close after rendering");
 		// A simulated offscreen pass uses the same painter but cannot call runtime work hooks.
 		painter.finishContextFrame(runtime.context);
 		check(observer.ends==1,"Offscreen work cannot manufacture a main-frame sample");
@@ -45,6 +53,13 @@ class RuntimeWorkSmoke {
 		check(observer.update<200,"Mid-update observer installation cannot produce epoch-sized work");
 		runtime.config.mainLoop.profile=gx.runtime.MainLoopProfile.UNCAPPED;runtime.render();
 		check(observer.fps==0,"Uncapped profile does not advertise a fictional deadline from its stored target");
+		var fail:gx.events.Event->Void=function(_)throw "Preparation failure";
+		runtime.stage.addEventListener(gx.events.Event.RENDER,fail);
+		var rejected=false;try runtime.render()catch(_:Dynamic)rejected=true;
+		check(rejected && !runtime.__isMainRenderWorkActive() && !runtime.__isRenderFrameActive(),"Preparation failure closes accounting without starting a GPU frame");
+		check(!observer.success,"Preparation failure reports unsuccessful work");
+		runtime.stage.removeEventListener(gx.events.Event.RENDER,fail);
+		runtime.render();check(observer.success,"Next frame recovers from preparation failure");
 		runtime.workObserver=null;runtime.stage.dispose();
 		trace('RuntimeWorkSmoke: $checks checks passed');
 	}

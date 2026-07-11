@@ -186,6 +186,8 @@ class GraphaxeRuntime extends EventDispatcher
 	private var pendingRenderTextureBundleRestore:Bool = false;
 	private var renderTextureBundleStack:Array<RenderTextureBundleFrame>;
 	private var renderFrameActive:Bool = false;
+	private var mainRenderWorkActive:Bool = false;
+	private var explicitRenderDepth:Int = 0;
 	/** Monotonic main-stage render sequence, independent of optional detailed telemetry. */
 	public var renderFrameIndex(default, null):Int = 0;
 	private var renderRecoveryCount:Int = 0;
@@ -448,6 +450,8 @@ class GraphaxeRuntime extends EventDispatcher
 		var endStart=painter.frameEndSeconds;
 		if(observer!=null)observer.renderStarting(pendingUpdateMilliseconds,mainLoopProfile==MainLoopProfile.UNCAPPED ? 0 : targetFrameRate);
 		pendingUpdateMilliseconds=0;
+		renderFrameIndex++;
+		mainRenderWorkActive = true;
 		try
 		{
 			finalizePendingRenderTextureBundle();
@@ -458,11 +462,11 @@ class GraphaxeRuntime extends EventDispatcher
 		catch (error:Dynamic)
 		{
 			// renderStarting was already reported; the observer contract needs a matching completion.
+			mainRenderWorkActive = false;
 			if (observer != null) observer.renderCompleted(0, false);
 			Profile.end(ZONE_RENDER);
 			throw error;
 		}
-		renderFrameIndex++;
 		renderFrameActive = true;
 		try
 		{
@@ -485,6 +489,7 @@ class GraphaxeRuntime extends EventDispatcher
 			Profile.end(ZONE_RENDER_TELEMETRY);
 			#end
 			renderFrameActive = false;
+			mainRenderWorkActive = false;
 			if(observer!=null)observer.renderCompleted(Math.max(0,(TimeTools.nowSeconds()-workStart-(painter.frameEndSeconds-endStart))*1000),true);
 			Profile.end(ZONE_RENDER);
 			#if telemetry
@@ -495,6 +500,7 @@ class GraphaxeRuntime extends EventDispatcher
 		catch (error:Dynamic)
 		{
 			renderFrameActive = false;
+			mainRenderWorkActive = false;
 			if(observer!=null)observer.renderCompleted(0,false);
 			writeRenderCatchLog(error);
 			if (tryRecoverVulkanRenderFailure(error))
@@ -533,6 +539,16 @@ class GraphaxeRuntime extends EventDispatcher
 	public inline function __isRenderFrameActive():Bool
 	{
 		return renderFrameActive;
+	}
+
+	/** Main-frame work includes automatic RENDER preparation, but not explicit captures.
+	 * This is an accounting boundary, not a GPU frame or render-target scope.
+	 */
+	@:dox(hide)
+	@:noCompletion
+	public inline function __isMainRenderWorkActive():Bool
+	{
+		return mainRenderWorkActive && explicitRenderDepth == 0;
 	}
 
 	@:dox(hide)
@@ -933,8 +949,19 @@ class GraphaxeRuntime extends EventDispatcher
 		finalizePendingRenderTextureBundle();
 		renderTexturesDirtySinceLastRender = true;
 		var resolvedTransform = getRenderTextureTransform(texture, transform);
-		var stats = painter.renderToTarget(object, context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, resolvedTransform, alpha, clearColor,
-			clearAlpha, clear);
+		var stats:RenderStats;
+		explicitRenderDepth++;
+		try
+		{
+			stats = painter.renderToTarget(object, context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, resolvedTransform, alpha, clearColor,
+				clearAlpha, clear);
+		}
+		catch (error:Dynamic)
+		{
+			explicitRenderDepth--;
+			throw error;
+		}
+		explicitRenderDepth--;
 		markRenderTextureContentUpdated(texture);
 		return stats;
 	}
@@ -958,8 +985,18 @@ class GraphaxeRuntime extends EventDispatcher
 		renderTexturesDirtySinceLastRender = true;
 		var beforeDrawCalls = context.getDrawCallCount();
 		var resolvedTransform = getRenderTextureTransform(texture, transform);
-		painter.renderToTargetInline(object, context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, resolvedTransform, alpha, clearColor, clearAlpha,
-			clear);
+		explicitRenderDepth++;
+		try
+		{
+			painter.renderToTargetInline(object, context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, resolvedTransform, alpha, clearColor, clearAlpha,
+				clear);
+		}
+		catch (error:Dynamic)
+		{
+			explicitRenderDepth--;
+			throw error;
+		}
+		explicitRenderDepth--;
 		markRenderTextureContentUpdated(texture);
 		lastUpdateMetrics.offscreenPassCount++;
 		lastUpdateMetrics.offscreenDrawCallCount += getDrawCallDelta(beforeDrawCalls);
