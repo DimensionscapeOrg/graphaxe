@@ -314,6 +314,13 @@ class Painter
 	public function renderToTargetInline(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float,
 			clearColor:Int, clearAlpha:Float, clear:Bool, skipOwnTransform:Bool = false):Void
 	{
+		flushPendingInlineTargetClear(context);
+		finishOffscreenPassBatch(context);
+		var previousInlineActive = inlineTargetActive;
+		var previousInlineInterop = inlineTargetInterop;
+		var previousFinalizeInterop = inlineTargetFinalizeInterop;
+		var previousInlineWidth = inlineTargetWidth;
+		var previousInlineHeight = inlineTargetHeight;
 		var previousViewRect = new Rectangle(currentViewRect.x, currentViewRect.y, currentViewRect.width, currentViewRect.height);
 		var previousActiveViewport = activeViewport.clone();
 		var previousMatrixStack = matrixStack;
@@ -355,6 +362,11 @@ class Painter
 		rectStack = previousRectStack;
 		projectionStack = previousProjectionStack;
 		pointStack = previousPointStack;
+		inlineTargetActive = previousInlineActive;
+		inlineTargetInterop = previousInlineInterop;
+		inlineTargetFinalizeInterop = previousFinalizeInterop;
+		inlineTargetWidth = previousInlineWidth;
+		inlineTargetHeight = previousInlineHeight;
 		if (caughtError != null) throw caughtError;
 	}
 
@@ -400,6 +412,11 @@ class Painter
 
 	public function beginTargetBundle(context:RenderContext, target:RenderTarget, width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, interop:Bool = false):Void
 	{
+		if (inlineTargetActive)
+		{
+			flushPendingInlineTargetClear(context);
+			finishOffscreenPassBatch(context);
+		}
 		configureInlineTarget(width, height, clearColor, clearAlpha, clear, target);
 		copyViewport(activeViewport, offscreenViewport);
 		inlineTargetInterop = interop;
@@ -415,6 +432,15 @@ class Painter
 		inlineTargetInterop = interop;
 		context.switchOffscreenPass(offscreenViewport, clearColor, clearAlpha, false, target, interop);
 		batchProcessor.reset();
+		inlineTargetActive = true;
+	}
+
+	/** Resume bookkeeping after a nested target popped its own GPU scope. */
+	public function resumeTargetBundle(target:RenderTarget, width:Int, height:Int, interop:Bool):Void
+	{
+		configureInlineTarget(width, height, 0, 0, false, target);
+		copyViewport(activeViewport, offscreenViewport);
+		inlineTargetInterop = interop;
 		inlineTargetActive = true;
 	}
 

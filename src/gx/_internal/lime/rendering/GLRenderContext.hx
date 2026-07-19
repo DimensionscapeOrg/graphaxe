@@ -71,7 +71,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext
 {
 	private static inline var FLOATS_PER_VERTEX:Int = VertexData.ELEMENTS_PER_VERTEX;
 	private static inline var ARRAY_SHADER_FLAVOR_LEGACY:Int = 0;
@@ -137,6 +137,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var drawCallCount:Int = 0;
 	private var frameActive:Bool = false;
 	private var frameStateStack:Array<FrameState> = [];
+	private var managedDrawStates:Array<ManagedDrawState> = [];
+	private var managedDrawDepth:Int = 0;
 	private var directMeshProgram:DirectMeshProgramHandle;
 	private var distanceFieldPrograms:StringMap<DistanceFieldProgramHandle> = new StringMap();
 	private var filterPrograms:StringMap<FilterProgramHandle> = new StringMap();
@@ -279,6 +281,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function invalidate():Void
 	{
+		for (state in managedDrawStates) state.release();
+		managedDrawDepth = 0;
 		#if (cpp && windows)
 		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
 		#end
@@ -443,6 +447,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		activeVertexBuffer = null;
 		activeCustomVertexAttributeLocations.resize(0);
 		activeSelectorBuffer = null;
+		activeSecondarySelectorBuffer = null;
 		activeParticleInstanceBuffer = null;
 		activeIndexBuffer = null;
 		currentArrayBufferBinding = null;
@@ -475,6 +480,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function dispose():Void
 	{
+		for (state in managedDrawStates) state.release();
+		managedDrawStates.resize(0); managedDrawDepth = 0;
 		for (handle in geometryStreams) if (handle.buffer != null) GL.deleteBuffer(handle.buffer);
 		geometryStreams.resize(0); uploadedVertexBuffer = null;
 		#if (cpp && windows)
@@ -1053,6 +1060,53 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		restoreStencilState(previousStencilReference);
 		setMainMaskMode(previousMaskDrawMode);
 		setColorMask(true, true, true, true);
+	}
+
+	public function beginManagedDraw():Void {
+		if (!isFrameActive()) throw new StateError("Managed drawing requires an active target scope.");
+		var state = managedDrawDepth < managedDrawStates.length ? managedDrawStates[managedDrawDepth] : null;
+		if (state == null) { state = new ManagedDrawState(); managedDrawStates.push(state); }
+		state.framebuffer = currentFramebuffer; state.target = currentRenderTargetHandle;
+		state.blend = currentBlendMode; state.mask = currentMaskDrawMode; state.stencil = stencilReference;
+		state.x = currentViewportX; state.y = currentViewportY;
+		state.width = currentViewportWidth; state.height = currentViewportHeight;
+		state.scissor = currentScissorEnabled; state.scissorX = currentScissorX; state.scissorY = currentScissorY;
+		state.scissorWidth = currentScissorWidth; state.scissorHeight = currentScissorHeight;
+		state.red = currentColorMaskR; state.green = currentColorMaskG; state.blue = currentColorMaskB; state.alpha = currentColorMaskA;
+		managedDrawDepth++;
+		// Never let a cooperating renderer rewrite a retained 2D VAO's attributes.
+		#if !(js && html5)
+		GL.bindVertexArray(null);
+		currentVertexArrayBinding = null;
+		#end
+	}
+
+	public function endManagedDraw():Void {
+		if (managedDrawDepth == 0) throw new StateError("No managed draw scope is active.");
+		var state = managedDrawStates[--managedDrawDepth];
+		// Raw geometry/program/texture writes invalidate derived bindings, not the target scope.
+		invalidateRenderStateCache();
+		#if !(js && html5)
+		GL.bindVertexArray(null);
+		#end
+		GL.bindBuffer(GL.ARRAY_BUFFER, null);
+		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, null);
+		GL.activeTexture(GL.TEXTURE0);
+		GL.bindTexture(GL.TEXTURE_2D, null);
+		currentActiveTextureUnit = 0;
+		// Force even a null framebuffer: invalid cache state must not skip the back-buffer bind.
+		GL.bindFramebuffer(GL.FRAMEBUFFER, state.framebuffer);
+		currentFramebuffer = state.framebuffer; currentRenderTargetHandle = state.target;
+		GL.disable(GL.CULL_FACE); GL.disable(GL.DEPTH_TEST); GL.depthMask(true);
+		applyViewport(state.x, state.y, state.width, state.height);
+		applyBlendMode(state.blend != null ? state.blend : BlendMode.NORMAL);
+		setScissorState(state.scissor, state.scissorX, state.scissorY, state.scissorWidth, state.scissorHeight);
+		setColorMask(state.red, state.green, state.blue, state.alpha);
+		restoreStencilState(state.stencil);
+		currentMaskDrawMode = !state.mask;
+		restoreMainProgram();
+		setMainMaskMode(state.mask);
+		state.release();
 	}
 
 	public function beginRetainedFrameCapture(sceneRevision:Int):Void
@@ -3463,11 +3517,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function endOffscreenPass(interop:Bool = false):Void
 	{
-		while (clipStateStack.length > 0)
-		{
-			popClipRect();
-		}
-
 		// Close this scope only. A lazy RenderView sync may be nested inside
 		// an ordinary frame or another offscreen capture.
 		popRenderTarget();
@@ -3652,6 +3701,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		// A nested external viewport borrows the same target; its pop is not
 		// the end of that target's pass and must not resolve it prematurely.
 		var previous = frameStateStack[frameStateStack.length - 1];
+		while (clipStateStack.length > previous.clipDepth) popClipRect();
 		if (currentRenderTargetHandle != null && currentRenderTargetHandle != previous.renderTargetHandle)
 		{
 			resolveRenderTargetHandleIfNeeded(currentRenderTargetHandle);
@@ -3714,7 +3764,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			currentViewportHeight,
 			currentViewportWidth,
 			currentViewportX,
-			currentViewportY
+			currentViewportY,
+			clipStateStack.length
 		));
 
 		if (target != null)

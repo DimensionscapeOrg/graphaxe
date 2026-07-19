@@ -7,15 +7,24 @@ import lime.graphics.opengl.GL;
 @:dox(hide)
 class GPUViewGLState
 {
-	private static var sharedState:GPUViewGLSnapshot;
+	private static var snapshots:Array<GPUViewGLSnapshot> = [];
+	private static var depth:Int = 0;
 
 	public static function capture():GPUViewGLSnapshot
 	{
 		#if !lime
 		return null;
 		#else
-		if (sharedState == null) sharedState = new GPUViewGLSnapshot();
-		var state = sharedState;
+		var state = depth < snapshots.length ? snapshots[depth] : null;
+		if (state == null) { state = new GPUViewGLSnapshot(); snapshots.push(state); }
+		try captureValues(state) catch (error:Dynamic) { state.release(); throw error; }
+		depth++;
+		return state;
+		#end
+	}
+
+	private static function captureValues(state:GPUViewGLSnapshot):Void {
+		#if lime
 		state.arrayBuffer = GL.getParameter(GL.ARRAY_BUFFER_BINDING);
 		state.blendDstAlpha = Std.int(GL.getParameter(GL.BLEND_DST_ALPHA));
 		state.blendDstRGB = Std.int(GL.getParameter(GL.BLEND_DST_RGB));
@@ -39,7 +48,6 @@ class GPUViewGLState
 		state.vertexArray = GL.getParameter(GL.VERTEX_ARRAY_BINDING);
 		#end
 		writeIntState(state.viewport, GL.getParameter(GL.VIEWPORT), 4);
-		return state;
 		#end
 	}
 
@@ -47,6 +55,15 @@ class GPUViewGLState
 	{
 		#if lime
 		if (state == null) return;
+		if (depth == 0 || snapshots[depth - 1] != state)
+			throw new gx.errors.StateError("GPU state snapshots must be restored in nesting order.");
+		try restoreValues(state) catch (error:Dynamic) { depth--; state.release(); throw error; }
+		depth--; state.release();
+		#end
+	}
+
+	private static function restoreValues(state:GPUViewGLSnapshot):Void {
+		#if lime
 
 		GL.useProgram(cast state.currentProgram);
 		GL.bindFramebuffer(GL.FRAMEBUFFER, cast state.framebuffer);
@@ -124,4 +141,10 @@ private class GPUViewGLSnapshot
 	public var viewport:Array<Int> = [0, 0, 0, 0];
 
 	public function new() {}
+	public function release():Void {
+		arrayBuffer = currentProgram = elementArrayBuffer = framebuffer = texture2D = null;
+		#if !(js && html5)
+		vertexArray = null;
+		#end
+	}
 }

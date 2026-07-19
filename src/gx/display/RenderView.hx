@@ -38,6 +38,10 @@ class RenderView extends DisplayObject
 	public var antialiasMode(get, set):AntialiasMode;
 	/** Callback that performs the custom GPU drawing. */
 	public var renderCallback(get, set):GPUContext->Void;
+	/** Opt into the cooperating-renderer contract in IGLManagedDrawContext.
+	 * External callbacks default to queried GL snapshots. Changing the callback resets this flag.
+	 */
+	public var managedRenderState:Bool = false;
 	/** Whether pointer hit testing should ignore this view and fall through to lower display layers. */
 	public var hitTestPassthrough:Bool = false;
 	/** Explicit pixel-resolution scale. Negative values use runtime content scale. */
@@ -220,7 +224,9 @@ class RenderView extends DisplayObject
 		var error:Dynamic = null;
 
 		runtime.beginRenderTextureBundle(nextTexture, false, 0x000000, 0.0, true);
-		var captureGLState = shouldCaptureGLState();
+		var managedState = __usesManagedRenderState() ? runtime.getGLManagedDrawContext() : null;
+		if (managedState != null) managedState.beginManagedDraw();
+		var captureGLState = managedState == null && shouldCaptureGLState();
 		var state = captureGLState ? GPUViewGLState.capture() : null;
 		try
 		{
@@ -232,10 +238,11 @@ class RenderView extends DisplayObject
 		{
 			error = thrown;
 		}
-		if (captureGLState) GPUViewGLState.restore(state);
+		if (managedState != null) managedState.endManagedDraw();
+		else if (captureGLState) GPUViewGLState.restore(state);
 		runtime.endRenderTextureBundle(nextTexture);
 		runtime.__finalizePendingRenderTextureBundle();
-		runtime.invalidateRenderStateCache();
+		if (managedState == null) runtime.invalidateRenderStateCache();
 
 		sourceTexture = nextTexture;
 		if (error == null)
@@ -269,7 +276,9 @@ class RenderView extends DisplayObject
 
 		directViewport.copyFrom(viewport);
 		context.beginExternalDraw(directViewport, true);
-		var captureGLState = shouldCaptureGLState();
+		var managedState = __usesManagedRenderState() ? runtime.getGLManagedDrawContext() : null;
+		if (managedState != null) managedState.beginManagedDraw();
+		var captureGLState = managedState == null && shouldCaptureGLState();
 		var state = captureGLState ? GPUViewGLState.capture() : null;
 		try
 		{
@@ -281,7 +290,8 @@ class RenderView extends DisplayObject
 		{
 			error = thrown;
 		}
-		if (captureGLState) GPUViewGLState.restore(state);
+		if (managedState != null) managedState.endManagedDraw();
+		else if (captureGLState) GPUViewGLState.restore(state);
 		context.endExternalDraw(true);
 		dirty = false;
 		if (!_continuous) unscheduleSync();
@@ -382,6 +392,9 @@ class RenderView extends DisplayObject
 		var backend = runtime != null ? runtime.getGPUBackend() : GPUBackend.UNKNOWN;
 		return backend == GPUBackend.OPENGL || backend == GPUBackend.WEBGL;
 	}
+	/** Subclasses can further restrict the opt-in to their known callback and renderer. */
+	@:dox(hide)
+	public function __usesManagedRenderState():Bool return managedRenderState;
 
 	private function get_continuous():Bool
 	{
@@ -405,6 +418,7 @@ class RenderView extends DisplayObject
 	private function set_renderCallback(value:GPUContext->Void):GPUContext->Void
 	{
 		if (Reflect.compareMethods(_renderCallback, value)) return value;
+		managedRenderState = false;
 		_renderCallback = value;
 		if (_renderCallback == null)
 		{

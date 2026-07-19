@@ -986,6 +986,9 @@ class GraphaxeRuntime extends EventDispatcher
 		var beforeDrawCalls = context.getDrawCallCount();
 		var resolvedTransform = getRenderTextureTransform(texture, transform);
 		explicitRenderDepth++;
+		// Inline targets participate in bundle nesting too. A RenderView in their
+		// display tree must restore this target, not the enclosing bundle's target.
+		renderTextureBundleStack.push(new RenderTextureBundleFrame(texture, beforeDrawCalls, false));
 		try
 		{
 			painter.renderToTargetInline(object, context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, resolvedTransform, alpha, clearColor, clearAlpha,
@@ -993,9 +996,11 @@ class GraphaxeRuntime extends EventDispatcher
 		}
 		catch (error:Dynamic)
 		{
+			renderTextureBundleStack.pop();
 			explicitRenderDepth--;
 			throw error;
 		}
+		renderTextureBundleStack.pop();
 		explicitRenderDepth--;
 		markRenderTextureContentUpdated(texture);
 		lastUpdateMetrics.offscreenPassCount++;
@@ -1129,7 +1134,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderTexturesDirtySinceLastRender = true;
 		if (activeFrame != null)
 		{
-			painter.switchTargetBundle(context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, clearColor, clearAlpha, clear, interop);
+			painter.beginTargetBundle(context, texture.renderTarget, texture.renderTarget.width, texture.renderTarget.height, clearColor, clearAlpha, clear, interop);
 		}
 		else if (pendingRenderTextureBundleRestore)
 		{
@@ -1178,8 +1183,8 @@ class GraphaxeRuntime extends EventDispatcher
 		var parentFrame = getActiveRenderTextureBundleFrame();
 		if (parentFrame != null)
 		{
-			painter.switchTargetBundle(context, parentFrame.texture.renderTarget, parentFrame.texture.renderTarget.width, parentFrame.texture.renderTarget.height, 0x000000, 0.0,
-				false, parentFrame.interop);
+			painter.endTargetBundle(context);
+			painter.resumeTargetBundle(parentFrame.texture.renderTarget, parentFrame.texture.renderTarget.width, parentFrame.texture.renderTarget.height, parentFrame.interop);
 			pendingRenderTextureBundleRestore = false;
 		}
 		else if (renderFrameActive)
@@ -1901,6 +1906,10 @@ class GraphaxeRuntime extends EventDispatcher
 	@:dox(hide)
 	public function getGLInstancingContext():gx.rendering.IGLInstancingContext {
 		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLInstancingContext) ? cast context : null;
+	}
+	/** Query-free state handoff for cooperating RenderView callbacks; null on unsupported backends. */
+	public function getGLManagedDrawContext():gx.rendering.IGLManagedDrawContext {
+		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLManagedDrawContext) ? cast context : null;
 	}
 	/** Optional allocation-free invalidation signal for external resource caches.
 	 * Compare both adapter identity and generation. No preparation or recovery policy.
