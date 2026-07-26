@@ -35,9 +35,7 @@ class GeneratedAssetCatalogWriter
 
 	private static function compile(resolved:ResolvedProject):GeneratedAssetCatalogModel
 	{
-		var packageName = resolved.assetCatalog != null && resolved.assetCatalog.packageName != null && resolved.assetCatalog.packageName.length > 0
-			? resolved.assetCatalog.packageName
-			: resolved.app.packageName + ".assets";
+		var packageName = resolved.getAssetCatalogPackage();
 		var model = new GeneratedAssetCatalogModel(packageName);
 		model.cwd = resolved.cwd;
 		model.decoders = resolved.assetCatalog != null && resolved.assetCatalog.decoders != null ? resolved.assetCatalog.decoders.copy() : [];

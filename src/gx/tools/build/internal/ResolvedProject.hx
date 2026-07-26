@@ -61,6 +61,42 @@ class ResolvedProject
 		processedAssetSources = new ObjectMap();
 	}
 
+	/**
+	 * The generated asset catalog's package: the configured one, or `<app package>.assets`. The app package falls
+	 * back to the main class name (often `Main`), so it is made a valid Haxe package first. Valid packages are kept
+	 * as written; in others each segment gets a lowercase first letter and identifier characters only.
+	 */
+	public function getAssetCatalogPackage():String
+	{
+		if (assetCatalog != null && assetCatalog.packageName != null && assetCatalog.packageName.length > 0) return assetCatalog.packageName;
+		return toHaxePackage(app != null ? app.packageName : null) + ".assets";
+	}
+
+	public static function toHaxePackage(value:String):String
+	{
+		var segments:Array<String> = [];
+		if (value != null)
+		{
+			for (part in value.split("."))
+			{
+				var segment = ~/[^A-Za-z0-9_]/g.replace(part, "_");
+				if (segment.length == 0) continue;
+				segment = segment.charAt(0).toLowerCase() + segment.substr(1);
+				if (~/^[0-9]/.match(segment)) segment = "_" + segment;
+				if (HAXE_KEYWORDS.indexOf(segment) >= 0) segment += "_";
+				segments.push(segment);
+			}
+		}
+		return segments.length > 0 ? segments.join(".") : "app";
+	}
+
+	private static final HAXE_KEYWORDS:Array<String> = [
+		"abstract", "break", "case", "cast", "catch", "class", "continue", "default", "do", "dynamic", "else", "enum", "extends",
+		"extern", "false", "final", "for", "function", "if", "implements", "import", "in", "inline", "interface", "macro", "new",
+		"null", "operator", "overload", "override", "package", "private", "public", "return", "static", "switch", "this", "throw",
+		"true", "try", "typedef", "untyped", "using", "var", "while"
+	];
+
 	public function buildActiveTokens(?target:String, ?extraDefineNames:Array<String>):Map<String, Bool>
 	{
 		// Base tokens are seeded once and always present: the target token(s) plus any

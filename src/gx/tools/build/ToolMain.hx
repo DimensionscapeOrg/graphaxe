@@ -921,9 +921,7 @@ class ToolMain
 		lines.push("Defines: " + describeDefines(resolved));
 		lines.push("Haxe Flags: " + resolved.haxeflags.length);
 		lines.push("Assets: " + resolved.assets.length + " textureRoots=" + countTextureRoots(resolved));
-		lines.push("Generated Asset Catalog: " + (resolved.assetCatalog != null && resolved.assetCatalog.packageName != null
-			? resolved.assetCatalog.packageName
-			: resolved.app.packageName + ".assets")
+		lines.push("Generated Asset Catalog: " + resolved.getAssetCatalogPackage()
 			+ " bundles=" + (resolved.assetCatalog != null && resolved.assetCatalog.bundles != null ? resolved.assetCatalog.bundles.length : 0)
 			+ " decoders=" + (resolved.assetCatalog != null && resolved.assetCatalog.decoders != null ? resolved.assetCatalog.decoders.length : 0));
 		lines.push("Native Libraries: " + resolved.nativeLibraries.length);

@@ -39,9 +39,7 @@ class GeneratedEntryWriter
 
 	private static function buildSource(resolved:ResolvedProject):String
 	{
-		var assetCatalogPackage = resolved.assetCatalog != null && resolved.assetCatalog.packageName != null && resolved.assetCatalog.packageName.length > 0
-			? resolved.assetCatalog.packageName
-			: resolved.app.packageName + ".assets";
+		var assetCatalogPackage = resolved.getAssetCatalogPackage();
 		var lines:Array<String> = [];
 		lines.push("package gx.build;");
 		lines.push("");
