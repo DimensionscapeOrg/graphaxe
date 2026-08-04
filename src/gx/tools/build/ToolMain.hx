@@ -75,9 +75,20 @@ class ToolMain
 			}
 
 			var command = args.shift();
-			if (command == "-version" || command == "--version" || command == "version")
+			if (command == "-version")
 			{
+				// Lime's flag. The Lime VS Code extension runs `<lime.executable> -version` and expects Lime's version.
 				printLimeCompatibleVersion();
+				return 0;
+			}
+			if (command == "--version" || command == "version")
+			{
+				printGraphaxeVersion();
+				return 0;
+			}
+			if (command == "help" || command == "--help" || command == "-help" || command == "-h")
+			{
+				printUsage();
 				return 0;
 			}
 			var cwd = injectedCwd != null ? PathTools.normalize(injectedCwd) : Sys.getCwd();
@@ -246,7 +257,7 @@ class ToolMain
 					}
 					return runProject(resolved, target, passthrough);
 				default:
-					throw new BuildError("Unknown Graphaxe tool command `" + command + "`.");
+					throw new BuildError("Unknown Graphaxe tool command `" + command + "`. Run `graphaxe help` for the list of commands.");
 			}
 		}
 		catch (error:BuildError)
@@ -1039,6 +1050,8 @@ class ToolMain
 		Sys.println("  graphaxe display [--cwd DIR] [--output FILE] TARGET [lime args]");
 		Sys.println("  graphaxe clean [--cwd DIR] [--output FILE] TARGET [lime args]");
 		Sys.println("  graphaxe update [--cwd DIR] [--output FILE] TARGET [lime args]");
+		Sys.println("  graphaxe help");
+		Sys.println("  graphaxe --version   (`-version` prints Lime's version alone, for Lime tooling)");
 		Sys.println("");
 		Sys.println("Texture compression:");
 		Sys.println("  Add `" + TEXTURE_JOBS_FLAG + " N` to asset-producing commands to encode packed texture variants in parallel.");
@@ -1060,6 +1073,13 @@ class ToolMain
 		Sys.println("                 |_|                         ");
 		Sys.println("  Framework v" + GRAPHAXE_VERSION);
 		Sys.println("");
+	}
+
+	private static function printGraphaxeVersion():Void
+	{
+		var lime = tryCaptureVersion("lime", ["-version"]);
+		if (lime == null) lime = tryCaptureVersion("haxelib", ["run", "lime", "-version"]);
+		Sys.println("Graphaxe " + GRAPHAXE_VERSION + (lime != null ? " (Lime " + lime + ")" : ""));
 	}
 
 	private static function printLimeCompatibleVersion():Void
