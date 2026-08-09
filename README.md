@@ -103,7 +103,15 @@ graphaxe test html5
 
 ## Quick Start
 
-A minimal Graphaxe project only needs:
+The quickest start is the project generator:
+
+```bash
+graphaxe create hello-graphaxe
+cd hello-graphaxe
+graphaxe test html5
+```
+
+To set a project up by hand, a minimal Graphaxe project only needs:
 
 ```text
 Graphaxe.hx
@@ -119,7 +127,6 @@ package;
 
 import gx.build.Project;
 import gx.build.ProjectSpec;
-import gx.build.ProjectSpec.AssetRule;
 import gx.utils.ScaleMode;
 import gx.utils.StageAlign;
 
@@ -141,10 +148,13 @@ class Graphaxe
 			runtime.scaleMode(ScaleMode.SHOW_ALL);
 			runtime.stageAlign(StageAlign.TOP_LEFT);
 		})
-		.asset(AssetRule.copy("assets"))
 		.done();
 }
 ```
+
+To ship files with the app, create an `assets/` folder and add `.asset(AssetRule.copy("assets"))` (import
+`gx.build.ProjectSpec.AssetRule`) before `.done()`. A rule whose folder does not exist fails the build. See
+[Assets and Typed Accessors](#assets-and-typed-accessors).
 
 ### `src/Main.hx`
 
@@ -157,7 +167,9 @@ import gx.display.Quad;
 import gx.display.Sprite;
 import gx.events.Event;
 import gx.text.TextField;
+import gx.text.TextFormat;
 import gx.ui.Button;
+import gx.utils.Align;
 
 class Main extends Sprite
 {
@@ -170,9 +182,9 @@ class Main extends Sprite
 		card.y = 48;
 		addChild(card);
 
-		var title = new TextField(320, 32, "Hello Graphaxe");
-		title.x = 48;
-		title.y = 24;
+		var title = new TextField(280, 36, "Hello Graphaxe", new TextFormat("", 24, 0xF4FBFF, Align.LEFT, Align.CENTER));
+		title.x = 72;
+		title.y = 72;
 		addChild(title);
 
 		var button = new Button("Click Me");
