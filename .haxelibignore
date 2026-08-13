@@ -1,6 +1,12 @@
+# Paths left out of the haxelib package. Build the package with `haxe tools/package-haxelib.hxml`, which packages a
+# commit and reads this file; `haxelib submit <folder>` does not read it.
+#
+# .gitignore rules apply: a leading or inner "/" anchors a pattern to the repository root, otherwise it matches at
+# any depth; a trailing "/" matches folders only.
+
 # Dev/editor/release automation
-.github/
-.vscode/
+/.github/
+/.vscode/
 
 # Local build state and scratch files
 .graphaxe/
@@ -10,46 +16,59 @@ filter-debug.log
 project.video-temp.xml
 tmp_check.hx
 
-# Repo-only sample project surface
-Assets/
-demo/
-examples/
-tests/
-Graphaxe.hx
-project.xml
+# Repo-only sample project surface and tests (samples/ ships with its own project files)
+/Assets/
+/demo/
+/examples/
+/tests/
+/Graphaxe.hx
+/project.xml
+/test.hxml
+/test-profiler.hxml
 
 # Generated/native build output
 lib/
 obj/
 
-# Repo-only docs and editor integration
-tools/vscode-extension/
-tools/build-docs.hxml
-tools/build-docs.n
-tools/BuildDocs.hx
-tools/rebuild-docs.ps1
+# Repo-only docs, editor integration and maintainer scripts
+/tools/vscode-extension/
+/tools/build-docs.hxml
+/tools/build-docs.n
+/tools/BuildDocs.hx
+/tools/rebuild-docs.ps1
+/tools/package-haxelib.hxml
+/tools/PackageHaxelib.hx
+/tools/profiler-link-smoke.hxml
+/tools/ProfilerLinkSmoke.hx
+/tools/profile-zone-bench.hxml
+/tools/ProfileZoneBench.hx
+/tools/event-bench.hxml
+/tools/event-bench-js.hxml
+/tools/EventEmitterBench.hx
+/tools/run-smoke-tests.ps1
+/tools/generate-public-api-test-todo.ps1
 
 # Keep the asset/font pipeline tools, but trim non-essential vendor docs/samples
-tools/texture-tools/compressonator/bin/documents/
-tools/texture-tools/compressonator/bin/images/
+/tools/texture-tools/compressonator/bin/documents/
+/tools/texture-tools/compressonator/bin/images/
 
 # Keep the default icon used by ProjectResolver, but not the extra branding exports
-templates/ico/graphaxe-icon-*.png
+/templates/ico/graphaxe-icon-*.png
 
 # Generated API docs, doc archives, and maintainer-only fix notes
-docs/api/
-docs/api.zip
-docs/fixes/
-graphaxe-docs.zip
+/docs/api/
+/docs/api.zip
+/docs/fixes/
+/graphaxe-docs.zip
 
 # Native build output and local run artifacts
-out-cpp/
-results/
+/out-cpp/
+/results/
 .tmp/
 
 # Root-level scratch: showcase screenshots, logs, and one-off probes
-showcase-vulkan-*.png
-tmp-*.png
-tmp-*.txt
-tmp_*.hx
+/showcase-vulkan-*.png
+/tmp-*.png
+/tmp-*.txt
+/tmp_*.hx
 *.log

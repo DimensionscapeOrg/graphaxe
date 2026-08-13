@@ -1,0 +1,3 @@
+# Builds the haxelib release zip from a commit, honouring .haxelibignore. Options: --ref REF, --output FILE, --list.
+-cp tools
+--run PackageHaxelib
