@@ -31,9 +31,10 @@ class TextEditorControlTest extends Test
 		Assert.equals(TextFieldAutoSize.NONE, area.textDisplay.autoSize);
 		Assert.isTrue(area.textDisplay.maxScrollV > 1);
 
+		// setSelection scrolls the caret into view, so select first, then scroll.
+		area.setSelection(4, 12);
 		var targetScrollV = area.textDisplay.maxScrollV;
 		area.scrollV = targetScrollV;
-		area.setSelection(4, 12);
 		area.validate();
 
 		Assert.equals(targetScrollV, area.scrollV);

@@ -45,7 +45,8 @@ class TextArea extends BaseTextEditorControl
 	 */
 	public function new(text:String = "", applyThemeNow:Bool = true)
 	{
-		super(text, applyThemeNow, new Padding(10.0, 10.0, 8.0, 8.0), true, true, TextFieldAutoSize.NONE, false);
+		// The theme styles the scroll bar, so it is applied below, once the scroll bar exists.
+		super(text, false, new Padding(10.0, 10.0, 8.0, 8.0), true, true, TextFieldAutoSize.NONE, false);
 
 		verticalScrollBar = new ScrollBar(Orientation.VERTICAL);
 		verticalScrollBar.visible = false;
@@ -56,6 +57,12 @@ class TextArea extends BaseTextEditorControl
 		super.addChild(verticalScrollBar);
 
 		addEventListener(MouseEvent.MOUSE_WHEEL, onMouseWheelTextArea);
+
+		if (applyThemeNow)
+		{
+			__setAutomaticTheme(true);
+			applyCurrentTheme();
+		}
 	}
 
 	public override function dispose():Void
