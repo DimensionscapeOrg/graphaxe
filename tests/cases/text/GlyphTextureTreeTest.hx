@@ -29,6 +29,14 @@ class GlyphTextureTreeTest extends Test {
 	var pages:Array<AtlasObject>;
 	var fields:Array<GraphaxeTextRenderer>;
 	var sources:Array<BitmapData>;
+	// html5 BitmapData lives in a premultiplied canvas: a half-transparent pixel can come back one step off per
+	// channel after a copy. A stale or blended pixel would be far off.
+	static inline final CHANNEL_TOLERANCE:Int = #if html5 1 #else 0 #end;
+	static function assertSamePixel(expected:Int, actual:Int, ?pos:haxe.PosInfos):Void {
+		var same = true;
+		for (shift in [0, 8, 16, 24]) if (Std.int(Math.abs(((expected >>> shift) & 0xFF) - ((actual >>> shift) & 0xFF))) > CHANNEL_TOLERANCE) same = false;
+		if (same) Assert.pass(null, pos) else Assert.equals(expected, actual, pos);
+	}
 	function setup():Void {
 		FontAtlas.clearIdleSharedGlyphTextures(); FontAtlas.maxIdleSharedGlyphBytes = 0;
 		tree = new TextureTree(null, new TextureTreeOptions(256,256,2,1,null,CPU,ADVANCED));
@@ -104,7 +112,7 @@ class GlyphTextureTreeTest extends Test {
 			p.bitmapData.setPixel32(3,4,0x804488CC);
 			var glyph = a._getTextureForTile(p,0);
 			var pixels = glyph.toBitmapData();
-			Assert.equals(p.bitmapData.getPixel32(3,4), pixels.getPixel32(0,0));
+			assertSamePixel(p.bitmapData.getPixel32(3,4), pixels.getPixel32(0,0));
 			Assert.equals(p.bitmapData.getPixel32(4,5), pixels.getPixel32(1,1));
 			pixels.dispose();
 			var base = tree.getTexture(generatedId()), surface = base.data;
@@ -168,7 +176,7 @@ class GlyphTextureTreeTest extends Test {
 		tree.updateBitmapDataRegion(id,source,new Rectangle(0,0,1,1));
 		var edge=Texture.fromTexture(base,new Rectangle(-1,-1,2,2)), pixels=edge.toBitmapData();
 		var expected=source.getPixel32(0,0);
-		for (y in 0...2) for (x in 0...2) Assert.equals(expected,pixels.getPixel32(x,y));
+		for (y in 0...2) for (x in 0...2) assertSamePixel(expected,pixels.getPixel32(x,y));
 		pixels.dispose(); edge.dispose();
 		source.setPixel32(0,0,0); tree.updateBitmapDataRegion(id,source,new Rectangle(0,0,1,1));
 		edge=Texture.fromTexture(base,new Rectangle(-1,-1,2,2)); pixels=edge.toBitmapData();

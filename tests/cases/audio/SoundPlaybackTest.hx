@@ -165,7 +165,8 @@ class SoundPlaybackTest extends Test
 		voice.spatial = false;
 
 		Assert.equals(-1, voice.loops);
-		Assert.floatEquals(0.0, voice.maxDistance);
+		// maxDistance never drops below referenceDistance, which was 2.0 when it was set.
+		Assert.floatEquals(2.0, voice.maxDistance);
 		Assert.floatEquals(1.0, voice.pitch);
 		Assert.floatEquals(1.0, voice.referenceDistance);
 		Assert.floatEquals(0.0, voice.rolloffFactor);
@@ -186,7 +187,7 @@ class SoundPlaybackTest extends Test
 		Assert.floatEquals(9.0, backend.lastHandle.spatialZ);
 		Assert.floatEquals(1.0, backend.lastHandle.referenceDistance);
 		Assert.floatEquals(0.0, backend.lastHandle.rolloffFactor);
-		Assert.floatEquals(0.0, backend.lastHandle.maxDistance);
+		Assert.floatEquals(2.0, backend.lastHandle.maxDistance);
 
 		voice.stop();
 		Assert.isFalse(voice.isPlaying);

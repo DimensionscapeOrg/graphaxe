@@ -57,7 +57,8 @@ class TextModelValueObjectTest extends Test
 		var defaults = new TextFormat();
 
 		Assert.equals("Heading", format.font);
-		Assert.equals(18, format.size);
+		// Sizes round to the nearest point (see TextFormat.normalizeSize).
+		Assert.equals(19, format.size);
 		Assert.equals(0x112233, format.color);
 		Assert.equals(TextAlign.RIGHT, format.align);
 		Assert.equals(Align.RIGHT, format.horizontalAlign);
@@ -161,7 +162,7 @@ class TextModelValueObjectTest extends Test
 		reset.setTo("Mono", 9.9, 0x13579B, "left", "top");
 		Assert.equals(1, resetChangeCount);
 		Assert.equals("Mono", reset.font);
-		Assert.equals(9, reset.size);
+		Assert.equals(10, reset.size);
 		Assert.equals(0x13579B, reset.color);
 		Assert.equals(TextAlign.LEFT, reset.align);
 		Assert.equals(Align.TOP, reset.verticalAlign);

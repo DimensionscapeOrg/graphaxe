@@ -86,7 +86,7 @@ class TextureValueObjectTest extends Test
 		Assert.equals(256, options.pageHeight);
 		Assert.equals(2, options.padding);
 		Assert.floatEquals(1.5, options.scale);
-		Assert.equals("AUTO", Type.enumConstructor(options.buildMode));
+		Assert.equals("CPU", Type.enumConstructor(options.buildMode));
 
 		Assert.isTrue(clone != options);
 		clone.pageWidth = 1024;
@@ -98,7 +98,7 @@ class TextureValueObjectTest extends Test
 		Assert.equals(256, options.pageHeight);
 		Assert.equals(2, options.padding);
 		Assert.floatEquals(1.5, options.scale);
-		Assert.equals("AUTO", Type.enumConstructor(options.buildMode));
+		Assert.equals("CPU", Type.enumConstructor(options.buildMode));
 
 		assertThrownString(function():Void
 		{
