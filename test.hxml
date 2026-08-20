@@ -1,8 +1,5 @@
--cp src
--cp tests
--lib lime
--lib utest
--D graphaxe_generated_project_runtime
--D UTEST_PRINT_TESTS
--main TestMain
---interp
+# All unit tests: the build tools on the interpreter, then the runtime in headless Chrome.
+# Run either half alone with test-tools.hxml or test-runtime.hxml.
+test-tools.hxml
+--next
+test-runtime.hxml

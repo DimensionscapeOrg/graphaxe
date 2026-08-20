@@ -67,21 +67,20 @@ haxelib run graphaxe build windows
 
 ## Testing
 
-The repository now includes a lightweight headless unit test suite based on `utest`.
+The repository includes a headless unit test suite based on `utest`, in two halves:
 
-Install the test dependencies:
+- `haxe test-tools.hxml`: the build tools, on the Haxe interpreter.
+- `haxe test-runtime.hxml`: the runtime, compiled to JavaScript and run in headless Chrome or Edge by
+  `tests/run-browser.js`. It needs Node 22 or later; set `CHROME_PATH` if the browser is not found.
+
+`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4 (from Lime's git
+`develop` branch until it is on haxelib) and `utest`:
 
 ```bash
-haxelib --always install test.hxml
+haxelib --always install utest
 ```
 
-Run the tests:
-
-```bash
-haxe test.hxml
-```
-
-GitHub Actions runs the same command in [.github/workflows/unit-tests.yml](./.github/workflows/unit-tests.yml) on every push and pull request.
+GitHub Actions runs both halves and the profiler tests in [.github/workflows/unit-tests.yml](./.github/workflows/unit-tests.yml) on every push and pull request.
 
 For broader smoke coverage of the docs toolchain and sample builds, run:
 

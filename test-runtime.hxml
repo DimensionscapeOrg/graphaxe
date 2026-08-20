@@ -1,0 +1,10 @@
+# Runtime unit tests: compiled to JavaScript with Lime's html5 backend and run in headless Chrome (Node 22+).
+-cp src
+-cp tests
+-lib lime
+-lib utest
+-D graphaxe_generated_project_runtime
+-D html5
+-main RuntimeTestMain
+-js bin/test/runtime-tests.js
+--cmd node tests/run-browser.js bin/test/runtime-tests.js
