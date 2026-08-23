@@ -11,6 +11,7 @@ import sys.FileSystem;
 #if js
 import haxe.ds.ObjectMap;
 import js.Browser;
+import js.html.PageTransitionEvent;
 import js.html.StorageEvent;
 #end
 
@@ -37,6 +38,7 @@ class TelemetryBootstrap
 	private static var browserSinkByRuntime:ObjectMap<GraphaxeRuntime, RuntimeTelemetryBinding> = new ObjectMap();
 	private static var browserChannelByRuntime:ObjectMap<GraphaxeRuntime, String> = new ObjectMap();
 	private static var browserStorageListenerByRuntime:ObjectMap<GraphaxeRuntime, Dynamic> = new ObjectMap();
+	private static var pageHideListenerByRuntime:ObjectMap<GraphaxeRuntime, Dynamic> = new ObjectMap();
 	#end
 
 	/**
@@ -60,6 +62,7 @@ class TelemetryBootstrap
 		{
 			maybeAttachBrowserSink(runtime, resolveBrowserChannel());
 			attachBrowserStorageListener(runtime);
+			attachPageHideListener(runtime);
 		}
 		#end
 	}
@@ -188,6 +191,24 @@ class TelemetryBootstrap
 		browserStorageListenerByRuntime.set(runtime, listener);
 	}
 
+	/**
+	 * A closed tab never disposes the runtime, so its telemetry session would end without `session_end`. Close the
+	 * telemetry when the page unloads instead; a page kept for back-forward navigation (`persisted`) is left alone.
+	 */
+	private static function attachPageHideListener(runtime:GraphaxeRuntime):Void
+	{
+		if (Browser.window == null || pageHideListenerByRuntime.exists(runtime)) return;
+
+		var listener = function(event:PageTransitionEvent):Void
+		{
+			if (event != null && event.persisted) return;
+			(cast runtime.telemetry : TelemetryRouter).close();
+		};
+
+		Browser.window.addEventListener("pagehide", cast listener);
+		pageHideListenerByRuntime.set(runtime, listener);
+	}
+
 	private static function releaseBrowserRuntime(runtime:GraphaxeRuntime):Void
 	{
 		var sink = browserSinkByRuntime.get(runtime);
@@ -205,6 +226,12 @@ class TelemetryBootstrap
 			{
 				Browser.window.removeEventListener("storage", cast listener);
 				browserStorageListenerByRuntime.remove(runtime);
+			}
+			var pageHide = pageHideListenerByRuntime.get(runtime);
+			if (pageHide != null)
+			{
+				Browser.window.removeEventListener("pagehide", cast pageHide);
+				pageHideListenerByRuntime.remove(runtime);
 			}
 		}
 	}
