@@ -18,14 +18,23 @@ jobs:
           haxe-version: 4.3.7
 
       - name: Install smoke-test dependencies
-        shell: pwsh
+        shell: bash
         run: |
           haxelib --always install dox --quiet
           haxelib --always install openfl --quiet
           haxelib --always install format --quiet
           haxelib --always install hxp --quiet
-          haxelib git lime https://github.com/openfl/lime
-          haxelib run lime setup
+          # Lime's tools need hxcpp; install the release build, as Lime's own CI does.
+          curl -sSL -o "$RUNNER_TEMP/hxcpp.zip" https://github.com/HaxeFoundation/hxcpp/releases/download/v4.3.45/hxcpp-4.3.45.zip
+          haxelib --always install "$RUNNER_TEMP/hxcpp.zip" --quiet
+          # Graphaxe targets Lime 8.4, which is not on haxelib yet: use the same develop commit as the unit tests.
+          git init -q "$RUNNER_TEMP/lime"
+          git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime f67e27d58531868a2a9e7c45914f84263043278a
+          git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
+          haxelib dev lime "$RUNNER_TEMP/lime"
+          # html5 builds only need Lime's tools, not its native library, so build them without CFFI.
+          haxelib run lime rebuild tools -nocolor -nocffi
+          haxelib run lime setup -alias -y -nocffi
 
       - name: Run smoke tests
         shell: pwsh
