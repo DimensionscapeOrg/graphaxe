@@ -35,7 +35,9 @@ class BuildDocs {
 					"-lib", "openfl",
 					"-D", "doc_gen",
 					"-D", "telemetry",
-					"--macro", "include('gx', true, ['gx.telemetry._internal.BroadcastChannelTelemetrySink'])",
+					// Leave out modules that only compile with defines the docs build does not set (js, crossbyte, telemetry_cpu).
+					"--macro", "include('gx', true, ['gx.telemetry._internal.BroadcastChannelTelemetrySink', 'gx.telemetry._internal.link.*', "
+						+ "'gx.telemetry._internal.native.*', 'gx.tools.profiler.ingest.ProfilerIngest', 'gx.tools.profiler.ingest.ProfilerUplinkHandler'])",
 					"-neko", noopPath,
 					"--xml", xmlPath,
 					"--no-output"
