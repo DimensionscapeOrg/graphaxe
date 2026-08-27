@@ -56,16 +56,22 @@ try {
         haxe .\tools\build-docs.hxml
     }
 
-    Run-Step "Building docs smoke output" {
-        neko .\tools\build-docs.n --output $resolvedDocsOutputPath
-    }
+    Write-Host "==> Building docs smoke output"
+    $docsOutput = @(& neko .\tools\build-docs.n --output $resolvedDocsOutputPath)
+    $docsOutput | ForEach-Object { Write-Host $_ }
 
     if (-not (Test-Path -LiteralPath (Join-Path $resolvedDocsOutputPath "index.html"))) {
         throw "Smoke docs build did not produce index.html at $resolvedDocsOutputPath."
     }
 
-    if (-not (Test-Path -LiteralPath (Join-Path $resolvedDocsOutputPath "book\index.html"))) {
-        throw "Smoke docs build did not produce the book landing page at $resolvedDocsOutputPath."
+    # Only the graphaxe-dox build of dox renders the book; stock dox (as on CI) builds the API reference alone.
+    if (($docsOutput -join "`n") -match "Using graphaxe-dox") {
+        if (-not (Test-Path -LiteralPath (Join-Path $resolvedDocsOutputPath "book\index.html"))) {
+            throw "Smoke docs build did not produce the book landing page at $resolvedDocsOutputPath."
+        }
+    }
+    else {
+        Write-Host "Skipping the book check: stock dox builds the API reference only; the book needs graphaxe-dox."
     }
 
     Run-Step "Building minimal HTML5 sample" {
