@@ -59,6 +59,10 @@ class FilterChain extends FragmentFilter
 		{
 			var next = filter.process(context, runtime, current, width, height);
 
+			// A filter can hand back its input unchanged (a zero blur, for one). That texture still belongs to the
+			// filter that made it and is still the input of the next filter, so it must not be released yet.
+			if (next == current) continue;
+
 			if (previousOwner != null && current != input)
 			{
 				previousOwner.releaseCacheTexture(current);
