@@ -28,16 +28,18 @@ vec4 sampleColor(vec2 uv)
 
 void main()
 {
+	// One 1D Gaussian (0.227027, 0.316216, 0.070270) spread over both axes: the side taps get half weight
+	// each, so the kernel sums to 1.
 	vec2 texel = u_filter.params1.xy;
 	vec4 color = sampleColor(v_texCoord) * 0.227027;
-	color += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)) * 0.316216;
-	color += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)) * 0.316216;
-	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)) * 0.316216;
-	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)) * 0.316216;
-	color += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)) * 0.070270;
-	color += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)) * 0.070270;
-	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)) * 0.070270;
-	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)) * 0.070270;
+	color += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)) * 0.158108;
+	color += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)) * 0.158108;
+	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)) * 0.158108;
+	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)) * 0.158108;
+	color += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)) * 0.035135;
+	color += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)) * 0.035135;
+	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)) * 0.035135;
+	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)) * 0.035135;
 	vec4 outputColor = clamp(color * v_color, 0.0, 1.0);
 	if (u_filter.params0.y > 0.5 && outputColor.a <= 0.001)
 	{

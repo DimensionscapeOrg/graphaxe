@@ -28,17 +28,19 @@ vec4 sampleColor(vec2 uv)
 
 void main()
 {
+	// One 1D Gaussian (0.227027, 0.316216, 0.070270) spread over both axes: the side taps get half weight
+	// each, so the kernel sums to 1.
 	vec2 texel = u_filter.params1.xy;
 	vec4 base = sampleColor(v_texCoord);
 	float glowAmount = base.a * 0.227027;
-	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)).a * 0.070270;
+	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)).a * 0.035135;
 	float finalGlowAlpha = clamp(glowAmount * u_filter.params2.w * u_filter.params3.x, 0.0, 1.0);
 	finalGlowAlpha *= (1.0 - base.a);
 	vec4 glow = vec4(u_filter.params2.rgb * finalGlowAlpha, finalGlowAlpha);

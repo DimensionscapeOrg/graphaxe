@@ -1,6 +1,5 @@
 package gx.filters;
 import gx.filters._internal.BlurPassParameters;
-import gx.filters._internal.GlslFloat;
 import gx.rendering.RenderContext;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.RenderTexture;
@@ -184,11 +183,7 @@ private class SinglePassBlurFilter extends FragmentFilter
 		super();
 	}
 
-	public override function getProgramKey():String
-	{
-		return super.getProgramKey() + ":" + blurX + ":" + blurY + ":" + quality + ":" + scaleFactor + ":" + getCacheWidth() + ":" + getCacheHeight();
-	}
-
+	// The blur step arrives as a uniform, so one program serves every blur size.
 	public override function getUniforms():Array<FilterUniform>
 	{
 		var divisor = quality > 0.0 ? quality : 1.0;
@@ -202,9 +197,6 @@ private class SinglePassBlurFilter extends FragmentFilter
 
 	public override function getFragmentShaderSource():String
 	{
-		var divisor = quality > 0.0 ? quality : 1.0;
-		var stepX = GlslFloat.format((blurX * scaleFactor) / (getCacheWidth() * divisor));
-		var stepY = GlslFloat.format((blurY * scaleFactor) / (getCacheHeight() * divisor));
 		return "
 #ifdef GL_ES
 precision mediump float;
@@ -213,6 +205,7 @@ varying vec2 v_texCoord;
 varying vec4 v_color;
 uniform sampler2D u_texture;
 uniform float u_texturePma;
+uniform vec2 u_texelStep;
 
 vec4 sampleColor(vec2 uv) {
 	vec4 sample = texture2D(u_texture, uv);
@@ -221,16 +214,18 @@ vec4 sampleColor(vec2 uv) {
 }
 
 void main() {
-	vec2 texel = vec2(" + stepX + ", " + stepY + ");
+	vec2 texel = u_texelStep;
+	// One 1D Gaussian (0.227027, 0.316216, 0.070270) spread over both axes: the side taps get half weight each,
+	// so the kernel sums to 1.
 	vec4 color = sampleColor(v_texCoord) * 0.227027;
-	color += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)) * 0.316216;
-	color += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)) * 0.316216;
-	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)) * 0.316216;
-	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)) * 0.316216;
-	color += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)) * 0.070270;
-	color += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)) * 0.070270;
-	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)) * 0.070270;
-	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)) * 0.070270;
+	color += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)) * 0.158108;
+	color += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)) * 0.158108;
+	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)) * 0.158108;
+	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)) * 0.158108;
+	color += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)) * 0.035135;
+	color += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)) * 0.035135;
+	color += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)) * 0.035135;
+	color += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)) * 0.035135;
 	gl_FragColor = clamp(color * v_color, 0.0, 1.0);
 }";
 	}

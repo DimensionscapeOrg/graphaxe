@@ -1,6 +1,5 @@
 package gx.filters;
 import gx.display.BlendMode;
-import gx.filters._internal.GlslFloat;
 import gx.rendering.RenderContext;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.Texture;
@@ -170,11 +169,7 @@ private class SinglePassGlowFilter extends FragmentFilter
 		super();
 	}
 
-	public override function getProgramKey():String
-	{
-		return super.getProgramKey() + ":" + color + ":" + alpha + ":" + blurX + ":" + blurY + ":" + quality + ":" + scaleFactor + ":" + strength + ":" + getCacheWidth() + ":" + getCacheHeight();
-	}
-
+	// Every setting arrives as a uniform, so one program serves every glow; animating one does not compile another.
 	public override function getUniforms():Array<FilterUniform>
 	{
 		var divisor = quality > 0.0 ? quality : 1.0;
@@ -195,14 +190,6 @@ private class SinglePassGlowFilter extends FragmentFilter
 
 	public override function getFragmentShaderSource():String
 	{
-		var divisor = quality > 0.0 ? quality : 1.0;
-		var stepX = GlslFloat.format((blurX * scaleFactor) / (getCacheWidth() * divisor));
-		var stepY = GlslFloat.format((blurY * scaleFactor) / (getCacheHeight() * divisor));
-		var glowR = GlslFloat.format(((color >> 16) & 0xFF) / 255.0);
-		var glowG = GlslFloat.format(((color >> 8) & 0xFF) / 255.0);
-		var glowB = GlslFloat.format((color & 0xFF) / 255.0);
-		var glowAlpha = GlslFloat.format(alpha);
-		var glowStrength = GlslFloat.format(strength);
 		return "
 #ifdef GL_ES
 precision mediump float;
@@ -211,6 +198,9 @@ varying vec2 v_texCoord;
 varying vec4 v_color;
 uniform sampler2D u_texture;
 uniform float u_texturePma;
+uniform vec2 u_texelStep;
+uniform vec4 u_glowColor;
+uniform float u_glowStrength;
 
 vec4 sampleColor(vec2 uv) {
 	vec4 sample = texture2D(u_texture, uv);
@@ -219,20 +209,22 @@ vec4 sampleColor(vec2 uv) {
 }
 
 void main() {
-	vec2 texel = vec2(" + stepX + ", " + stepY + ");
+	vec2 texel = u_texelStep;
 	vec4 base = sampleColor(v_texCoord);
+	// One 1D Gaussian (0.227027, 0.316216, 0.070270) spread over both axes: the side taps get half weight each,
+	// so the kernel sums to 1.
 	float glowAmount = base.a * 0.227027;
-	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)).a * 0.316216;
-	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)).a * 0.070270;
-	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)).a * 0.070270;
-	float finalGlowAlpha = clamp(glowAmount * " + glowAlpha + " * " + glowStrength + ", 0.0, 1.0);
+	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 1.384615, 0.0)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 1.384615, 0.0)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 1.384615)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 1.384615)).a * 0.158108;
+	glowAmount += sampleColor(v_texCoord + vec2(texel.x * 3.230769, 0.0)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)).a * 0.035135;
+	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)).a * 0.035135;
+	float finalGlowAlpha = clamp(glowAmount * u_glowColor.a * u_glowStrength, 0.0, 1.0);
 	finalGlowAlpha *= (1.0 - base.a);
-	vec4 glow = vec4(vec3(" + glowR + ", " + glowG + ", " + glowB + ") * finalGlowAlpha, finalGlowAlpha);
+	vec4 glow = vec4(u_glowColor.rgb * finalGlowAlpha, finalGlowAlpha);
 	gl_FragColor = clamp((base + glow) * v_color, 0.0, 1.0);
 }";
 	}
@@ -248,11 +240,6 @@ private class GlowCompositePassFilter extends FragmentFilter
 	public function new()
 	{
 		super();
-	}
-
-	public override function getProgramKey():String
-	{
-		return super.getProgramKey() + ":" + color + ":" + alpha + ":" + strength;
 	}
 
 	public override function getTextureInputs():Array<FilterTextureInput>
@@ -275,11 +262,6 @@ private class GlowCompositePassFilter extends FragmentFilter
 
 	public override function getFragmentShaderSource():String
 	{
-		var glowR = GlslFloat.format(((color >> 16) & 0xFF) / 255.0);
-		var glowG = GlslFloat.format(((color >> 8) & 0xFF) / 255.0);
-		var glowB = GlslFloat.format((color & 0xFF) / 255.0);
-		var glowAlpha = GlslFloat.format(alpha);
-		var glowStrength = GlslFloat.format(strength);
 		return "
 #ifdef GL_ES
 precision mediump float;
@@ -290,6 +272,8 @@ uniform sampler2D u_texture;
 uniform float u_texturePma;
 uniform sampler2D u_baseTexture;
 uniform float u_baseTexturePma;
+uniform vec4 u_glowColor;
+uniform float u_glowStrength;
 
 vec4 sampleColor(sampler2D sampler, vec2 uv, float texturePma) {
 	vec4 sample = texture2D(sampler, uv);
@@ -300,8 +284,8 @@ vec4 sampleColor(sampler2D sampler, vec2 uv, float texturePma) {
 void main() {
 	vec4 glowSample = sampleColor(u_texture, v_texCoord, u_texturePma);
 	vec4 baseSample = sampleColor(u_baseTexture, v_texCoord, u_baseTexturePma);
-	float glowAlphaValue = clamp(glowSample.a * " + glowAlpha + " * " + glowStrength + ", 0.0, 1.0);
-	vec4 glow = vec4(vec3(" + glowR + ", " + glowG + ", " + glowB + ") * glowAlphaValue, glowAlphaValue);
+	float glowAlphaValue = clamp(glowSample.a * u_glowColor.a * u_glowStrength, 0.0, 1.0);
+	vec4 glow = vec4(u_glowColor.rgb * glowAlphaValue, glowAlphaValue);
 	gl_FragColor = clamp((baseSample + glow * (1.0 - baseSample.a)) * v_color, 0.0, 1.0);
 }";
 	}
