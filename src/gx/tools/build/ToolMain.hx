@@ -507,7 +507,7 @@ class ToolMain
 		var xmlPath = writeGeneratedFiles(resolved, outputPath, false, target, true, false, extractCliDefines(passthrough), true, textureJobCount);
 		var args = ["display", xmlPath, target];
 		for (argument in passthrough) args.push(argument);
-		return ProcessTools.run("lime", args, resolved.cwd);
+		return runLime(args, resolved.cwd);
 	}
 
 	private static function cleanProject(resolved:ResolvedProject, target:String, passthrough:Array<String>, outputPath:String):Int
@@ -1075,6 +1075,18 @@ class ToolMain
 		Sys.println("");
 	}
 
+	private static var limeCommandAvailable:Null<Bool> = null;
+
+	/**
+	 * Runs Lime's command-line tools: the `lime` command when it is installed, otherwise `haxelib run lime`, so a
+	 * Lime installed from haxelib works without `lime setup`.
+	 */
+	private static function runLime(args:Array<String>, cwd:String):Int
+	{
+		if (limeCommandAvailable == null) limeCommandAvailable = tryCaptureVersion("lime", ["-version"]) != null;
+		return limeCommandAvailable ? ProcessTools.run("lime", args, cwd) : ProcessTools.run("haxelib", ["run", "lime"].concat(args), cwd);
+	}
+
 	private static function printGraphaxeVersion():Void
 	{
 		var lime = tryCaptureVersion("lime", ["-version"]);
@@ -1210,7 +1222,7 @@ class ToolMain
 			textureJobCount);
 		var args = [command, xmlPath, target];
 		for (argument in passthrough) args.push(argument);
-		var result = ProcessTools.run("lime", args, resolved.cwd);
+		var result = runLime(args, resolved.cwd);
 		if (runBuildHooks && result == 0)
 		{
 			runHooks(resolved, BuildHookPhase.POSTBUILD, target, passthrough);
