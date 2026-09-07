@@ -24,7 +24,12 @@ function Run-Step {
     )
 
     Write-Host "==> $Description"
+    # Native commands do not stop the script on failure, so check their exit codes.
+    $global:LASTEXITCODE = 0
     & $Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Description failed with exit code $LASTEXITCODE."
+    }
 }
 
 Require-Command "haxe"
@@ -59,6 +64,9 @@ try {
     Write-Host "==> Building docs smoke output"
     $docsOutput = @(& neko .\tools\build-docs.n --output $resolvedDocsOutputPath)
     $docsOutput | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docs build failed with exit code $LASTEXITCODE."
+    }
 
     if (-not (Test-Path -LiteralPath (Join-Path $resolvedDocsOutputPath "index.html"))) {
         throw "Smoke docs build did not produce index.html at $resolvedDocsOutputPath."
