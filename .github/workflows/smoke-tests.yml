@@ -35,6 +35,8 @@ jobs:
           # html5 builds only need Lime's tools, not its native library, so build them without CFFI.
           haxelib run lime rebuild tools -nocolor -nocffi
           haxelib run lime setup -alias -y -nocffi
+          # The samples load Graphaxe as a haxelib; point it at this checkout.
+          haxelib dev graphaxe "$GITHUB_WORKSPACE"
 
       - name: Run smoke tests
         shell: pwsh
