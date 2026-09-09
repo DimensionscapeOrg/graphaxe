@@ -5,6 +5,7 @@ import gx.display.BlendMode;
 import gx.display.Image;
 import gx.display.MeshBatch;
 import gx.math.Matrix;
+import gx.math.Rectangle;
 import gx.particles._internal.Particle;
 import gx.particles._internal.ParticleVariantLayout;
 import gx.rendering.RenderContext;
@@ -257,13 +258,11 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	{
 		var primary = textureVariantList.length > 0 ? textureVariantList[0] : material.texture;
 		textureVariantList.resize(0);
-		if (primary != null) textureVariantList.push(primary);
 		nextTextureVariantIndex = 0;
-		if (textureVariantList.length > 0)
-		{
-			rebuildVariantLayouts();
-			if (particleCount > 0) refreshGeometry();
-		}
+		if (primary == null) return;
+		// Through the texture setter: a variant rebuild can leave the material with no texture or another variant's,
+		// and the helper image with another variant's size and pivot.
+		this.texture = primary;
 	}
 
 	/** Replaces the full texture variant list. */
@@ -363,7 +362,6 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		var targetVertices = vertexData;
 		var rawVertices = ensureParticleVertexCapacity(particleCount);
 		ensureParticleIndexCapacity(particleCount);
-		var premultiplyVertexColor = material != null && material.usesPremultipliedVertexColor();
 
 		for (particleIndex in 0...particleCount)
 		{
@@ -371,15 +369,11 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 			var ratio = particle.life / particle.maxLife;
 			var drawAlpha = particle.alpha * ratio * ratio;
 			var color = particle.color;
+			// Straight colour, as on the variant path: the material premultiplies vertex colour when the batch is
+			// built. (The instanced path writes straight to the GPU, so it premultiplies itself.)
 			var red = ((color >> 16) & 0xFF) / 255.0;
 			var green = ((color >> 8) & 0xFF) / 255.0;
 			var blue = (color & 0xFF) / 255.0;
-			if (premultiplyVertexColor)
-			{
-				red *= drawAlpha;
-				green *= drawAlpha;
-				blue *= drawAlpha;
-			}
 			var cos = Math.cos(particle.rotation) * particle.scale;
 			var sin = Math.sin(particle.rotation) * particle.scale;
 			var a = cos;
@@ -408,6 +402,8 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	{
 		clear();
 		syncHelperMaterial();
+		// The first addMeshAt after clear() adopts the mesh's blend mode; give the helper the emitter's own.
+		helperImage.blendMode = blendMode;
 
 		for (particleIndex in 0...particleCount)
 		{
@@ -678,6 +674,22 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	private function __ensureCpuGeometry():Void
 	{
 		if (geometryDirty) rebuildBatch();
+	}
+
+	/**
+	 * The instanced path only marks the CPU geometry stale, but bounds (used by filters, clipping and hit tests) are
+	 * measured from it.
+	 */
+	override private function getMeshBounds():Rectangle
+	{
+		__ensureCpuGeometry();
+		return super.getMeshBounds();
+	}
+
+	/** A non-batchable emitter is drawn from its CPU geometry as is. */
+	override private function __prepareStandaloneDraw():Void
+	{
+		__ensureCpuGeometry();
 	}
 
 	@:allow(gx.rendering.BatchProcessor)

@@ -574,6 +574,7 @@ class Painter
 		if (canUseStandaloneMeshBatchFastPath(meshBatch))
 		{
 			if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+			meshBatch.__prepareStandaloneDraw();
 			finishStandaloneMeshBarrier(context);
 			context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
 			#if telemetry
@@ -1199,6 +1200,7 @@ class Painter
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, projection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
 				#if telemetry
@@ -1327,6 +1329,7 @@ class Painter
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, activeProjection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
+				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
 				#if telemetry

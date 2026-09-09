@@ -377,6 +377,10 @@ class MeshBatch extends Mesh
 	}
 
 	/** Removes all merged geometry and packet state. */
+	/** Brings the vertex data up to date before the painter draws this batch as is, outside the batcher. */
+	@:allow(gx.rendering.Painter)
+	private function __prepareStandaloneDraw():Void {}
+
 	public function clear():Void
 	{
 		vertexData.setNumVertices(0);
