@@ -17,6 +17,14 @@ jobs:
         with:
           haxe-version: 4.3.7
 
+      # A git checkout of Lime has no native library, and the html5 tools need it (icon generation). Building it
+      # takes minutes, so keep it per Lime commit.
+      - name: Restore Lime's native library
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lime-ndll
+          key: lime-ndll-windows64-f67e27d58531868a2a9e7c45914f84263043278a
+
       - name: Install smoke-test dependencies
         shell: bash
         run: |
@@ -32,9 +40,18 @@ jobs:
           git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime f67e27d58531868a2a9e7c45914f84263043278a
           git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
           haxelib dev lime "$RUNNER_TEMP/lime"
-          # html5 builds only need Lime's tools, not its native library, so build them without CFFI.
+          # Build Lime's tools without CFFI, as Lime's own CI does.
           haxelib run lime rebuild tools -nocolor -nocffi
           haxelib run lime setup -alias -y -nocffi
+          if [ -f "$RUNNER_TEMP/lime-ndll/lime.ndll" ]; then
+            mkdir -p "$RUNNER_TEMP/lime/ndll/Windows64"
+            cp "$RUNNER_TEMP/lime-ndll/lime.ndll" "$RUNNER_TEMP/lime/ndll/Windows64/"
+          else
+            git -C "$RUNNER_TEMP/lime" submodule update -q --init --depth 1 --recursive
+            haxelib run lime rebuild windows -64 -release -nocolor -nocffi
+            mkdir -p "$RUNNER_TEMP/lime-ndll"
+            cp "$RUNNER_TEMP/lime/ndll/Windows64/lime.ndll" "$RUNNER_TEMP/lime-ndll/"
+          fi
           # The samples load Graphaxe as a haxelib; point it at this checkout.
           haxelib dev graphaxe "$GITHUB_WORKSPACE"
 
