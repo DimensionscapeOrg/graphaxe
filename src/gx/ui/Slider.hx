@@ -483,7 +483,10 @@ class Slider extends Control
 
 	private function snapValue(value:Float):Float
 	{
-		if (stepSizeValue <= 0.0) return clampValue(value);
+		// The ends stay reachable when the range is not a whole number of steps: 0 to 10 by 3 reaches 10, not 9.
+		if (value <= minimumValue) return minimumValue;
+		if (value >= maximumValue) return maximumValue;
+		if (stepSizeValue <= 0.0) return value;
 		var snapped = minimumValue + Math.round((value - minimumValue) / stepSizeValue) * stepSizeValue;
 		return clampValue(snapped);
 	}

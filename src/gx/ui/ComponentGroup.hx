@@ -95,6 +95,12 @@ class ComponentGroup<T:IToggleControl> extends EventDispatcher
 		return item;
 	}
 
+	/** @return Whether the item is in this group. */
+	public function hasItem(item:T):Bool
+	{
+		return items.indexOf(item) != -1;
+	}
+
 	/** Returns a snapshot of the current items in insertion order. */
 	public function getItems():Array<T>
 	{

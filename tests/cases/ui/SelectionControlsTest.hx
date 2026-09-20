@@ -1,0 +1,127 @@
+package cases.ui;
+
+import gx.events.Event;
+import gx.ui.ComponentGroup;
+import gx.ui.DataProvider;
+import gx.ui.List;
+import gx.ui.ListItemRenderer;
+import gx.ui.RadioButton;
+import gx.ui.Slider;
+import gx.ui.TabBar;
+import utest.Assert;
+import utest.Test;
+
+/**
+ * Regression coverage for selection in the UI controls.
+ *
+ * - List kept its selection by index, so inserting or removing rows moved it onto another item without a CHANGE.
+ * - Each row click reached List listeners twice: the list's own TRIGGERED plus the renderer's, bubbling up.
+ * - TabBar dropped an index set before its first draw, and every rebuild reset the selection to the first tab.
+ * - Slider snapped before clamping, so 0 to 10 in steps of 3 could never reach 10.
+ * - RadioButton kept a group that had dropped it, so assigning that group again did nothing.
+ */
+@:access(gx.ui.List)
+class SelectionControlsTest extends Test
+{
+	public function testListSelectionFollowsItsItem():Void
+	{
+		var data = new DataProvider(["a", "b", "c"]);
+		var list = new List(data);
+		list.selectedIndex = 2;
+		var changes = 0;
+		list.addEventListener(Event.CHANGE, function(_) changes++);
+
+		data.addItemAt("z", 0);
+		Assert.equals(3, list.selectedIndex);
+		Assert.equals("c", list.selectedItem);
+
+		data.removeItemAt(0);
+		Assert.equals(2, list.selectedIndex);
+		Assert.equals("c", list.selectedItem);
+
+		data.removeItemAt(2);
+		Assert.equals(-1, list.selectedIndex);
+		Assert.isNull(list.selectedItem);
+		Assert.equals(3, changes);
+
+		list.selectedIndex = 1;
+		list.dataProvider = new DataProvider(["x"]);
+		Assert.equals(-1, list.selectedIndex);
+	}
+
+	public function testListDispatchesOneTriggeredPerRowClick():Void
+	{
+		var list = new List(new DataProvider(["a", "b", "c"]));
+		list.setSize(200.0, 200.0);
+		list.validate();
+		var triggered = 0;
+		list.addEventListener(Event.TRIGGERED, function(_) triggered++);
+
+		var renderer:ListItemRenderer<String> = null;
+		for (candidate in list.activeRenderers)
+		{
+			if (candidate.index == 1) renderer = candidate;
+		}
+		Assert.notNull(renderer);
+		// A row button reports a click this way: a bubbling TRIGGERED.
+		renderer.dispatchEventWith(Event.TRIGGERED, true);
+
+		Assert.equals(1, triggered);
+		Assert.equals(1, list.selectedIndex);
+	}
+
+	public function testTabBarKeepsItsSelectionThroughDrawsAndRebuilds():Void
+	{
+		var tabs = new TabBar(new DataProvider(["A", "B", "C"]));
+		tabs.selectedIndex = 2;
+		Assert.equals(2, tabs.selectedIndex);
+		tabs.validate();
+		Assert.equals(2, tabs.selectedIndex);
+
+		var changes = 0;
+		tabs.addEventListener(Event.CHANGE, function(_) changes++);
+		tabs.dataProvider.addItem("D");
+		tabs.validate();
+		Assert.equals(2, tabs.selectedIndex);
+		tabs.applyCurrentTheme();
+		tabs.validate();
+		Assert.equals(2, tabs.selectedIndex);
+		Assert.equals(0, changes);
+
+		// Removing the selected tab selects the tab that takes its place.
+		tabs.dataProvider.removeItemAt(2);
+		tabs.validate();
+		Assert.equals(2, tabs.selectedIndex);
+		Assert.equals("D", tabs.selectedItem);
+	}
+
+	public function testSliderReachesItsEndsWithAnUnevenStep():Void
+	{
+		var slider = new Slider();
+		slider.minimum = 0.0;
+		slider.maximum = 10.0;
+		slider.stepSize = 3.0;
+
+		slider.value = 10.0;
+		Assert.floatEquals(10.0, slider.value);
+		slider.value = 7.6;
+		Assert.floatEquals(9.0, slider.value);
+		slider.value = 0.0;
+		Assert.floatEquals(0.0, slider.value);
+	}
+
+	public function testRadioButtonCanRejoinTheGroupThatDroppedIt():Void
+	{
+		var group = new ComponentGroup<RadioButton>();
+		var radio = new RadioButton("a");
+		radio.group = group;
+
+		group.removeItem(radio);
+		Assert.isNull(radio.group);
+		radio.group = group;
+		Assert.isTrue(group.hasItem(radio));
+
+		radio.dispose();
+		Assert.isFalse(group.hasItem(radio));
+	}
+}

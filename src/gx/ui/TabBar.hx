@@ -3,6 +3,7 @@ package gx.ui;
 import lime.ui.KeyCode;
 import gx.events.Event;
 import gx.events.KeyboardEvent;
+import gx.ui.DataProviderChange.DataProviderChangeKind;
 
 /**
  * Horizontal strip of mutually exclusive toggle buttons.
@@ -28,6 +29,8 @@ class TabBar<T> extends Control
 	private var dataProviderValue:DataProvider<T>;
 	private var group:ComponentGroup<Button> = new ComponentGroup();
 	private var selectedIndexValue:Int = -1;
+	// Set while buttons are rebuilt: re-adding them makes the group select its first button, which is not a choice.
+	private var rebuildingButtons:Bool = false;
 
 	/**
 	 * Creates a new tab bar.
@@ -111,6 +114,7 @@ class TabBar<T> extends Control
 			return;
 		}
 
+		rebuildingButtons = true;
 		removeChildren(0, -1, true);
 		group.removeAll();
 		buttons.resize(0);
@@ -126,15 +130,19 @@ class TabBar<T> extends Control
 			group.addItem(button);
 		}
 
-		group.selectedIndex = selectedIndexValue >= 0 ? selectedIndexValue : (targetCount > 0 ? 0 : -1);
+		group.selectedIndex = selectedIndexValue >= 0 ? Std.int(Math.min(selectedIndexValue, targetCount - 1)) : (targetCount > 0 ? 0 : -1);
+		rebuildingButtons = false;
+		onGroupChange(null);
 	}
 
 	private function resetButtonsForTheme():Void
 	{
 		if (buttons.length == 0) return;
+		rebuildingButtons = true;
 		group.removeAll();
 		removeChildren(0, -1, true);
 		buttons.resize(0);
+		rebuildingButtons = false;
 		invalidate();
 	}
 
@@ -146,14 +154,25 @@ class TabBar<T> extends Control
 
 	private function onGroupChange(_):Void
 	{
-		if (selectedIndexValue == group.selectedIndex) return;
+		if (rebuildingButtons || selectedIndexValue == group.selectedIndex) return;
 		selectedIndexValue = group.selectedIndex;
 		dispatchEventWith(Event.CHANGE);
 	}
 
-	private function onDataProviderChange(_):Void
+	private function onDataProviderChange(event:Event):Void
 	{
-		if (selectedIndexValue >= (dataProviderValue != null ? dataProviderValue.length : 0)) selectedIndexValue = -1;
+		// Keep the selected tab on its item when tabs move. A tab bar always has a selection, so when the selected item
+		// goes away, the tab that takes its place is selected.
+		var change:DataProviderChange = event != null ? Std.downcast(event.data, DataProviderChange) : null;
+		var length = dataProviderValue != null ? dataProviderValue.length : 0;
+		var nextIndex = DataProviderChange.followIndex(selectedIndexValue, change, length);
+		if (nextIndex < 0 && selectedIndexValue >= 0 && length > 0)
+			nextIndex = change != null && change.kind == REMOVED ? Std.int(Math.min(selectedIndexValue, length - 1)) : 0;
+		if (nextIndex != selectedIndexValue)
+		{
+			selectedIndexValue = nextIndex;
+			dispatchEventWith(Event.CHANGE);
+		}
 		invalidate();
 	}
 
@@ -197,8 +216,20 @@ class TabBar<T> extends Control
 
 	private function set_selectedIndex(value:Int):Int
 	{
+		if (buttons.length == 0)
+		{
+			// Not built yet: keep the index for the first build.
+			var length = dataProviderValue != null ? dataProviderValue.length : 0;
+			var nextIndex = length == 0 || value < 0 ? -1 : (value >= length ? length - 1 : value);
+			if (nextIndex != selectedIndexValue)
+			{
+				selectedIndexValue = nextIndex;
+				dispatchEventWith(Event.CHANGE);
+			}
+			return selectedIndexValue;
+		}
 		group.selectedIndex = value;
-		selectedIndexValue = (buttons.length == 0) ? -1 : group.selectedIndex;
+		selectedIndexValue = group.selectedIndex;
 		return selectedIndexValue;
 	}
 

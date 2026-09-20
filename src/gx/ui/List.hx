@@ -3,6 +3,7 @@ package gx.ui;
 import lime.ui.KeyCode;
 import haxe.ds.IntMap;
 import gx.events.Event;
+import gx.ui.DataProviderChange.DataProviderChangeKind;
 import gx.events.KeyboardEvent;
 
 /**
@@ -194,18 +195,22 @@ class List<T> extends ScrollContainer
 
 	private function onRendererTriggered(event:Event):Void
 	{
+		// The renderer's TRIGGERED bubbles up to the list; the list dispatches its own, so stop the renderer's here.
+		event.stopPropagation();
 		if (isDraggingContent) return;
 		var renderer:ListItemRenderer<T> = cast event.currentTarget;
 		selectedIndex = renderer.index;
 		dispatchEventWith(Event.TRIGGERED);
 	}
 
-	private function onDataProviderChange(_):Void
+	private function onDataProviderChange(event:Event):Void
 	{
-		if (selectedIndexValue >= (dataProviderValue != null ? dataProviderValue.length : 0))
-		{
-			selectedIndexValue = -1;
-		}
+		// Keep the selection on its item when rows move; clear it when the item goes away.
+		var change:DataProviderChange = event != null ? Std.downcast(event.data, DataProviderChange) : null;
+		var length = dataProviderValue != null ? dataProviderValue.length : 0;
+		var nextIndex = DataProviderChange.followIndex(selectedIndexValue, change, length);
+		var itemReplaced = change != null && change.kind == REPLACED && change.index == selectedIndexValue;
+		if (nextIndex != selectedIndexValue || itemReplaced) applySelectionChange(nextIndex);
 		invalidate();
 	}
 
@@ -274,6 +279,8 @@ class List<T> extends ScrollContainer
 		if (dataProviderValue != null) dataProviderValue.removeEventListener(Event.CHANGE, onDataProviderChange);
 		dataProviderValue = value;
 		if (dataProviderValue != null) dataProviderValue.addEventListener(Event.CHANGE, onDataProviderChange);
+		// The old selection indexed the old items.
+		if (selectedIndexValue >= 0) applySelectionChange(-1);
 		invalidate();
 		return value;
 	}
@@ -343,6 +350,16 @@ class List<T> extends ScrollContainer
 		dispatchEventWith(Event.CHANGE);
 		ensureSelectionVisible();
 		return value;
+	}
+
+	private function applySelectionChange(index:Int):Void
+	{
+		selectedIndexValue = index;
+		for (renderer in activeRenderers)
+		{
+			renderer.selected = renderer.index == index;
+		}
+		dispatchEventWith(Event.CHANGE);
 	}
 
 	private function get_selectedItem():T

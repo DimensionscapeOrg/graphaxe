@@ -21,15 +21,25 @@ class RadioButton extends CheckBox
 		toggle = true;
 	}
 
+	/** @inheritDoc */
+	public override function dispose():Void
+	{
+		group = null;
+		super.dispose();
+	}
+
 	private function get_group():ComponentGroup<RadioButton>
 	{
+		// The group can drop this button (removeItem, removeAll); it then no longer belongs to it.
+		if (groupValue != null && !groupValue.hasItem(this)) groupValue = null;
 		return groupValue;
 	}
 
 	private function set_group(value:ComponentGroup<RadioButton>):ComponentGroup<RadioButton>
 	{
-		if (groupValue == value) return value;
-		if (groupValue != null) groupValue.removeItem(this);
+		var current = get_group();
+		if (current == value) return value;
+		if (current != null) current.removeItem(this);
 		groupValue = value;
 		if (groupValue != null) groupValue.addItem(this);
 		return value;

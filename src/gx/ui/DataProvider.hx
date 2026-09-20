@@ -2,11 +2,13 @@ package gx.ui;
 
 import gx.events.Event;
 import gx.events.EventDispatcher;
+import gx.ui.DataProviderChange.DataProviderChangeKind;
 
 /**
  * Observable array-backed data provider used by list-style controls.
  *
- * @event Event.CHANGE Dispatched when the provider's item collection changes.
+ * @event Event.CHANGE Dispatched when the provider's item collection changes. Its `data` is a
+ *   {@link DataProviderChange} describing the change.
  */
 class DataProvider<T> extends EventDispatcher
 {
@@ -34,7 +36,7 @@ class DataProvider<T> extends EventDispatcher
 	public function addItem(item:T):Void
 	{
 		items.push(item);
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(ADDED, items.length - 1);
 	}
 
 	/**
@@ -48,7 +50,7 @@ class DataProvider<T> extends EventDispatcher
 		if (index < 0) index = 0;
 		if (index > items.length) index = items.length;
 		items.insert(index, item);
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(ADDED, index);
 	}
 
 	/**
@@ -67,7 +69,7 @@ class DataProvider<T> extends EventDispatcher
 	{
 		if (items.length == 0) return;
 		items.resize(0);
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(RESET, -1);
 	}
 
 	/**
@@ -81,7 +83,7 @@ class DataProvider<T> extends EventDispatcher
 		if (index < 0 || index >= items.length) return null;
 		var item = items[index];
 		items.splice(index, 1);
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(REMOVED, index);
 		return item;
 	}
 
@@ -93,7 +95,7 @@ class DataProvider<T> extends EventDispatcher
 	public function replaceAll(nextItems:Array<T>):Void
 	{
 		items = nextItems != null ? nextItems.copy() : [];
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(RESET, -1);
 	}
 
 	/**
@@ -106,13 +108,18 @@ class DataProvider<T> extends EventDispatcher
 	{
 		if (index < 0 || index >= items.length) return;
 		items[index] = item;
-		dispatchEventWith(Event.CHANGE);
+		notifyChange(REPLACED, index);
 	}
 
 	/** @return Shallow copy of the current items. */
 	public function toArray():Array<T>
 	{
 		return items.copy();
+	}
+
+	private function notifyChange(kind:DataProviderChangeKind, index:Int):Void
+	{
+		dispatchEventWith(Event.CHANGE, false, new DataProviderChange(kind, index));
 	}
 
 	private function get_length():Int
