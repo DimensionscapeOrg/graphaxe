@@ -3,7 +3,6 @@ package gx.rendering;
 
 import StringTools;
 import gx.display.DisplayObject;
-import gx.display.DisplayObjectContainer;
 import gx.display.BlendMode;
 import gx.rendering._internal.RenderBatchGroupTelemetry;
 import gx.rendering._internal.RenderBatchSourceTelemetry;
@@ -23,12 +22,14 @@ class RenderTelemetryCapture
 
 	private var nextDrawIndex:Int = 1;
 	private var sourceStack:Array<RenderBatchSourceTelemetry>;
+	private var objectStack:Array<DisplayObject>;
 
 	/** Creates an empty render-telemetry capture. */
 	public function new()
 	{
 		groups = [];
 		sourceStack = [];
+		objectStack = [];
 	}
 
 	/** Clears the current frame snapshot. */
@@ -36,6 +37,7 @@ class RenderTelemetryCapture
 	{
 		groups.resize(0);
 		sourceStack.resize(0);
+		objectStack.resize(0);
 		nextDrawIndex = 1;
 	}
 
@@ -43,12 +45,17 @@ class RenderTelemetryCapture
 	public function pushObject(object:DisplayObject, depth:Int):Void
 	{
 		sourceStack.push(buildSource(object, depth));
+		objectStack.push(object);
 	}
 
 	/** Pops the last active display object source. */
 	public inline function popObject():Void
 	{
-		if (sourceStack.length > 0) sourceStack.pop();
+		if (sourceStack.length > 0)
+		{
+			sourceStack.pop();
+			objectStack.pop();
+		}
 	}
 
 	/** Returns a stable copy of the current source descriptor. */
@@ -189,7 +196,7 @@ class RenderTelemetryCapture
 			family.height, null, null, null, null, false, 1.0, false, family.id, family.layerCount);
 	}
 
-	private static function buildSource(object:DisplayObject, depth:Int):RenderBatchSourceTelemetry
+	private function buildSource(object:DisplayObject, depth:Int):RenderBatchSourceTelemetry
 	{
 		if (object == null) return buildFallbackSource();
 
@@ -197,11 +204,34 @@ class RenderTelemetryCapture
 		var pathKeys:Array<String> = [];
 		var pathTypes:Array<String> = [];
 		var current:DisplayObject = object;
+		var parentSource = sourceStack.length > 0 && object.parent != null
+			&& objectStack[objectStack.length - 1] == object.parent ? sourceStack[sourceStack.length - 1] : null;
+		// Reuse only the active traversal prefix, never a cross-frame cache. Detached roots and
+		// non-hierarchical render callbacks still resolve their actual display-tree ancestry.
+		if (parentSource != null)
+		{
+			path = parentSource.path.copy();
+			pathKeys = parentSource.pathKeys.copy();
+			pathTypes = parentSource.pathTypes.copy();
+		}
 		while (current != null)
 		{
-			path.unshift(buildSegmentLabel(current));
-			pathKeys.unshift(buildSegmentKey(current));
-			pathTypes.unshift(shortTypeName(Type.getClassName(Type.getClass(current))));
+			var type = shortTypeName(Type.getClassName(Type.getClass(current)));
+			var parent = current.parent;
+			var index = parent != null ? parent.getChildIndex(current) : -1;
+			var named = current.name != null && current.name.length > 0;
+			var label = named ? current.name : index >= 0 ? type + "#" + index : type;
+			var key = (named ? current.name + "|" : "") + type + "|" + index;
+			if (parentSource != null)
+			{
+				path.push(label);
+				pathKeys.push(key);
+				pathTypes.push(type);
+				break;
+			}
+			path.unshift(label);
+			pathKeys.unshift(key);
+			pathTypes.unshift(type);
 			current = current.parent;
 		}
 
@@ -216,34 +246,6 @@ class RenderTelemetryCapture
 	private static function buildFallbackSource():RenderBatchSourceTelemetry
 	{
 		return new RenderBatchSourceTelemetry("unknown", "unknown", "unknown", "unknown", null, -1, ["unknown"], ["unknown"], ["unknown"], "unknown");
-	}
-
-	private static function buildSegmentLabel(object:DisplayObject):String
-	{
-		if (object == null) return "unknown";
-		var className = Type.getClassName(Type.getClass(object));
-		var shortType = shortTypeName(className);
-		if (object.name != null && object.name.length > 0) return object.name;
-
-		var parent:DisplayObjectContainer = object.parent;
-		if (parent != null)
-		{
-			var index = parent.getChildIndex(object);
-			if (index >= 0) return shortType + "#" + index;
-		}
-
-		return shortType;
-	}
-
-	private static function buildSegmentKey(object:DisplayObject):String
-	{
-		if (object == null) return "unknown";
-		var className = Type.getClassName(Type.getClass(object));
-		var shortType = shortTypeName(className);
-		var parent:DisplayObjectContainer = object.parent;
-		var index = parent != null ? parent.getChildIndex(object) : -1;
-		if (object.name != null && object.name.length > 0) return object.name + "|" + shortType + "|" + index;
-		return shortType + "|" + index;
 	}
 
 	private static function textureLabelsFromItems(textureItems:Array<RenderBatchTextureTelemetry>):Array<String>
