@@ -71,8 +71,45 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext
 {
+	public var batchShaderObserver:gx.rendering.IBatchShaderObserver;
+	/** Successful standard-batch lazy/prepared creations; not all backend shaders. */
+	public var batchShaderCompilations(default,null):Int=0;
+	/** Successful programs built by this context, including capability probes; cumulative. */
+	public var shaderProgramCompilations(default,null):Int=0;
+	public function isBatchShaderPreparationAvailable():Bool return program!=null;
+	public function supportsBatchShader(variant:gx.rendering.BatchShaderVariant):Bool {
+		if(variant==null || program==null)return false;
+		return switch(variant.mode) {
+			case SINGLE: true;
+			case MULTI_SAMPLER: variant.samplers<=maxBatchTextureSlots;
+			case TEXTURE_ARRAY: textureArraysSupported;
+			case MULTI_ARRAY_SAMPLER: textureArraysSupported && variant.samplers<=maxBatchTextureSlots;
+		};
+	}
+	public function isBatchShaderReady(variant:gx.rendering.BatchShaderVariant):Bool {
+		if(!supportsBatchShader(variant))return false;
+		return switch(variant.mode) {
+			case SINGLE: program!=null;
+			case MULTI_SAMPLER: multiSamplerPrograms.exists(variant.samplers);
+			case TEXTURE_ARRAY: arrayProgram!=null;
+			case MULTI_ARRAY_SAMPLER: multiArraySamplerPrograms.exists(variant.samplers);
+		};
+	}
+	public function prepareBatchShader(variant:gx.rendering.BatchShaderVariant):Bool {
+		if(variant==null)throw new gx.errors.ArgumentError("Shader preparation needs a variant.");
+		if(isFrameActive())throw new StateError("Prepare batch shaders outside rendering.");
+		ensureInitialized();
+		if(!supportsBatchShader(variant))return false;
+		switch(variant.mode) {
+			case SINGLE:
+			case MULTI_SAMPLER: getMultiSamplerProgram(variant.samplers);
+			case TEXTURE_ARRAY: getArrayProgram();
+			case MULTI_ARRAY_SAMPLER: getMultiArraySamplerProgram(variant.samplers);
+		}
+		return true;
+	}
 	private static inline var FLOATS_PER_VERTEX:Int = VertexData.ELEMENTS_PER_VERTEX;
 	private static inline var ARRAY_SHADER_FLAVOR_LEGACY:Int = 0;
 	private static inline var ARRAY_SHADER_FLAVOR_GL3:Int = 1;
@@ -4372,18 +4409,20 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private function buildProgram(vertexSource:String, fragmentSource:String):GLProgram
 	{
 		var vertexShader = compileShader(GL.VERTEX_SHADER, vertexSource);
-		var fragmentShader = compileShader(GL.FRAGMENT_SHADER, fragmentSource);
-		var result = GL.createProgram();
-
-		GL.attachShader(result, vertexShader);
-		GL.attachShader(result, fragmentShader);
-		GL.linkProgram(result);
-
-		if (GL.getProgramParameter(result, GL.LINK_STATUS) == 0)
-		{
-			throw new RenderError("Failed to link Graphaxe GL program: " + GL.getProgramInfoLog(result));
+		var fragmentShader:GLShader=null,result:GLProgram=null;
+		try {
+			fragmentShader=compileShader(GL.FRAGMENT_SHADER,fragmentSource);result=GL.createProgram();
+			if(result==null)throw new RenderError("Could not allocate Graphaxe GL program.");
+			GL.attachShader(result,vertexShader);GL.attachShader(result,fragmentShader);GL.linkProgram(result);
+			if(GL.getProgramParameter(result,GL.LINK_STATUS)==0)
+				throw new RenderError("Failed to link Graphaxe GL program: "+GL.getProgramInfoLog(result));
+			GL.detachShader(result,vertexShader);GL.detachShader(result,fragmentShader);
+		} catch(error:Dynamic) {
+			if(result!=null)GL.deleteProgram(result);
+			GL.deleteShader(vertexShader);if(fragmentShader!=null)GL.deleteShader(fragmentShader);throw error;
 		}
-
+		GL.deleteShader(vertexShader);GL.deleteShader(fragmentShader);
+		shaderProgramCompilations++;
 		return result;
 	}
 
@@ -4531,14 +4570,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private function compileShader(type:Int, source:String):GLShader
 	{
 		var shader = GL.createShader(type);
-		GL.shaderSource(shader, source);
-		GL.compileShader(shader);
-
-		if (GL.getShaderParameter(shader, GL.COMPILE_STATUS) == 0)
-		{
-			throw new RenderError("Failed to compile Graphaxe shader: " + GL.getShaderInfoLog(shader));
-		}
-
+		if(shader==null)throw new RenderError("Could not allocate Graphaxe GL shader.");
+		try {
+			GL.shaderSource(shader,source);GL.compileShader(shader);
+			if(GL.getShaderParameter(shader,GL.COMPILE_STATUS)==0)
+				throw new RenderError("Failed to compile Graphaxe shader: "+GL.getShaderInfoLog(shader));
+		} catch(error:Dynamic){GL.deleteShader(shader);throw error;}
 		return shader;
 	}
 
@@ -8076,8 +8113,10 @@ void main() {
 	private function getMultiSamplerProgram(textureCount:Int):MeshProgramHandle
 	{
 		var resolvedCount = textureCount < 2 ? 2 : (textureCount > maxBatchTextureSlots ? maxBatchTextureSlots : textureCount);
+		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchShaderUsed(TextureBatchMode.MULTI_SAMPLER,resolvedCount);
 		var handle = multiSamplerPrograms.get(resolvedCount);
 		if (handle != null) return handle;
+		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildSelectorVertexShader(), buildMultiSamplerFragmentShader(resolvedCount));
 		handle = new MeshProgramHandle(compiledProgram);
@@ -8097,14 +8136,18 @@ void main() {
 		}
 
 		multiSamplerPrograms.set(resolvedCount, handle);
+		batchShaderCompilations++;
+		if(batchShaderObserver!=null)batchShaderObserver.batchShaderCompiled(TextureBatchMode.MULTI_SAMPLER,resolvedCount,(gx.utils.TimeTools.nowSeconds()-started)*1000);
 		return handle;
 	}
 
 	private function getMultiArraySamplerProgram(textureCount:Int):MeshProgramHandle
 	{
 		var resolvedCount = textureCount < 2 ? 2 : (textureCount > maxBatchTextureSlots ? maxBatchTextureSlots : textureCount);
+		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchShaderUsed(TextureBatchMode.MULTI_ARRAY_SAMPLER,resolvedCount);
 		var handle = multiArraySamplerPrograms.get(resolvedCount);
 		if (handle != null) return handle;
+		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildMultiArrayVertexShader(), buildMultiArrayFragmentShader(resolvedCount));
 		handle = new MeshProgramHandle(compiledProgram);
@@ -8125,6 +8168,8 @@ void main() {
 		}
 
 		multiArraySamplerPrograms.set(resolvedCount, handle);
+		batchShaderCompilations++;
+		if(batchShaderObserver!=null)batchShaderObserver.batchShaderCompiled(TextureBatchMode.MULTI_ARRAY_SAMPLER,resolvedCount,(gx.utils.TimeTools.nowSeconds()-started)*1000);
 		return handle;
 	}
 
@@ -8150,7 +8195,9 @@ void main() {
 
 	private function getArrayProgram():MeshProgramHandle
 	{
+		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchShaderUsed(TextureBatchMode.TEXTURE_ARRAY,1);
 		if (arrayProgram != null) return arrayProgram;
+		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildArrayVertexShader(), buildTextureArrayFragmentShader());
 		arrayProgram = new MeshProgramHandle(compiledProgram);
@@ -8162,6 +8209,8 @@ void main() {
 		arrayProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
 		arrayProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
 		arrayProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		batchShaderCompilations++;
+		if(batchShaderObserver!=null)batchShaderObserver.batchShaderCompiled(TextureBatchMode.TEXTURE_ARRAY,1,(gx.utils.TimeTools.nowSeconds()-started)*1000);
 		return arrayProgram;
 	}
 
