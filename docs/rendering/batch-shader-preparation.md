@@ -18,6 +18,13 @@ Descriptions are immutable, validated and independent of native program handles.
 They do not describe SDF text, custom materials, filters, render-target presentation
 or 3D shaders. A sampler count of three does not prepare the two-sampler program.
 
+Rich texture-pressure observations carry `TextureBatchCapabilities.standardBatchShaders`.
+The batcher sets this only for the exact standard `Material` path; SDF/custom paths
+do not inherit it. The constructor defaults this fact to false for existing/custom
+observers. It identifies a shader contract, not a request to compile or a GX
+publication policy. An engine may use ordered evidence to forecast exact standard
+variants for its own proposed texture replacements.
+
 ## Query and prepare
 
 Check for the optional interface before using it. The Lime GL implementation

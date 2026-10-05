@@ -26,6 +26,7 @@ class BatchProcessor
 	private var evidenceArraySlots:Int = 0;
 	private var evidenceContextKey:String;
 	private var evidenceAllowsRegions:Bool = true;
+	private var evidenceStandardBatchShaders:Bool = false;
 	private var evidenceRegionsEligible:Bool = true;
 	private var evidenceTextures:Array<Texture>;
 	private var evidenceLimit:Int = 0;
@@ -58,7 +59,7 @@ class BatchProcessor
 		if (pressureObserver == null) return;
 		if (!evidenceTruncated && evidenceBreaks > 0 && evidenceCapacity > 0) {
 			if (capabilityObserver != null) capabilityObserver.textureCapacityReachedWithCapabilities(evidenceTextures,evidenceCapacity,evidenceBreaks,
-				new TextureBatchCapabilities(evidenceTextureSlots,evidenceArraySlots,evidenceAllowsRegions && evidenceRegionsEligible,evidenceContextKey));
+				new TextureBatchCapabilities(evidenceTextureSlots,evidenceArraySlots,evidenceAllowsRegions && evidenceRegionsEligible,evidenceContextKey,evidenceStandardBatchShaders));
 			else pressureObserver.textureCapacityReached(evidenceTextures,evidenceCapacity,evidenceBreaks);
 		}
 		evidenceTextures.resize(0); evidenceBreaks = 0; evidenceCapacity = 0;
@@ -89,10 +90,11 @@ class BatchProcessor
 				var key = context.getMaxBatchTextureSlots() + ":" + arrays + ":" + sampling;
 				var regions = !material.samplerState.repeat && (!material.hasExactMaterialClass(SDFMaterial)
 					|| (cast material:SDFMaterial).mode != SDFMaterial.MODE_SHADOW || sampling);
+				var standard=material.hasExactMaterialClass(Material);
 				if (evidenceTextureSlots != 0 && (evidenceTextureSlots != slots || evidenceArraySlots != arraySlots
-					|| evidenceContextKey != key || evidenceAllowsRegions != regions)) evidenceTruncated = true;
+					|| evidenceContextKey != key || evidenceAllowsRegions != regions || evidenceStandardBatchShaders!=standard)) evidenceTruncated = true;
 				evidenceTextureSlots = slots; evidenceArraySlots = arraySlots;
-				evidenceContextKey = key; evidenceAllowsRegions = regions;
+				evidenceContextKey = key; evidenceAllowsRegions = regions;evidenceStandardBatchShaders=standard;
 			}
 			if (evidenceCapacity != 0 && evidenceCapacity != capacity) evidenceTruncated = true;
 			evidenceCapacity = capacity; evidenceBreaks++; preserveEvidence = true;
@@ -109,6 +111,7 @@ class BatchProcessor
 	private inline function resetEvidenceCapabilities():Void {
 		evidenceTextureSlots = 0; evidenceArraySlots = 0; evidenceContextKey = null;
 		evidenceAllowsRegions = true; evidenceRegionsEligible = true;
+		evidenceStandardBatchShaders = false;
 	}
 	private inline function observeTexture(texture:Texture):Void {
 		if (textureUsageObserver != null) textureUsageObserver.observeTexture(texture);

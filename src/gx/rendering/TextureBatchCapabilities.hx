@@ -8,13 +8,16 @@ class TextureBatchCapabilities {
 	public var textureSlots(default,null):Int;
 	public var arraySlots(default,null):Int;
 	public var allowsRegions(default,null):Bool;
+	/** True only for GX's exact standard Material path, not SDF/custom/3D. */
+	public var standardBatchShaders(default,null):Bool;
 	public var contextKey(default,null):String;
 	public var key(default,null):String;
-	public function new(textureSlots:Int,arraySlots:Int,allowsRegions:Bool,contextKey:String) {
+	public function new(textureSlots:Int,arraySlots:Int,allowsRegions:Bool,contextKey:String,standardBatchShaders:Bool=false) {
 		if (textureSlots < 1 || arraySlots < 0 || arraySlots > textureSlots || contextKey == null)
 			throw new gx.errors.ArgumentError("Invalid texture batch capabilities.");
 		this.textureSlots = textureSlots; this.arraySlots = arraySlots;
 		this.allowsRegions = allowsRegions; this.contextKey = contextKey;
-		key = contextKey + ":" + textureSlots + ":" + arraySlots + ":" + allowsRegions;
+		this.standardBatchShaders=standardBatchShaders;
+		key = contextKey + ":" + textureSlots + ":" + arraySlots + ":" + allowsRegions + ":" + standardBatchShaders;
 	}
 }
