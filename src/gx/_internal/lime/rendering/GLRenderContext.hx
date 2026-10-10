@@ -81,6 +81,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	public function isBatchShaderPreparationAvailable():Bool return program!=null;
 	public function supportsBatchShader(variant:gx.rendering.BatchShaderVariant):Bool {
 		if(variant==null || program==null)return false;
+		if(variant.fastQuad)return true;
 		return switch(variant.mode) {
 			case SINGLE: true;
 			case MULTI_SAMPLER: variant.samplers<=maxBatchTextureSlots;
@@ -90,6 +91,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	}
 	public function isBatchShaderReady(variant:gx.rendering.BatchShaderVariant):Bool {
 		if(!supportsBatchShader(variant))return false;
+		if(variant.fastQuad)return simpleQuadProgram!=null;
 		return switch(variant.mode) {
 			case SINGLE: program!=null;
 			case MULTI_SAMPLER: multiSamplerPrograms.exists(variant.samplers);
@@ -102,6 +104,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if(isFrameActive())throw new StateError("Prepare batch shaders outside rendering.");
 		ensureInitialized();
 		if(!supportsBatchShader(variant))return false;
+		if(variant.fastQuad){ensureSimpleQuadProgramInitialized();return true;}
 		switch(variant.mode) {
 			case SINGLE:
 			case MULTI_SAMPLER: getMultiSamplerProgram(variant.samplers);
@@ -1383,6 +1386,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (mesh == null || !mesh.supportsFastQuadRendering()) return false;
 		if (captureRetainedFrame) return false;
+		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchFastQuadUsed();
 
 		ensureInitialized();
 		ensureSimpleQuadInitialized();
@@ -3954,22 +3958,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function ensureSimpleQuadInitialized():Void
 	{
-		if (simpleQuadProgram == null)
-		{
-			simpleQuadProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, SIMPLE_QUAD_FRAGMENT_SHADER);
-			simpleQuadViewSizeLocation = GL.getUniformLocation(simpleQuadProgram, "u_viewSize");
-			simpleQuadMaskModeLocation = GL.getUniformLocation(simpleQuadProgram, "u_maskMode");
-			simpleQuadSamplerLocation = GL.getUniformLocation(simpleQuadProgram, "u_texture");
-			simpleQuadTexturedLocation = GL.getUniformLocation(simpleQuadProgram, "u_textured");
-			simpleQuadTexturePmaLocation = GL.getUniformLocation(simpleQuadProgram, "u_texturePma");
-			simpleQuadLocalRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_localRect");
-			simpleQuadUvRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_uvRect");
-			simpleQuadColorLocation = GL.getUniformLocation(simpleQuadProgram, "u_color");
-			simpleQuadModelXLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelX");
-			simpleQuadModelYLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelY");
-			simpleQuadPositionLocation = GL.getAttribLocation(simpleQuadProgram, "a_positionUnit");
-			simpleQuadTexCoordLocation = GL.getAttribLocation(simpleQuadProgram, "a_texCoordUnit");
-		}
+		ensureSimpleQuadProgramInitialized();
 
 		if (simpleQuadVertexBuffer != null) return;
 
@@ -3985,6 +3974,28 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#else
 		GL.bufferData(GL.ARRAY_BUFFER, vertices.byteLength, vertices, GL.STATIC_DRAW);
 		#end
+	}
+
+	private function ensureSimpleQuadProgramInitialized():Void
+	{
+		if (simpleQuadProgram == null)
+		{
+			var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
+			simpleQuadProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, SIMPLE_QUAD_FRAGMENT_SHADER);
+			simpleQuadViewSizeLocation = GL.getUniformLocation(simpleQuadProgram, "u_viewSize");
+			simpleQuadMaskModeLocation = GL.getUniformLocation(simpleQuadProgram, "u_maskMode");
+			simpleQuadSamplerLocation = GL.getUniformLocation(simpleQuadProgram, "u_texture");
+			simpleQuadTexturedLocation = GL.getUniformLocation(simpleQuadProgram, "u_textured");
+			simpleQuadTexturePmaLocation = GL.getUniformLocation(simpleQuadProgram, "u_texturePma");
+			simpleQuadLocalRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_localRect");
+			simpleQuadUvRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_uvRect");
+			simpleQuadColorLocation = GL.getUniformLocation(simpleQuadProgram, "u_color");
+			simpleQuadModelXLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelX");
+			simpleQuadModelYLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelY");
+			simpleQuadPositionLocation = GL.getAttribLocation(simpleQuadProgram, "a_positionUnit");
+			simpleQuadTexCoordLocation = GL.getAttribLocation(simpleQuadProgram, "a_texCoordUnit");
+			if(batchShaderObserver!=null)batchShaderObserver.batchFastQuadCompiled((gx.utils.TimeTools.nowSeconds()-started)*1000);
+		}
 	}
 
 	private function ensureVideoYuvInitialized():Void

@@ -4,4 +4,6 @@ package gx.rendering;
 interface IBatchShaderObserver {
 	function batchShaderUsed(mode:TextureBatchMode,samplers:Int):Void;
 	function batchShaderCompiled(mode:TextureBatchMode,samplers:Int,milliseconds:Float):Void;
+	function batchFastQuadUsed():Void;
+	function batchFastQuadCompiled(milliseconds:Float):Void;
 }

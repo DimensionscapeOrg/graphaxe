@@ -1,6 +1,6 @@
 package gx.rendering;
 
-/** Optional backend-neutral standard-batch preparation. No automatic policy in GX.
+/** Optional backend-neutral standard-batch and fast-quad preparation. No automatic policy in GX.
  * Readiness/support queries inspect metadata only. Preparation requires the owning
  * initialized context current, outside all rendering scopes. A compile/link is
  * indivisible; readiness does not guarantee driver work is finished or hitch freedom.
