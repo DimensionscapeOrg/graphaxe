@@ -1,15 +1,7 @@
 package gx.events;
 
 /**
- * Typed event-name token used to infer listener event subclasses at compile time.
- *
- * This mirrors the OpenFL or Flash `EventType<T>` pattern while preserving the runtime string
- * event model used by Graphaxe.
+ * The name of an event, typed by the event it names: Emitter's `EventType`. A listener added for an
+ * `EventType<T>` takes a `T`, checked when it is compiled; at run time it is the `String`.
  */
-abstract EventType<T:Event>(String) from String to String
-{
-	public inline function new(value:String)
-	{
-		this = value;
-	}
-}
+typedef EventType<T:emitter.Event> = emitter.EventType<T>;

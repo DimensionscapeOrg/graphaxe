@@ -1,4 +1,4 @@
 package gx.events;
 
-/** Raw signal token for one-argument emits. */
-abstract Signal1<T1>(Signal0) from String to String to Signal0 {}
+/** A signal emitted with one argument: Emitter's `Signal1`. */
+typedef Signal1<T1> = emitter.Signal1<T1>;

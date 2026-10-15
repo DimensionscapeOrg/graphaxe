@@ -1,4 +1,4 @@
 package gx.events;
 
-/** Raw signal token for four-argument emits. */
-abstract Signal4<T1, T2, T3, T4>(Signal0) from String to String to Signal0 {}
+/** A signal emitted with four arguments: Emitter's `Signal4`. */
+typedef Signal4<T1, T2, T3, T4> = emitter.Signal4<T1, T2, T3, T4>;

@@ -32,8 +32,8 @@ class EventDispatcherTest extends Test
 		var stopped = new Event(Event.COMPLETE, true);
 		stopped.stopImmediatePropagation();
 
-		Assert.isTrue(stopped.get_stopsPropagation());
-		Assert.isTrue(stopped.get_stopsImmediatePropagation());
+		Assert.isTrue(stopped.propagationStopped);
+		Assert.isTrue(stopped.immediatePropagationStopped);
 
 		dispatcher.removeEventListener(Event.CHANGE, listener);
 		Assert.isFalse(dispatcher.hasEventListener(Event.CHANGE));
@@ -80,7 +80,7 @@ class EventDispatcherTest extends Test
 		dispatcher.dispatchEvent(completion);
 
 		Assert.same(["stop"], order);
-		Assert.isTrue(completion.get_stopsPropagation());
-		Assert.isTrue(completion.get_stopsImmediatePropagation());
+		Assert.isTrue(completion.propagationStopped);
+		Assert.isTrue(completion.immediatePropagationStopped);
 	}
 }

@@ -32,6 +32,7 @@ class BuildDocs {
 				runStep("Generating Haxe XML description", "haxe", [
 					"-cp", "src",
 					"-lib", "lime",
+					"-lib", "emitter",
 					"-lib", "openfl",
 					"-D", "doc_gen",
 					"-D", "telemetry",

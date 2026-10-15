@@ -117,8 +117,8 @@ class MouseEvent extends Event
 			var chainElement = chain[index];
 			if (chainElement == null) continue;
 
-			chainElement.__invokeEvent(this);
-			if (get_stopsPropagation()) break;
+			chainElement.dispatchLocal(this);
+			if (propagationStopped) break;
 		}
 
 		setCurrentTarget(previousCurrentTarget);

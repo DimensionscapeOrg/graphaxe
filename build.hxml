@@ -2,6 +2,7 @@
 # Use sample-local builds when working inside samples/.
 -cp src
 -lib lime
+-lib emitter
 -main gx.tools.Run
 -cpp .haxe/display
 -D no-compilation

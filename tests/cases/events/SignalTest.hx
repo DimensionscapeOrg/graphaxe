@@ -1,38 +1,39 @@
 package cases.events;
 
-import gx.events.EventEmitter;
+import gx.events.EventDispatcher;
 import gx.events.Signal0;
 import gx.events.Signal1;
 import gx.events.Signal2;
 import utest.Assert;
 import utest.Test;
 
-class EventEmitterSignalTest extends Test
+class SignalTest extends Test
 {
 	private static inline var PING:Signal0 = "ping";
+	private static inline var MISSING:Signal0 = "missing";
 	private static inline var VALUE:Signal1<Int> = "value";
 	private static inline var SUM:Signal2<Int, Int> = "sum";
 
 	public function testTypedSignalsEmitAndOnceWork():Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		var pingCount = 0;
 		var lastValue = 0;
 		var lastSum = 0;
 
-		Assert.isFalse(emitter.hasSignalListener(PING));
+		Assert.isFalse(emitter.events.has(PING));
 
-		emitter.on(PING, function():Void pingCount++);
-		emitter.once(VALUE, function(value:Int):Void lastValue = value);
-		emitter.on(SUM, function(a:Int, b:Int):Void lastSum = a + b);
+		emitter.events.on(PING, function():Void pingCount++);
+		emitter.events.once(VALUE, function(value:Int):Void lastValue = value);
+		emitter.events.on(SUM, function(a:Int, b:Int):Void lastSum = a + b);
 
-		Assert.isTrue(emitter.emit(PING));
-		Assert.isTrue(emitter.emit(VALUE, 7));
-		Assert.isTrue(emitter.emit(SUM, 3, 4));
-		Assert.isFalse(emitter.emitUntyped("missing"));
-		Assert.isTrue(emitter.hasSignalListener(PING));
+		Assert.isTrue(emitter.events.emit(PING));
+		Assert.isTrue(emitter.events.emit(VALUE, 7));
+		Assert.isTrue(emitter.events.emit(SUM, 3, 4));
+		Assert.isFalse(emitter.events.emit(MISSING));
+		Assert.isTrue(emitter.events.has(PING));
 
-		emitter.emit(VALUE, 11);
+		emitter.events.emit(VALUE, 11);
 
 		Assert.equals(1, pingCount);
 		Assert.equals(7, lastValue);
@@ -41,7 +42,7 @@ class EventEmitterSignalTest extends Test
 
 	public function testSignalMutationDoesNotAffectCurrentEmitCycle():Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		var order:Array<String> = [];
 		var second:Void->Void = null;
 		var added = function():Void
@@ -55,20 +56,20 @@ class EventEmitterSignalTest extends Test
 		var first = function():Void
 		{
 			order.push("first");
-			emitter.off(PING, second);
-			emitter.prepend(PING, prepended);
-			emitter.on(PING, added);
+			emitter.events.off(PING, second);
+			emitter.events.on(PING, prepended, 1);
+			emitter.events.on(PING, added);
 		};
 		second = function():Void
 		{
 			order.push("second");
 		};
 
-		emitter.on(PING, first);
-		emitter.on(PING, second);
+		emitter.events.on(PING, first);
+		emitter.events.on(PING, second);
 
-		emitter.emit(PING);
-		emitter.emit(PING);
+		emitter.events.emit(PING);
+		emitter.events.emit(PING);
 
 		Assert.same(["first", "second", "prepended", "first", "added"], order);
 	}

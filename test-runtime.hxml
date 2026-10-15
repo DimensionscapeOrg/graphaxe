@@ -2,6 +2,7 @@
 -cp src
 -cp tests
 -lib lime
+-lib emitter
 -lib utest
 -D graphaxe_generated_project_runtime
 -D html5

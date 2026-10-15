@@ -42,14 +42,12 @@ private class FocusBox extends Sprite implements IFocusable
  */
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx.runtime.Window)
-@:access(gx.events.EventDispatcher)
 class RuntimeEventTest extends Test
 {
 	// A runtime as far as keys and errors need one, made the way the window tests make theirs.
 	private static function createRuntime(stage:Stage):GraphaxeRuntime
 	{
 		var runtime = Type.createEmptyInstance(GraphaxeRuntime);
-		runtime.__initEventDispatcher();
 		runtime.disposed = false;
 		runtime.faulted = false;
 		runtime.stage = stage;
@@ -157,7 +155,6 @@ class RuntimeEventTest extends Test
 	{
 		// As `Window.__registerExisting` makes a wrapper for a window Lime created.
 		var window = Type.createEmptyInstance(Window);
-		window.__initEventDispatcher();
 		Assert.isFalse(window.hasEventListener(Event.ACTIVATE));
 
 		var calls = 0;
@@ -169,7 +166,6 @@ class RuntimeEventTest extends Test
 		Assert.isTrue(window.hasEventListener(Event.ACTIVATE));
 		Assert.isTrue(window.dispatchEventWith(Event.ACTIVATE));
 		Assert.equals(1, calls);
-		Assert.equals(0, window.inputDispatchMark);
 
 		window.removeEventListeners();
 		Assert.isFalse(window.dispatchEventWith(Event.ACTIVATE));

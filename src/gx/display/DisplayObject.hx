@@ -209,15 +209,6 @@ class DisplayObject extends EventDispatcher
 	{
 		disposeFlattenedSnapshot();
 
-		if (_stage != null && hasEventListener(Event.ENTER_FRAME))
-		{
-			_stage.__removeEnterFrameListener(this);
-		}
-		if (_stage != null && hasEventListener(Event.RENDER))
-		{
-			_stage.__removeRenderListener(this);
-		}
-
 		if (_filter != null)
 		{
 			// Filters are attached render helpers, not owned child resources.
@@ -601,54 +592,35 @@ class DisplayObject extends EventDispatcher
 	public function dispatchBubbleEvent(event:Event):Void
 	{
 		if (event == null) return;
-		event.target = this;
+		event.setTarget(this);
 
 		var current:DisplayObject = this;
 		while (current != null)
 		{
-			event.currentTarget = current;
-			current.__invokeEvent(event);
-			if (event.get_stopsPropagation()) break;
+			event.setCurrentTarget(current);
+			current.dispatchLocal(event);
+			if (event.propagationStopped) break;
 			current = current.parent;
 		}
 	}
 
-	public override function getEventParent():gx.events.EventEmitter
+	/** @return The parent: a bubbling event goes on to it. */
+	public override function getEventParent():Null<emitter.Emitter>
 	{
 		return parent;
 	}
 
-	public override function addEventListener<T:Event>(type:EventType<T>, listener:T->Void):Void
+	// The stage calls an object for ENTER_FRAME and RENDER from its first listener of the type to its last, however
+	// they come and go (adding, removing, `removeEventListeners`, a `once` listener called).
+	private override function listenersChanged(type:String, present:Bool):Void
 	{
-		var eventType:String = type;
-		var hadEnterFrameListener = eventType == Event.ENTER_FRAME && hasEventListener(eventType);
-		var hadRenderListener = eventType == Event.RENDER && hasEventListener(eventType);
-		super.addEventListener(type, listener);
-
-		if (eventType == Event.ENTER_FRAME && !hadEnterFrameListener && hasEventListener(eventType))
+		if (type == Event.ENTER_FRAME)
 		{
-			updateEnterFrameRegistration(null);
+			updateEnterFrameRegistration(present ? null : _stage);
 		}
-		else if (eventType == Event.RENDER && !hadRenderListener && hasEventListener(eventType))
+		else if (type == Event.RENDER)
 		{
-			updateRenderRegistration(null);
-		}
-	}
-
-	public override function removeEventListener<T:Event>(type:EventType<T>, listener:T->Void):Void
-	{
-		var eventType:String = type;
-		var hadEnterFrameListener = eventType == Event.ENTER_FRAME && hasEventListener(eventType);
-		var hadRenderListener = eventType == Event.RENDER && hasEventListener(eventType);
-		super.removeEventListener(type, listener);
-
-		if (eventType == Event.ENTER_FRAME && hadEnterFrameListener && !hasEventListener(eventType))
-		{
-			updateEnterFrameRegistration(_stage);
-		}
-		else if (eventType == Event.RENDER && hadRenderListener && !hasEventListener(eventType))
-		{
-			updateRenderRegistration(_stage);
+			updateRenderRegistration(present ? null : _stage);
 		}
 	}
 

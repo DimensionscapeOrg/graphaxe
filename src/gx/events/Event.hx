@@ -1,9 +1,13 @@
 package gx.events;
 
 /**
- * Base event type used throughout Graphaxe.
+ * Base event type used throughout Graphaxe: Emitter's `emitter.Event`, with a payload in `data` and Graphaxe's
+ * event names.
+ *
+ * Its target, current target, bubbling, stopping and cancelling are Emitter's, so a listener written against
+ * `emitter.Event` takes Graphaxe's events too.
  */
-class Event
+class Event extends emitter.Event
 {
 	/** Dispatched when an object is added to a parent. */
 	public static inline var ADDED:EventType<Event> = "added";
@@ -62,29 +66,8 @@ class Event
 	/** Generic focus-out event type. */
 	public static inline var FOCUS_OUT:EventType<Event> = "focusOut";
 
-	/** Event type name. */
-	public var type(default, null):String;
-
-	/** Whether the event should bubble up the display tree. */
-	public var bubbles(default, null):Bool;
-
-	/** Whether the event exposes a cancelable default action. */
-	public var cancelable(default, null):Bool;
-
-	/** Whether a cancelable default action has been prevented. */
-	public var defaultPrevented(default, null):Bool;
-
 	/** Optional event payload. */
 	public var data:Dynamic;
-
-	/** Original event target. */
-	public var target:Dynamic;
-
-	/** Current dispatcher handling the event. */
-	public var currentTarget:Dynamic;
-
-	private var _stopsPropagation:Bool = false;
-	private var _stopsImmediatePropagation:Bool = false;
 
 	/**
 	 * Creates an event instance.
@@ -92,76 +75,46 @@ class Event
 	 * @param type Event type name.
 	 * @param bubbles Whether the event should bubble.
 	 * @param data Optional event payload.
+	 * @param cancelable Whether a listener may prevent the event's default action.
 	 */
 	public function new(type:String, bubbles:Bool = false, data:Dynamic = null, cancelable:Bool = false)
 	{
-		this.type = type;
-		this.bubbles = bubbles;
+		super(type, bubbles, cancelable);
 		this.data = data;
-		this.cancelable = cancelable;
-		this.defaultPrevented = false;
 	}
 
-	/** Stops propagation after the current dispatcher finishes its current listener. */
-	public function stopPropagation():Void
+	/** A copy to keep, with the same payload. */
+	public override function clone():emitter.Event
 	{
-		_stopsPropagation = true;
-	}
-
-	/** Stops propagation immediately and prevents any remaining listeners on the current dispatcher. */
-	public function stopImmediatePropagation():Void
-	{
-		_stopsPropagation = true;
-		_stopsImmediatePropagation = true;
-	}
-
-	/** Prevents the event's default action when the event is cancelable. */
-	public function preventDefault():Void
-	{
-		if (cancelable)
-		{
-			defaultPrevented = true;
-		}
-	}
-
-	/** @return Whether propagation has been stopped. */
-	public function get_stopsPropagation():Bool
-	{
-		return _stopsPropagation;
-	}
-
-	/** @return Whether immediate propagation has been stopped. */
-	public function get_stopsImmediatePropagation():Bool
-	{
-		return _stopsImmediatePropagation;
+		var event = new Event(type, bubbles, data, cancelable);
+		if (defaultPrevented) event.preventDefault();
+		event.target = target;
+		event.currentTarget = currentTarget;
+		return event;
 	}
 
 	@:allow(gx.events)
 	@:allow(gx.display)
 	private function reset(type:String, bubbles:Bool = false, data:Dynamic = null, cancelable:Bool = false):Event
 	{
+		reuse();
 		this.type = type;
 		this.bubbles = bubbles;
 		this.data = data;
 		this.cancelable = cancelable;
-		defaultPrevented = false;
-		target = null;
-		currentTarget = null;
-		_stopsPropagation = false;
-		_stopsImmediatePropagation = false;
 		return this;
 	}
 
 	@:allow(gx.events)
 	@:allow(gx.display)
-	private function setTarget(value:Dynamic):Void
+	private inline function setTarget(value:emitter.IEmitter):Void
 	{
 		target = value;
 	}
 
 	@:allow(gx.events)
 	@:allow(gx.display)
-	private function setCurrentTarget(value:Dynamic):Void
+	private inline function setCurrentTarget(value:emitter.IEmitter):Void
 	{
 		currentTarget = value;
 	}

@@ -154,8 +154,8 @@ class PointerEvent extends Event
 			if (chainElement.inputDispatchMark == dispatchMark) continue;
 
 			chainElement.inputDispatchMark = dispatchMark;
-			chainElement.__invokeEvent(this);
-			if (get_stopsPropagation()) break;
+			chainElement.dispatchLocal(this);
+			if (propagationStopped) break;
 		}
 
 		setTarget(previousTarget);

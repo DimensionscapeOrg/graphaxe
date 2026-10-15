@@ -805,8 +805,8 @@ class Window extends EventDispatcher
 			return existing;
 		}
 
+		// Made without its constructor: as a dispatcher it needs none.
 		var wrapper:Window = Type.createEmptyInstance(Window);
-		wrapper.__initEventDispatcher();
 		wrapper.application = application;
 		wrapper.nativeWindow = nativeWindow;
 		wrapper.runtime = runtime;

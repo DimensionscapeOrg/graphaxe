@@ -9,6 +9,7 @@
   "classPath": "src",
   "releasenote": "Graphaxe 1.0.0 release candidate 1: unified runtime, text/UI stack, typed asset pipeline, and Graphaxe CLI/workspace tooling.",
   "dependencies": {
-    "lime": "8.4.0"
+    "lime": "8.4.0",
+    "emitter": "2.0.0"
   }
 }

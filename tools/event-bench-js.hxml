@@ -1,4 +1,5 @@
 -cp src
 -cp tools
+-lib emitter
 -main EventEmitterBench
 -js .graphaxe/event-emitter-bench.js

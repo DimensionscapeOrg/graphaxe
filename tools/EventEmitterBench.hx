@@ -1,6 +1,6 @@
+import emitter.Emitter;
 import gx.events.Event;
 import gx.events.EventDispatcher;
-import gx.events.EventEmitter;
 import gx.events.EventType;
 import gx.events.Signal0;
 import gx.events.Signal1;
@@ -11,7 +11,7 @@ private typedef BenchCase = {
 	var runner:Int->Void;
 }
 
-private class BenchNode extends EventEmitter
+private class BenchNode extends EventDispatcher
 {
 	public var eventParent:BenchNode;
 
@@ -21,7 +21,7 @@ private class BenchNode extends EventEmitter
 		this.eventParent = eventParent;
 	}
 
-	public override function getEventParent():EventEmitter
+	public override function getEventParent():Null<Emitter>
 	{
 		return eventParent;
 	}
@@ -41,7 +41,7 @@ class EventEmitterBench
 
 	public static function main():Void
 	{
-		printLine("EventEmitter microbenchmark");
+		printLine("Event dispatcher microbenchmark");
 		printLine("target=" + targetName() + " warmup=" + WARMUP_ITERATIONS + " iterations=" + MEASURE_ITERATIONS + " runs=" + RUNS);
 		printLine("");
 
@@ -97,9 +97,9 @@ class EventEmitterBench
 
 	private static function buildSignal0Runner(listenerCount:Int):Int->Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		for (_ in 0...listenerCount) {
-			emitter.on(PING, function():Void
+			emitter.events.on(PING, function():Void
 			{
 				sink++;
 			});
@@ -108,16 +108,16 @@ class EventEmitterBench
 		return function(iterations:Int):Void
 		{
 			for (_ in 0...iterations) {
-				emitter.emit(PING);
+				emitter.events.emit(PING);
 			}
 		};
 	}
 
 	private static function buildSignal1Runner(listenerCount:Int):Int->Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		for (_ in 0...listenerCount) {
-			emitter.on(VALUE, function(value:Int):Void
+			emitter.events.on(VALUE, function(value:Int):Void
 			{
 				sink += value;
 			});
@@ -126,16 +126,16 @@ class EventEmitterBench
 		return function(iterations:Int):Void
 		{
 			for (_ in 0...iterations) {
-				emitter.emit(VALUE, 1);
+				emitter.events.emit(VALUE, 1);
 			}
 		};
 	}
 
 	private static function buildEventDispatchRunner(listenerCount:Int):Int->Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		for (_ in 0...listenerCount) {
-			emitter.on(CHANGE, function(event:Event):Void
+			emitter.events.on(CHANGE, function(event:Event):Void
 			{
 				if (event.currentTarget != null) sink++;
 			});
@@ -153,9 +153,9 @@ class EventEmitterBench
 
 	private static function buildEventDispatchWithRunner(listenerCount:Int):Int->Void
 	{
-		var emitter = new EventEmitter();
+		var emitter = new EventDispatcher();
 		for (_ in 0...listenerCount) {
-			emitter.on(CHANGE, function(event:Event):Void
+			emitter.events.on(CHANGE, function(event:Event):Void
 			{
 				if (event.currentTarget != null) sink++;
 			});
