@@ -1,0 +1,211 @@
+package cases.events;
+
+import gx.display.DisplayObject;
+import gx.display.Quad;
+import gx.display.Sprite;
+import gx.display.Stage;
+import gx.events.Event;
+import gx.events.MouseEvent;
+import gx.events.Pointer;
+import gx.events.PointerDeviceType;
+import gx.events.PointerEvent;
+import gx.events.PointerPhase;
+import gx.events.PointerProcessor;
+import gx.events.TouchEvent;
+import utest.Assert;
+import utest.Test;
+
+/**
+ * Pointer, touch and mouse input as `PointerProcessor` delivers it: up the chain of objects under the pointer,
+ * worked out once per pass, each object hearing a pass once, stoppable, and taking listeners added on the way.
+ */
+class InputEventDispatchTest extends Test
+{
+	private var stage:Stage;
+	private var container:Sprite;
+	private var quad:Quad;
+	private var processor:PointerProcessor;
+	private var log:Array<String>;
+
+	public function setup():Void
+	{
+		stage = new Stage(200, 200);
+		stage.name = "stage";
+		container = new Sprite();
+		container.name = "container";
+		quad = new Quad(50, 50);
+		quad.name = "quad";
+		quad.x = 10;
+		quad.y = 10;
+		container.addChild(quad);
+		stage.addChild(container);
+		processor = new PointerProcessor(stage);
+		log = [];
+	}
+
+	public function teardown():Void
+	{
+		processor.dispose();
+	}
+
+	private function record(label:String):Event->Void
+	{
+		return function(event:Event):Void
+		{
+			var target:DisplayObject = cast event.target;
+			var current:DisplayObject = cast event.currentTarget;
+			log.push(label + ":" + (target == null ? "null" : target.name) + ">" + (current == null ? "null" : current.name));
+		};
+	}
+
+	private function mouse(phase:PointerPhase, x:Float, y:Float):Void
+	{
+		processor.enqueue(0, phase, x, y, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0);
+		processor.advanceTime(0.016);
+	}
+
+	public function testPointerEventGoesUpFromTheObjectUnderThePointer():Void
+	{
+		var pointers = -1;
+		var found:Pointer = null;
+		quad.addEventListener(PointerEvent.POINTER, function(event:PointerEvent):Void
+		{
+			var carried:Array<Pointer> = cast event.data;
+			pointers = carried.length;
+			found = event.getPointer(quad, PointerPhase.BEGAN);
+		});
+		quad.addEventListener(PointerEvent.POINTER, record("quad"));
+		container.addEventListener(PointerEvent.POINTER, record("container"));
+		stage.addEventListener(PointerEvent.POINTER, record("stage"));
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		Assert.same(["quad:quad>quad", "container:quad>container", "stage:quad>stage"], log);
+		Assert.equals(1, pointers);
+		Assert.notNull(found);
+		Assert.equals(PointerDeviceType.MOUSE, found.deviceType);
+	}
+
+	public function testEachObjectHearsAPassOnce():Void
+	{
+		var quadPointer = 0;
+		var containerPointer = 0;
+		var quadTouch = 0;
+		var touches = -1;
+		quad.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void quadPointer++);
+		container.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void containerPointer++);
+		quad.addEventListener(TouchEvent.TOUCH, function(event:TouchEvent):Void
+		{
+			quadTouch++;
+			touches = event.touches.length;
+		});
+
+		// Two fingers on the same object in one pass.
+		processor.enqueue(1, PointerPhase.BEGAN, 20, 20, PointerDeviceType.TOUCH);
+		processor.enqueue(2, PointerPhase.BEGAN, 30, 30, PointerDeviceType.TOUCH);
+		processor.advanceTime(0.016);
+
+		Assert.equals(1, quadPointer);
+		Assert.equals(1, containerPointer);
+		Assert.equals(1, quadTouch);
+		Assert.equals(2, touches);
+
+		// And again on the next pass.
+		processor.enqueue(1, PointerPhase.MOVED, 22, 22, PointerDeviceType.TOUCH);
+		processor.enqueue(2, PointerPhase.MOVED, 32, 32, PointerDeviceType.TOUCH);
+		processor.advanceTime(0.016);
+		Assert.equals(2, quadPointer);
+		Assert.equals(2, containerPointer);
+		Assert.equals(2, quadTouch);
+	}
+
+	public function testStopPropagationEndsThePointerChain():Void
+	{
+		quad.addEventListener(PointerEvent.POINTER, function(event:PointerEvent):Void
+		{
+			log.push("quad");
+			event.stopPropagation();
+		});
+		quad.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void log.push("quad again"));
+		container.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void log.push("container"));
+		stage.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void log.push("stage"));
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		Assert.same(["quad", "quad again"], log);
+
+		// The next pass starts afresh.
+		log = [];
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.same(["quad", "quad again"], log);
+	}
+
+	public function testListenersChangedFurtherUpTheChainCountForTheSamePass():Void
+	{
+		// DropDown adds a stage listener from a pointer listener below it, and expects it to hear this very event.
+		var stageListener = function(_:PointerEvent):Void log.push("stage");
+		var containerListener = function(_:PointerEvent):Void log.push("container");
+		container.addEventListener(PointerEvent.POINTER, containerListener);
+		quad.addEventListener(PointerEvent.POINTER, function(_:PointerEvent):Void
+		{
+			log.push("quad");
+			stage.addEventListener(PointerEvent.POINTER, stageListener);
+			container.removeEventListener(PointerEvent.POINTER, containerListener);
+		});
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		Assert.same(["quad", "stage"], log);
+
+		log = [];
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.same(["quad", "stage"], log);
+	}
+
+	public function testMouseButtonEventsBubbleFromTheObjectUnderThePointer():Void
+	{
+		container.addEventListener(MouseEvent.MOUSE_DOWN, record("down"));
+		quad.addEventListener(MouseEvent.MOUSE_UP, record("up"));
+		container.addEventListener(MouseEvent.CLICK, record("click"));
+		var bubbles:Array<Bool> = [];
+		stage.addEventListener(MouseEvent.CLICK, function(event:MouseEvent):Void bubbles.push(event.bubbles));
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.same(["down:quad>container", "up:quad>quad", "click:quad>container"], log);
+		Assert.same([true], bubbles);
+	}
+
+	public function testRollEventsReachTheObjectsEnteredAndLeft():Void
+	{
+		var kept:Array<Event> = [];
+		var objects:Array<DisplayObject> = [quad, container, stage];
+		for (object in objects)
+		{
+			object.addEventListener(MouseEvent.ROLL_OVER, record("over " + object.name));
+			object.addEventListener(MouseEvent.ROLL_OUT, record("out " + object.name));
+			object.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent):Void kept.push(event));
+		}
+
+		mouse(PointerPhase.HOVER, 20, 20);
+		Assert.same(["over quad:quad>quad", "over container:quad>container", "over stage:quad>stage"], log);
+
+		// The chain hands the event back as it found it.
+		Assert.equals(3, kept.length);
+		Assert.isNull(kept[0].target);
+		Assert.isNull(kept[0].currentTarget);
+
+		// Out to the bare stage: the stage was never left.
+		log = [];
+		mouse(PointerPhase.HOVER, 150, 150);
+		Assert.same(["out quad:quad>quad", "out container:quad>container"], log);
+	}
+
+	public function testThePointerEventIsOneObjectAcrossPasses():Void
+	{
+		var kept:Array<PointerEvent> = [];
+		quad.addEventListener(PointerEvent.POINTER, function(event:PointerEvent):Void kept.push(event));
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.equals(2, kept.length);
+		Assert.equals(kept[0], kept[1]);
+	}
+}

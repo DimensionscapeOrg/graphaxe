@@ -70,6 +70,33 @@ class SelectionControlsTest extends Test
 		Assert.equals(1, list.selectedIndex);
 	}
 
+	public function testRecycledRowStillDispatchesOneTriggeredPerClick():Void
+	{
+		// A row taken back from the pool has its TRIGGERED listener added again; it must still run once.
+		var list = new List(new DataProvider(["a", "b", "c"]));
+		list.setSize(200.0, 200.0);
+		list.validate();
+		var firstRenderers:Array<ListItemRenderer<String>> = [for (renderer in list.activeRenderers) renderer];
+		list.dataProvider = new DataProvider<String>([]);
+		list.validate();
+		list.dataProvider = new DataProvider(["x", "y", "z"]);
+		list.validate();
+		var triggered = 0;
+		list.addEventListener(Event.TRIGGERED, function(_) triggered++);
+
+		var renderer:ListItemRenderer<String> = null;
+		for (candidate in list.activeRenderers)
+		{
+			if (candidate.index == 2) renderer = candidate;
+		}
+		Assert.notNull(renderer);
+		Assert.isTrue(firstRenderers.indexOf(renderer) >= 0);
+		renderer.dispatchEventWith(Event.TRIGGERED, true);
+
+		Assert.equals(1, triggered);
+		Assert.equals(2, list.selectedIndex);
+	}
+
 	public function testTabBarKeepsItsSelectionThroughDrawsAndRebuilds():Void
 	{
 		var tabs = new TabBar(new DataProvider(["A", "B", "C"]));
