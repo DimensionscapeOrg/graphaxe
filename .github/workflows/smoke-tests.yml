@@ -31,6 +31,7 @@ jobs:
           haxelib --always install dox --quiet
           haxelib --always install openfl --quiet
           haxelib --always install format --quiet
+          haxelib --always install emitter 2.0.0 --quiet
           haxelib --always install hxp --quiet
           # Lime's tools need hxcpp; install the release build, as Lime's own CI does.
           curl -sSL -o "$RUNNER_TEMP/hxcpp.zip" https://github.com/HaxeFoundation/hxcpp/releases/download/v4.3.45/hxcpp-4.3.45.zip

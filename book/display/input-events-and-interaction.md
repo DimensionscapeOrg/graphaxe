@@ -34,7 +34,11 @@ input system wrong?" but:
 
 ## The Everyday Event API
 
-At the lowest level, the API is intentionally small:
+Graphaxe's events are [Emitter](https://github.com/Dimensionscape/Emitter)'s: `EventDispatcher` extends
+`emitter.Emitter` and `Event` extends `emitter.Event`, adding a `data` payload. A listener added twice for the same
+type runs once, and listeners run in the order they were added. Emitter's own words (`on`, `once` and `off` with
+subscriptions, typed signals with `emit`) are on every dispatcher's `events`. At the lowest level, the API is
+intentionally small:
 
 - `addEventListener(...)`
 - `removeEventListener(...)`

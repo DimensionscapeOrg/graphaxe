@@ -18,13 +18,15 @@ It keeps the fast display-list workflow people expect from a 2D framework, but a
 
 - Haxe
 - Lime `8.4+`
+- Emitter `2.0+` (Graphaxe's events and signals are Emitter's)
 
-Graphaxe itself depends only on Lime:
+Graphaxe itself depends only on Lime and Emitter:
 
 ```json
 {
   "dependencies": {
-    "lime": "8.4.0"
+    "lime": "8.4.0",
+    "emitter": "2.0.0"
   }
 }
 ```
@@ -74,9 +76,10 @@ The repository includes a headless unit test suite based on `utest`, in two halv
   `tests/run-browser.js`. It needs Node 22 or later; set `CHROME_PATH` if the browser is not found.
 
 `haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4 (from Lime's git
-`develop` branch until it is on haxelib) and `utest`:
+`develop` branch until it is on haxelib), Emitter 2.0 and `utest`:
 
 ```bash
+haxelib --always install emitter
 haxelib --always install utest
 ```
 

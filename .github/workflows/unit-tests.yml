@@ -31,6 +31,7 @@ jobs:
           git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime f67e27d58531868a2a9e7c45914f84263043278a
           git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
           haxelib dev lime "$RUNNER_TEMP/lime"
+          haxelib --always install emitter 2.0.0 --quiet
           haxelib --always install utest 1.13.2 --quiet
 
       - name: Run profiler unit tests
