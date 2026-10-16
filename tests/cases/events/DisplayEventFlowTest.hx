@@ -37,8 +37,8 @@ class DisplayEventFlowTest extends Test
 	{
 		return function(event:Event):Void
 		{
-			var target:DisplayObject = cast event.target;
-			var current:DisplayObject = cast event.currentTarget;
+			var target:DisplayObject = event.target;
+			var current:DisplayObject = event.currentTarget;
 			log.push(label + ":" + target.name + ">" + current.name);
 		};
 	}
@@ -199,7 +199,7 @@ class DisplayEventFlowTest extends Test
 			if (object == middle) continue;
 			object.addEventListener(Event.CHANGE, function(event:Event):Void
 			{
-				var target:DisplayObject = cast event.target;
+				var target:DisplayObject = event.target;
 				received.push(target.name);
 				payloads.push(event.data);
 			});

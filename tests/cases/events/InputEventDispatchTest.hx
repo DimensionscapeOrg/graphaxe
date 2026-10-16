@@ -52,8 +52,8 @@ class InputEventDispatchTest extends Test
 	{
 		return function(event:Event):Void
 		{
-			var target:DisplayObject = cast event.target;
-			var current:DisplayObject = cast event.currentTarget;
+			var target:DisplayObject = event.target;
+			var current:DisplayObject = event.currentTarget;
 			log.push(label + ":" + (target == null ? "null" : target.name) + ">" + (current == null ? "null" : current.name));
 		};
 	}

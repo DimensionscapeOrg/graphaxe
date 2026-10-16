@@ -67,8 +67,8 @@ class RuntimeEventTest extends Test
 		var log:Array<String> = [];
 		var record = function(event:KeyboardEvent):Void
 		{
-			var target:DisplayObject = cast event.target;
-			var current:DisplayObject = cast event.currentTarget;
+			var target:DisplayObject = event.target;
+			var current:DisplayObject = event.currentTarget;
 			log.push(target.name + ">" + current.name + ":" + event.keyCode);
 		};
 		first.addEventListener(KeyboardEvent.KEY_DOWN, record);
