@@ -173,6 +173,40 @@ class StageFrameEventTest extends Test
 		Assert.same(["first", "second"], calls);
 	}
 
+	public function testEveryWayOfAddingOrRemovingAListenerKeepsTheRegistry():Void
+	{
+		var sprite = new Sprite();
+		stage.addChild(sprite);
+		var calls = 0;
+		var listener = function(_:Event):Void calls++;
+
+		// removeEventListeners, for every type or for one.
+		sprite.addEventListener(Event.ENTER_FRAME, listener);
+		sprite.removeEventListeners();
+		Assert.equals(0, frame());
+		sprite.addEventListener(Event.ENTER_FRAME, listener);
+		sprite.removeEventListeners(Event.ENTER_FRAME);
+		Assert.equals(0, frame());
+
+		// A subscription cancelled, and a listener with a priority.
+		var subscription = sprite.events.on(Event.ENTER_FRAME, listener, 5);
+		Assert.equals(1, frame());
+		subscription.cancel();
+		Assert.equals(0, frame());
+
+		// A listener for one frame only.
+		sprite.events.once(Event.ENTER_FRAME, listener);
+		Assert.equals(1, frame());
+		Assert.equals(0, frame());
+		Assert.equals(2, calls);
+
+		// RENDER too.
+		sprite.addEventListener(Event.RENDER, listener);
+		Assert.equals(1, stage._renderListeners.length);
+		sprite.removeEventListeners();
+		Assert.equals(0, stage._renderListeners.length);
+	}
+
 	public function testRenderReachesAnObjectFromItsFirstListenerToItsLast():Void
 	{
 		var container = new Sprite();

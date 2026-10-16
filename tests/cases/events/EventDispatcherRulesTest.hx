@@ -285,4 +285,28 @@ class EventDispatcherRulesTest extends Test
 		dispatcher.dispatchEventWith(Event.CHANGE);
 		Assert.equals(1, calls);
 	}
+
+	public function testAListenerForEmittersEventsHearsGraphaxeEvents():Void
+	{
+		var dispatcher = new EventDispatcher();
+		var heard:emitter.Event = null;
+		dispatcher.addEventListener(emitter.Event.CHANGE, function(event:emitter.Event):Void heard = event);
+
+		var event = new Event(Event.CHANGE, false, "payload");
+		dispatcher.dispatchEvent(event);
+		Assert.equals(event, heard);
+	}
+
+	public function testCloneKeepsThePayload():Void
+	{
+		var event = new Event(Event.CHANGE, true, "payload", true);
+		event.preventDefault();
+		var copy:Event = cast event.clone();
+		Assert.notEquals(event, copy);
+		Assert.equals(Event.CHANGE, copy.type);
+		Assert.isTrue(copy.bubbles);
+		Assert.isTrue(copy.cancelable);
+		Assert.isTrue(copy.defaultPrevented);
+		Assert.equals("payload", copy.data);
+	}
 }
