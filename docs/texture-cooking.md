@@ -109,14 +109,19 @@ compressed allocation, while WebGL 2 BC7 uploads match an eager GPU-rendered ref
 suite reports missing contexts/extensions explicitly instead of claiming GPU coverage on them.
 The verified browser run exercised BC7 (not ASTC); descriptor/queue tests also run without a GPU.
 
+GXE's compressed admission uses the same optional array-preparation transport with frozen CPU
+block payloads, format/mip/alpha compatibility, exact block-byte budgets, cancellation and atomic
+publication. Compatible arrays are never decoded to pack. Native BC7 UNORM/sRGB tests cover one,
+partial and full authored mip chains; WebGL 2 also exercises staged compressed array uploads.
+GPU-only streamed sources still lack the required copy/reload transport and remain excluded.
+
 ## Remaining work
 
 1. Integrate an incremental PNG decoder once its supported codec contract is established. Preserve
    the [bounded-RAM invariants](texture-streaming-design.md). Separately
    schedule blocking reads/decoding off the render thread when supported.
-2. Compressed-aware GXE admission using existing compatible GX array families. The engine currently
-   excludes compressed textures; remove that exclusion only after format/mip/alpha compatibility,
-   reservation/accounting, cancellation, and publication are covered. Do not decompress to pack.
+2. Compatible compressed GPU-copy/reload transport for GPU-only streamed backings; do not fabricate
+   CPU levels, read back entire payloads, or decompress merely to gain admission.
 3. Measured PNG/cooked/compressed comparisons for representative content: encoded size, CPU time,
    peak staging, upload bandwidth, GPU bytes, and draw calls. No unconditional performance claim.
 4. Authored raw GPU mip-chain integration and lossless per-level supercompression through a supported

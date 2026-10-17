@@ -71,7 +71,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ICompressedTextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
 	public var batchShaderObserver:gx.rendering.IBatchShaderObserver;
 	/** Successful standard-batch lazy/prepared creations; not all backend shaders. */
@@ -783,6 +783,13 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if(isFrameActive())throw new StateError("Array preparation cancellation must occur outside rendering.");
 		releaseTextureArrayHandle(family);
 	}
+	public function supportsCompressedTextureArray(data:TextureData):Bool {
+		if (!textureArraysSupported || !immutableTextureStorageSupported || !gx.textures.TexturePayloadSnapshot.canBorrow(data) || !data.isCompressed()) return false;
+		#if (js && html5)
+		if (data.compressed.family==PackedTextureVariantFamily.BC7 && ((data.width & 3)!=0 || (data.height & 3)!=0)) return false;
+		#end
+		return data.compressed.family==PackedTextureVariantFamily.BC7 ? blockUploadBC7Supported : blockUploadASTCSupported;
+	}
 	public function prepareTextureArray(family:TextureArrayFamily,maxUploadBytes:Int):gx.textures.TextureArrayPreparationStep {
 		if(isFrameActive())throw new StateError("Array preparation must occur outside rendering.");
 		if(maxUploadBytes<0)throw new ArgumentError("Array preparation budget must be non-negative.");
@@ -800,18 +807,27 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 		if(handle==null) {
 			var plan=new gx.textures._internal.TextureArrayPreparation(family);
-			if(maxUploadBytes<family.width*4)return new gx.textures.TextureArrayPreparationStep(false);
+			if (family.isCompressedFamily()) for (data in plan.sources) if (data!=null && !supportsCompressedTextureArray(data))
+				throw new RenderError("Compressed staged arrays are unsupported for this format/layout.");
+			if(maxUploadBytes<plan.minimumRowBytes)return new gx.textures.TextureArrayPreparationStep(false);
 			var nativeTexture=GL.createTexture();drainGlErrors();
 			bindTexture0(nativeTexture,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
-			configureArrayTextureSampling(family.width,family.height,false,false);
-			glTexImage3DCompat(GL.TEXTURE_2D_ARRAY,0,getArrayTextureInternalFormat(),family.width,family.height,family.layerCount,0,GL.RGBA,GL.UNSIGNED_BYTE,null);
+			configureArrayTextureSampling(family.width,family.height,family.mipMapping,false);
+			if (family.isCompressedFamily()) {
+				GL.texStorage3D(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount,family.compressedInternalFormat,family.width,family.height,family.layerCount);
+				GL.texParameteri(GL.TEXTURE_2D_ARRAY,GL.TEXTURE_MAX_LEVEL,family.compressedMipLevelCount-1);
+			} else glTexImage3DCompat(GL.TEXTURE_2D_ARRAY,0,getArrayTextureInternalFormat(),family.width,family.height,family.layerCount,0,GL.RGBA,GL.UNSIGNED_BYTE,null);
 			var error=GL.getError();
+			if (error==GL.NO_ERROR && family.isCompressedFamily()) {
+				var immutable:Dynamic=GL.getTexParameter(GL.TEXTURE_2D_ARRAY,0x912F);
+				if (immutable!=true && immutable!=1) error=GL.INVALID_OPERATION;
+			}
 			if(error!=GL.NO_ERROR) { GL.deleteTexture(nativeTexture);invalidateRenderStateCache();throw new RenderError("Array preparation allocation failed: "+error); }
-			handle=createTextureHandle(nativeTexture,family.width,family.height,false,false,false,GL.TEXTURE_2D_ARRAY,family.layerCount);
+			handle=createTextureHandle(nativeTexture,family.width,family.height,family.mipMapping,false,false,GL.TEXTURE_2D_ARRAY,family.layerCount);
 			handle.preparation=plan;handle.layerSources=plan.sources.copy();
 			handle.layerRevisions=[for(_ in plan.sources)-1];textureArrayHandles.set(family,handle);
 			for(data in plan.sources)if(data!=null)data.__registerContext(this);
-			allocated=family.width*1.0*family.height*family.layerCount*4;
+			allocated=plan.byteLength;
 			textureMemory.set(handle,1,allocated);
 			// Allocation and transfer are deliberately separate scheduling units.
 			return new gx.textures.TextureArrayPreparationStep(false,0,allocated);
@@ -821,12 +837,24 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
 		var region=plan.next(maxUploadBytes);
 		while(region!=null) {
-			var rect=region.rect,bytes=UInt8Array.fromBytes(region.data.__pixelRegionBytes(rect));
-			glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY,0,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1,GL.RGBA,GL.UNSIGNED_BYTE,bytes);
+			var rect=region.rect;
+			if (family.isCompressedFamily()) {
+				var view=UInt8Array.fromBytes(region.bytes,region.byteOffset,region.byteLength);
+				#if (js && html5)
+				GL.compressedTexSubImage3DWEBGL(GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,
+					Std.int(rect.width),Std.int(rect.height),1,family.compressedInternalFormat,view);
+				#else
+				GL.compressedTexSubImage3D(GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,
+					Std.int(rect.width),Std.int(rect.height),1,family.compressedInternalFormat,region.byteLength,DataPointer.fromArrayBufferView(view));
+				#end
+			} else {
+				var bytes=UInt8Array.fromBytes(region.data.__pixelRegionBytes(rect));
+				glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY,0,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1,GL.RGBA,GL.UNSIGNED_BYTE,bytes);
+			}
 			var error=GL.getError();
 			if(error!=GL.NO_ERROR) { releaseTextureArrayHandle(family);throw new RenderError("Array preparation upload failed: "+error); }
-			plan.acknowledge(region);uploaded+=bytes.length;textureUploadCount++;
-			if(plan.rows[region.layer]==family.height)handle.layerRevisions[region.layer]=region.revision;
+			plan.acknowledge(region);uploaded+=region.byteLength;textureUploadCount++;
+			if(plan.layerComplete(region.layer))handle.layerRevisions[region.layer]=region.revision;
 			region=plan.next(maxUploadBytes-uploaded);
 		}
 		var complete=plan.complete;
@@ -5398,6 +5426,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
 			}
 
+			configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
 			for (levelIndex in 0...payload.levels.length)
 			{
 				var level = payload.levels[levelIndex];
@@ -5455,6 +5484,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
 			}
 
+			configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
 			for (levelIndex in 0...payload.levels.length)
 			{
 				var level = payload.levels[levelIndex];
@@ -5549,6 +5579,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		bindTexture0(nativeTexture, false, GL.TEXTURE_2D_ARRAY);
 		GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
 		configureArrayTextureSampling(family.width, family.height, family.mipMapping, false);
+		if (compressedFamily) configureCompressedMipRange(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount);
 		var samplingError = GL.getError();
 		if (samplingError != GL.NO_ERROR)
 		{
@@ -8014,6 +8045,15 @@ void main() {
 			case ARRAY_SHADER_FLAVOR_GLES3: "glsl300es";
 			case ARRAY_SHADER_FLAVOR_GL3: "glsl130";
 			default: "legacy-extension";
+		}
+	}
+
+	private function configureCompressedMipRange(target:Int,count:Int):Void {
+		// Partial authored chains are complete only up to their declared last level.
+		switch (detectedGLProfile) {
+			case GLProfile.WEBGL2, GLProfile.OPENGLES3, GLProfile.OPENGL3:
+				GL.texParameteri(target,GL.TEXTURE_MAX_LEVEL,count-1);
+			case _:
 		}
 	}
 

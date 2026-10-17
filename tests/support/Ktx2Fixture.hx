@@ -36,7 +36,7 @@ class Ktx2Fixture
 	/** Known-color BC7 mode-six blocks, not a production image encoder. Odd endpoints share P=1.
 	 * Layout: Khronos Data Format Specification, BPTC mode table and endpoint ordering.
 	 */
-	public static function bc7Colors(width:Int, height:Int, levels:Int = 1, srgb:Bool = false):Bytes
+	public static function bc7Colors(width:Int, height:Int, levels:Int = 1, srgb:Bool = false, colorPhase:Int = 0):Bytes
 	{
 		var bytes = rgba(width, height, levels, srgb ? 146 : 145);
 		for (level in 0...levels)
@@ -51,7 +51,7 @@ class Ktx2Fixture
 					for (i in 0...count) { var p = bit++; if ((value & (1 << i)) != 0) bytes.set(p >> 3, bytes.get(p >> 3) | (1 << (p & 7))); }
 				}
 				put(64, 7); // Mode 6: one subset, RGBA endpoints, four-bit indices.
-				for (value in [65 + (block % 3) * 32, 129, 193 - (block % 3) * 32, 255])
+				for (value in [65 + ((block + colorPhase) % 3) * 32, 129, 193 - ((block + colorPhase) % 3) * 32, 255])
 				{ put(value >> 1, 7); put(value >> 1, 7); }
 				put(1, 1); put(1, 1); // Equal endpoints; all-zero interpolation indices.
 			}

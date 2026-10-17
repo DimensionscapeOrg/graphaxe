@@ -27,6 +27,8 @@ class TexturePlacement {
 	private var requiresFamilyConsent:Bool;
 	private var releaseFamily:TextureArrayFamily;
 	private var releaseLayer:Int;
+	private var compressedSource:TexturePayloadSnapshot;
+	private var compressedBacking:TexturePayloadSnapshot;
 	/** Prepares an unpublished placement for a payload in a caller-owned family that will be
 	 * released by publishBatch. No producer permission is changed. Still invalid until release.
 	 */
@@ -73,13 +75,20 @@ class TexturePlacement {
 	public function new(source:TextureData, backing:Texture, region:gx.math.Rectangle, ?invalidateScene:Void->Void, ?releasedFamily:TextureArrayFamily) {
 		if (source == null || source.disposed || (source.arrayFamily != null && !source.allowFamilyPlacement && source.arrayFamily!=releasedFamily) || backing == null || backing.data == null
 			|| backing.data.disposed || backing.data == source || backing.data.placement != null || region == null
-			|| source.isRenderTarget() || source.isCompressed() || source.usesMipMapping()
-			|| backing.data.isRenderTarget() || backing.data.isCompressed() || backing.data.usesMipMapping()
+			|| source.isRenderTarget() || (!source.isCompressed() && source.usesMipMapping())
+			|| backing.data.isRenderTarget() || (!backing.data.isCompressed() && backing.data.usesMipMapping())
 			|| source.premultipliedAlpha != backing.data.premultipliedAlpha
 			|| !Math.isFinite(region.x) || !Math.isFinite(region.y) || !Math.isFinite(region.width) || !Math.isFinite(region.height)
 			|| region.width != source.width || region.height != source.height || region.x < 0 || region.y < 0
 			|| region.right > backing.data.width || region.bottom > backing.data.height)
 			throw new gx.errors.ArgumentError("Texture placement requires a live, same-alpha, unscaled complete payload region.");
+		if (source.isCompressed() || backing.data.isCompressed()) {
+			if (!source.isCompressed() || !backing.data.isCompressed() || region.x!=0 || region.y!=0
+				|| !TexturePayloadSnapshot.canBorrow(source) || !TexturePayloadSnapshot.canBorrow(backing.data)
+				|| TexturePayloadSnapshot.layoutKey(source)!=TexturePayloadSnapshot.layoutKey(backing.data))
+				throw new gx.errors.ArgumentError("Compressed placements require identical complete format/mip layouts; atlas repacking is unsupported.");
+			compressedSource=new TexturePayloadSnapshot(source); compressedBacking=new TexturePayloadSnapshot(backing.data);
+		}
 		this.source=source; this.backing=backing; revision=source.contentRevision; width=source.width; height=source.height;
 		this.invalidateScene=invalidateScene;
 		releaseFamily=releasedFamily;releaseLayer=source.arrayFamilyLayer;
@@ -97,7 +106,7 @@ class TexturePlacement {
 		&& source.width==width && source.height==height && source.automaticBatching
 		&& backing.data != null && !backing.data.disposed && backing.data.placement==null
 		&& backing.data.width==backingWidth && backing.data.height==backingHeight
-		&& !source.isRenderTarget() && !source.isCompressed() && !source.usesMipMapping()
+		&& !source.isRenderTarget() && (compressedSource!=null ? compressedSource.matches() && compressedBacking.matches() : !source.isCompressed() && !source.usesMipMapping())
 		&& (source.options==null || (!source.options.repeat && !source.options.forcePotTexture && !source.options.optimizeForRenderToTexture))
 		&& source.premultipliedAlpha==backing.data.premultipliedAlpha;
 	/** Does not dispose the source or page. */

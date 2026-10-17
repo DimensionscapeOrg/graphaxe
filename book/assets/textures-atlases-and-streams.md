@@ -262,8 +262,19 @@ chain. Indexed levels must preserve their logical aspect ratio (odd dimensions c
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
 GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.
 
-GXE automatic placement still excludes compressed textures. GX's explicit compatible compressed
-array families remain available; do not assume cooking/compression also enables engine promotion.
+GXE can automatically place compatible retained CPU BC7/ASTC payloads in staged compressed
+arrays when actual workload evidence justifies it. Formats, block sizes, alpha and authored mip
+layouts must match; budgets use compressed block bytes. GXE never decompresses to pack or sends
+compressed sources through the CPU atlas lane. GPU-only streamed backings still require a
+separate compatible GPU-copy/reload transport and remain excluded from automatic admission.
+
+GX exposes the format capability through `ICompressedTextureArrayPreparationContext`, extending
+the existing row-preparation transport. `TexturePayloadSnapshot` freezes CPU buffer/layout
+identity without copying blocks. `TextureReplica` can borrow those buffers and `TexturePlacement`
+accepts only identical, complete compressed replacements. These primitives impose no GX policy.
+Direct users must preserve the source until the preparation completes and publish only afterward;
+mutating bytes in place requires a content revision. Partial authored mip chains retain their
+declared last level rather than relying on nonexistent smaller mips.
 
 That is a very strong pattern for menus, help screens, or any content where likely demand can be
 predicted slightly ahead of time.
