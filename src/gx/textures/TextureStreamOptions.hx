@@ -11,6 +11,10 @@ import gx.errors.ArgumentError;
  */
 class TextureStreamOptions
 {
+	/** Prefer source-backed RGBA8 KTX2 strip uploads when runtime/source/backend support them. */
+	public var chunkedUploads:Bool = true;
+	/** Optional explicit shared owner. Caller advances/disposes it; otherwise the supplied runtime owns one. */
+	public var uploadQueue:TextureUploadQueue;
 	/** Default texture creation options applied to file-backed and snapshot-backed levels. */
 	public var defaultTextureOptions:TextureOptions;
 	/** Maximum number of resident entries the stream should keep before evicting LRU entries. */
@@ -46,7 +50,8 @@ class TextureStreamOptions
 	/** @return Deep copy of this options bag. */
 	public function clone():TextureStreamOptions
 	{
-		return new TextureStreamOptions(maxResidentEntries, maxResidentBytes, mode, progressiveLoading,
+		var result = new TextureStreamOptions(maxResidentEntries, maxResidentBytes, mode, progressiveLoading,
 			defaultTextureOptions != null ? defaultTextureOptions.clone() : null);
+		result.chunkedUploads = chunkedUploads; result.uploadQueue = uploadQueue; return result;
 	}
 }

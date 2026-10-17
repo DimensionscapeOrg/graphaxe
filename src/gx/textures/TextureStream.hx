@@ -12,6 +12,7 @@ import gx.events.EventDispatcher;
 import gx.events.TextureStreamEvent;
 import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
+import gx.textures.TextureUploadQueue.TextureUploadTicket;
 
 /**
  * Real texture-residency manager for whole textures and multi-level texture variants.
@@ -117,7 +118,8 @@ class TextureStream extends EventDispatcher
 	/**
 	 * Registers one indexed KTX2 mip as a source resolution. Register the desired levels before
 	 * requesting the entry. Only that level's payload is read; native file sources need no whole
-	 * encoded-file buffer. The selected level is retained/uploaded whole, not strip-uploaded.
+	 * encoded-file buffer. With a runtime/shared upload queue, supported raw RGBA8 sources use
+	 * bounded strip uploads; other paths retain/upload the selected payload whole.
 	 */
 	public function addKtx2Level(id:String, path:String, mipLevel:Int, ?logicalWidth:Float, ?logicalHeight:Float, ?textureOptions:TextureOptions):Texture
 	{
@@ -210,9 +212,11 @@ class TextureStream extends EventDispatcher
 	{
 		ensureActive();
 		var entry = entries.get(id);
-		if (entry == null || !entry.resident) return false;
+		if (entry == null) return false;
 		if (entry.requestCount > 0) return false;
-		return releaseResident(entry, true, TextureResourceChangeType.EVICTED);
+		var cancelled = cancelPendingUpload(entry);
+		if (cancelled) entry.prefetchLevel = -1;
+		return releaseResident(entry, true, TextureResourceChangeType.EVICTED) || cancelled;
 	}
 
 	/** Returns the entry registered under `id`, or `null` when unknown. */
@@ -385,6 +389,7 @@ class TextureStream extends EventDispatcher
 		{
 			entry.requestCount = 0;
 			entry.requestedLevel = -1;
+			if (entry.prefetchLevel < 0) cancelPendingUpload(entry);
 		}
 		dispatchChange(TextureResourceChangeType.REQUEST_UPDATED, entry);
 		if (options.mode == TextureStreamMode.AUTOMATIC) enforceBudget();
@@ -429,6 +434,7 @@ class TextureStream extends EventDispatcher
 		}
 
 		entry.residentOwner = loaded.owner;
+		entry.residentUpload = loaded.upload;
 		entry.resident = true;
 		entry.residentLevel = sourceLevel;
 		entry.residentBytes = loaded.bytes;
@@ -587,12 +593,14 @@ class TextureStream extends EventDispatcher
 		// A `null` owner marks a backing texture the stream does not own (for example an
 		// `AssetManager`-owned asset-ref texture). Those are reclaimed only by their real owner, so
 		// disposing here would double-free. Only dispose stream-owned backing textures.
-		if (loaded.owner != null) loaded.owner.dispose();
+		if (loaded.upload != null) loaded.upload.cancel();
+		else if (loaded.owner != null) loaded.owner.dispose();
 	}
 
 	private function disposeSource(source:TextureStreamSource):Void
 	{
 		if (source == null) return;
+		if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
 		if (assetManager != null && source.tempName != null)
 		{
 			assetManager.removeBitmapData(source.tempName, false);
@@ -823,8 +831,44 @@ class TextureStream extends EventDispatcher
 				var texture:Texture = null;
 				try
 				{
-					var reader = new Ktx2Reader(input);
+					var queue = options.chunkedUploads ? options.uploadQueue : null;
+					if (queue == null && options.chunkedUploads && runtime != null
+						&& Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)) queue = runtime.textureUploads;
+					var reader = new Ktx2Reader(input, queue != null ? queue.metadataBytes : 1048576);
 					var index = source.containerLevel >= 0 ? source.containerLevel : 0;
+					if (queue != null && input.streaming && reader.family == gx.assets.PackedTextureVariantFamily.RAW
+						&& !source.textureOptions.mipMapping && !source.textureOptions.repeat && !source.textureOptions.forcePotTexture
+						&& !source.textureOptions.optimizeForRenderToTexture)
+					{
+						var entry = entries.get(source.debugId);
+						if (source.logicalWidth <= 0) source.logicalWidth = reader.width / source.textureOptions.scale;
+						if (source.logicalHeight <= 0) source.logicalHeight = reader.height / source.textureOptions.scale;
+						if (entry != null) applyLogicalSize(entry, source.logicalWidth, source.logicalHeight);
+						var ticket:TextureUploadTicket = null;
+						ticket = queue.enqueueParsedKtx2(input, reader, index, source.textureOptions, function(completed)
+						{
+							source.pendingUpload = null;
+							onComplete(new TextureStreamLoadedTexture(null, completed.texture, completed.spec.byteLength, completed));
+						}, function(error)
+						{
+							source.pendingUpload = null; onError(error);
+						}, function()
+						{
+							if (disposed || entries.get(source.debugId) != entry) return;
+							if (entry.residentUpload == ticket) releaseResident(entry, true, TextureResourceChangeType.EVICTED);
+							if (source.pendingUpload == ticket)
+							{
+								source.pendingUpload = null; entry.loadingToken++; entry.loading = false; entry.loadingLevel = -1;
+								if (loadingCount > 0) loadingCount--;
+							}
+							ensureEntryTarget(entry);
+						}, source.logicalWidth, source.logicalHeight);
+						source.pendingUpload = ticket;
+						if (entry != null) entry.loadPath = "rgba8-strips";
+						return;
+					}
+					var fallbackEntry = entries.get(source.debugId);
+					if (fallbackEntry != null) fallbackEntry.loadPath = "whole-payload";
 					var resolved = source.textureOptions.clone();
 					if (source.containerLevel >= 0)
 					{
@@ -940,6 +984,7 @@ class TextureStream extends EventDispatcher
 			target.frame = source.frame != null ? source.frame.clone() : null;
 			target.rotated = source.rotated;
 		}
+		if (runtime != null) runtime.__invalidateStreamBacking();
 	}
 
 	private function reindexEntries():Void
@@ -973,7 +1018,8 @@ class TextureStream extends EventDispatcher
 		var previousBytes = entry.residentBytes;
 		var source = getSource(entry.id, previousResidentLevel);
 
-		if (source != null)
+		if (entry.residentUpload != null) entry.residentUpload.cancel();
+		else if (source != null)
 		{
 			switch (source.kind)
 			{
@@ -990,6 +1036,7 @@ class TextureStream extends EventDispatcher
 		}
 
 		entry.residentOwner = null;
+		entry.residentUpload = null;
 		entry.resident = false;
 		entry.residentLevel = -1;
 		entry.residentBytes = 0;
@@ -1006,6 +1053,7 @@ class TextureStream extends EventDispatcher
 	{
 		var entry = entries.get(id);
 		if (entry == null) return;
+		cancelPendingUpload(entry);
 
 		if (entry.loading)
 		{
@@ -1076,6 +1124,7 @@ class TextureStream extends EventDispatcher
 		if (source == null) throw new StateError("TextureStream entry `" + entry.id + "` does not have level " + sourceLevel + ".");
 
 		entry.loading = true;
+		entry.loadPath = "whole-payload";
 		entry.loadingLevel = sourceLevel;
 		entry.loadingToken = ++tokenSeed;
 		loadingCount++;
@@ -1114,6 +1163,18 @@ class TextureStream extends EventDispatcher
 		}
 	}
 
+	private function cancelPendingUpload(entry:TextureStreamEntry):Bool
+	{
+		if (!entry.loading) return false;
+		var source = getSource(entry.id, entry.loadingLevel);
+		if (source == null || source.kind != PATH || Path.extension(source.path).toLowerCase() != "ktx2"
+			|| !options.chunkedUploads || (options.uploadQueue == null && runtime == null)) return false;
+		if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
+		entry.loadingToken++; entry.loading = false; entry.loadingLevel = -1;
+		if (loadingCount > 0) loadingCount--;
+		return true;
+	}
+
 	private function touchEntry(entry:TextureStreamEntry):Void
 	{
 		entry.lastTouchTick = ++touchTickSeed;
@@ -1142,6 +1203,7 @@ private enum TextureStreamSourceKind
 
 private class TextureStreamSource
 {
+	public var pendingUpload:TextureUploadTicket;
 	public var containerLevel:Int = -1;
 	public var debugId:String;
 	public var estimatedBytes:Int = 0;
@@ -1169,6 +1231,7 @@ private class TextureStreamSource
 
 private class TextureStreamLoadedTexture
 {
+	public var upload:TextureUploadTicket;
 	public var bytes(default, null):Int;
 
 	/**
@@ -1182,8 +1245,9 @@ private class TextureStreamLoadedTexture
 	/** Texture to bind to the entry's published handle. May be a view that shares `owner`'s data. */
 	public var texture(default, null):Texture;
 
-	public function new(owner:Texture, texture:Texture, bytes:Int)
+	public function new(owner:Texture, texture:Texture, bytes:Int, ?upload:TextureUploadTicket)
 	{
+		this.upload = upload;
 		this.owner = owner;
 		this.texture = texture;
 		this.bytes = bytes;

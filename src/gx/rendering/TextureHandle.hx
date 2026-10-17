@@ -21,6 +21,8 @@ class TextureHandle
 	public var preparation:gx.textures._internal.TextureArrayPreparation;
 	/** Single-page explicit preparation; ordinary sampling must not implicitly finish it. */
 	public var pixelPreparation:gx.textures._internal.TexturePixelPreparation;
+	/** Source-backed upload is incomplete; sampling must never implicitly complete it. */
+	public var uploadPending:Bool = false;
 	/** Lazily allocated only for explicit in-place layer preparation. Pending layers are not sampled. */
 	public var layerPreparations:haxe.ds.ObjectMap<gx.textures.TextureData, gx.textures._internal.TextureLayerPreparation>;
 

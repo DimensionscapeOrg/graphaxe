@@ -24,6 +24,9 @@ class TextureData
 	public var compressed(default, null):CompressedTextureData;
 	/** Whether the payload has been disposed. */
 	public var disposed(default, null):Bool = false;
+	/** Source-backed GPU-only storage. Its owner must reload it after context loss. */
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	public var uploadOnly(default, null):Bool = false;
 	/** Permission for higher-level residency management. GX itself applies no policy. */
 	public var automaticBatching(default, set):Bool = true;
 	private function set_automaticBatching(value:Bool):Bool {

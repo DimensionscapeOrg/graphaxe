@@ -32,14 +32,28 @@ describe storage; supporting KTX2 does not introduce a Vulkan backend dependency
   back. No format is decoded to RGBA merely to gain batching eligibility.
 - `TextureStream.addKtx2Level` reads a requested resolution only. Existing tokens prevent stale
   publication; a delayed source after cancellation is closed before any payload read. Load failure
-  preserves the previous backing. Published pixels/blocks use normal TextureData upload/recovery.
+  preserves the previous backing. Streaming file sources on the GL/runtime strip path publish a
+  GPU-only backing; compatibility paths retain the existing whole-payload upload/recovery.
 - Raw authored mip chains are not silently treated as generated GPU mips. Raw eager loading uses
   level zero; explicit level streaming uses one mip. Compressed eager loading retains its mip chain.
 - Raw cooking preserves the current byte-sampling convention. It does not perform an unannounced
   switch to linear-light rendering or preserve more than the runtime's 8-bit channel precision.
-- Whole selected mip payloads are still retained in RAM. Native I/O is currently synchronous.
-  These APIs do not yet claim bounded total staging, background loading, chunked GPU uploads, sparse
-  GPU memory, or an indivisible driver operation's latency bound.
+- RGBA8 strip uploads use `ITextureUploadContext` / `ITextureUploadSession` and the explicit shared
+  `TextureUploadQueue`. Runtime-owned queues default to one 256 KiB staging buffer, 256 KiB of texel
+  uploads per main render, 128 MiB of managed GPU reservations, and 256 entries. Metadata parsing
+  has a separate 64 KiB limit. A row must fit both strip and upload limits; allocation is a separate
+  indivisible step. Pending reservations include the old/new overlap until safe retirement.
+- No full decoded pixels are retained on the strip path. Cancellation closes input immediately
+  and retires GPU storage at the next safe queue boundary. After invalidation the old backing is
+  unpublished before the next main draw, and the stream reopens its source. Rebinding invalidates
+  retained main-scene commands. Direct offscreen consumers must advance their owner before sampling.
+- Compressed/native-unsupported/non-streaming sources retain whole-payload loading, identified by
+  `TextureStreamEntry.loadPath`. Explicit queue calls reject unsupported sources/formats. Native
+  I/O is synchronous but each payload read is strip-bounded; there are no background workers yet.
+  Limits do not include driver-internal allocation/copies, GC heap peaks, source provider buffers,
+  or textures outside this shared owner. Metadata/object overhead is distinct from the strip buffer.
+  Encoded assets must remain immutable during an open job; replacing a stream registration requires
+  cancellation/removal. In-place filesystem edits are not a live asset-reload protocol.
 
 ## Verification
 
@@ -47,6 +61,10 @@ describe storage; supporting KTX2 does not introduce a Vulkan backend dependency
 metadata-only discovery, selected-level reads, caller-owned row buffers, and native source closure.
 `haxe test-runtime.hxml` exercises raw/compressed construction, alpha/mip metadata, capability and
 legacy backends, streaming level changes, eviction/reload, cancellation, and failed-load retry.
+Queue tests cover shared budgets/reservations, one-row minimums, errors, generation changes and
+resource retirement. A virtual 1 MiB RGBA source is read with a 4 KiB strip cap, with no complete
+payload buffer in the source or completed texture. This is a transport-bound check, not a process
+heap benchmark.
 
 With `GRAPHAXE_KTX` pointing to a native Khronos executable, the build suite additionally executes
 the actual cook, compares every RGBA fixture byte (including transparent RGB), verifies cache reuse
@@ -57,12 +75,18 @@ Interoperability was exercised with KTX-Software 4.4.2 on Linux/WSL. The native 
 ordinary build tests also run on Windows; browser runtime tests exercise the byte-source fallback.
 This is not native Windows encoder or compressed GPU-render certification.
 
+The `TextureStripUploadGpuOracle` native GL suite is run through the existing compile-flagged
+application bridge. It compares actual strip-loaded pixels against an eager reference, verifies
+partial-sampling/scope guards, checks the GPU allocation ledger, and exercises native file-backed
+streaming, manual and automatic runtime pumping, cancellation, retained-scene invalidation, and
+generation-driven reload. Generation invalidation is not certification of physical driver loss.
+
 ## Remaining work
 
-1. The shared source/upload coordinator and optional strip/block upload session described in
-   [bounded-RAM texture streaming](texture-streaming-design.md). Schedule reads and uploads under
-   aggregate staging limits; reserve GPU memory and publish only after completion; retain a
-   reloadable source for context recovery. Do not introduce a competing static loader lifecycle.
+1. Extend the proved RGBA8 strip boundary to compressed blocks where storage can be allocated without
+   a full temporary block buffer, and to an incremental PNG decoder once its supported codec contract
+   is established. Preserve the [bounded-RAM invariants](texture-streaming-design.md). Separately
+   schedule blocking reads/decoding off the render thread when supported.
 2. Compressed-aware GXE admission using existing compatible GX array families. The engine currently
    excludes compressed textures; remove that exclusion only after format/mip/alpha compatibility,
    reservation/accounting, cancellation, and publication are covered. Do not decompress to pack.

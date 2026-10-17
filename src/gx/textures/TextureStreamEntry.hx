@@ -25,6 +25,8 @@ class TextureStreamEntry
 	public var loadingLevel(default, null):Int = -1;
 	/** Last load error captured for this entry, when any. */
 	public var lastError(default, null):Dynamic;
+	/** Last selected load path; distinguishes bounded strips from whole-payload compatibility. */
+	public var loadPath(default, null):String;
 	/** Number of registered source levels available for this entry. */
 	public var levelCount(get, never):Int;
 	/** Prefetch target level, or `-1` when no prefetch is pending. */
@@ -49,6 +51,7 @@ class TextureStreamEntry
 	private var lastTouchTick:Int = 0;
 	private var loadingToken:Int = 0;
 	private var residentOwner:Texture;
+	private var residentUpload:gx.textures.TextureUploadQueue.TextureUploadTicket;
 	private var sourceLevels:Array<Int> = [];
 
 	/**

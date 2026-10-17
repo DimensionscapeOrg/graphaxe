@@ -188,7 +188,9 @@ cross-extension collisions. Generated asset references keep their original logic
 The cooked file is non-supercompressed, indexed KTX2: it skips PNG decoding but is usually larger
 on disk and still uses RGBA8 GPU storage. Optional offline mips are available to
 `TextureStream.addKtx2Level`; an ordinary raw KTX2 load materializes level zero only. This does not
-yet introduce authored raw mip-chain uploads, automatic quality selection, or strip-wise GPU upload.
+yet introduce authored raw mip-chain uploads or automatic quality selection. With an owning runtime,
+`TextureStream` can strip-upload raw RGBA8 from streaming sources without retaining the entire
+selected mip; see the [streaming chapter](../assets/textures-atlases-and-streams.md).
 
 KTX2 BC7 and ASTC LDR payloads can also be read without decompression to RGBA. KTX2 Basis/Zstd,
 arrays, cubemaps, and unsupported transforms are rejected explicitly; the existing BC7/DDS and

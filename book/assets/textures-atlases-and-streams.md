@@ -212,11 +212,48 @@ The reader validates bounded metadata and indexed ranges before allocating paylo
 accepts non-supercompressed, single-face, non-array 2D RGBA8 UNORM, BC7, and ASTC LDR with top-left
 orientation and identity channel swizzle. Sources/offsets must fit the supported signed 2 GiB range.
 
-Selected mip pixels/blocks are currently retained and uploaded through the normal texture path.
-This is indexed resolution loading, **not** bounded-RAM chunked GPU upload, sparse residency, or
-background decode scheduling. Raw offline mips are selected individually; compressed eager loads
-retain the compressed mip chain. Indexed levels must preserve the same logical aspect ratio at
-their selected resolution (odd dimensions can violate that requirement).
+### Bounded RGBA8 uploads
+
+Supply the owning runtime to enable the native streaming-source/GL strip path:
+
+```haxe
+var stream = new TextureStream(runtime.assets, null, runtime);
+stream.addKtx2Level("ship", "assets/ship.png.ktx2", 0);
+var ship = stream.request("ship");
+```
+
+`runtime.textureUploads` is created lazily and advanced before main-stage rendering. All streams
+using it share one 256 KiB strip buffer, a 256 KiB texel-upload budget per render, a 128 MiB
+managed GPU reservation limit, and a 256-entry bound. Metadata is read under a separate 64 KiB
+limit. Allocation takes a separate step; at most eight pending entries advance per render.
+These are explicit cooperative byte limits, not hard bounds on driver time, total process RAM,
+or all textures in the renderer. The buffer is released when no pending jobs remain.
+
+The old backing/placeholder remains visible until the new texture is complete. The source closes
+after the last strip; the completed backing retains no full decoded pixel buffer. The stream
+retains its path and reopens it after eviction/context invalidation. Main-scene retained rendering
+is invalidated when the stream rebinds its texture. As with other streamed resolutions, consumers
+should use explicit layout dimensions and the stream's change event for geometry/layout updates.
+
+Set `TextureStreamOptions.chunkedUploads = false` to retain whole-payload loading. Unsupported
+backends, non-streaming sources, compressed formats, and unsupported creation options keep that
+compatibility path; `TextureStreamEntry.loadPath` reports `rgba8-strips` or `whole-payload`.
+The bounded path fails explicitly if one row cannot fit or a shared reservation cannot be made;
+it never silently exceeds the cap. A failed replacement preserves the previous resident backing.
+
+For custom limits, construct a `TextureUploadQueue` with an owning context provider and safe-boundary
+guard and share it through `TextureStreamOptions.uploadQueue`. The caller must advance/dispose
+that explicit queue outside rendering (dispose its streams first). The optional
+`ITextureUploadContext` / `ITextureUploadSession` transport is backend-neutral; the GL adapter
+implements single-level, clamped RGBA8 storage. Sessions consume reusable caller-owned row bytes
+before returning, reject partial publication, and transfer texture ownership only at `finish()`.
+
+Compressed selected mip payloads still use the existing full-payload loader. There is no sparse
+residency, incremental PNG decoder integration, background I/O, or compressed block-upload session
+yet. Raw offline mips are selected individually; compressed eager loads retain the compressed mip
+chain. Indexed levels must preserve their logical aspect ratio (odd dimensions can violate that).
+Explicit offscreen consumers must advance their queue before sampling a context-invalidated
+GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.
 
 GXE automatic placement still excludes compressed textures. GX's explicit compatible compressed
 array families remain available; do not assume cooking/compression also enables engine promotion.

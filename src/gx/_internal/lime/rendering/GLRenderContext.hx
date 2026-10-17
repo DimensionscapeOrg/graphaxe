@@ -71,7 +71,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
 	public var batchShaderObserver:gx.rendering.IBatchShaderObserver;
 	/** Successful standard-batch lazy/prepared creations; not all backend shaders. */
@@ -653,6 +653,40 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (texture == null || texture.data == null) return null;
 		ensureInitialized();
 		return uploadTexture(texture.data);
+	}
+
+	public function beginTextureUpload(spec:gx.rendering.TextureUploadSpec):gx.rendering.ITextureUploadSession
+	{
+		if (isFrameActive()) throw new StateError("Begin strip uploads outside rendering.");
+		if (spec == null) throw new ArgumentError("An upload specification is required.");
+		ensureInitialized();
+		if (spec.width > getMaxTextureSize() || spec.height > getMaxTextureSize()) throw new ArgumentError("Upload exceeds texture size limits.");
+		var options = spec.options();
+		var data = new TextureData(spec.width, spec.height, null, options.premultipliedAlpha, null, options);
+		data.uploadOnly = true;
+		var texture = new Texture(data);
+		var native = GL.createTexture();
+		try
+		{
+			drainGlErrors(); bindTexture0(native); GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
+			glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, spec.width, spec.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+			var error = GL.getError();
+			if (error != GL.NO_ERROR) throw new RenderError("Strip upload allocation failed: " + error);
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteTexture(native); texture.dispose(); invalidateRenderStateCache();
+			throw error;
+		}
+		var handle = createTextureHandle(native, spec.width, spec.height, false, false, false, GL.TEXTURE_2D);
+		handle.uploadPending = true;
+		textureHandles.set(data, handle); data.__registerContext(this, handle);
+		textureMemory.set(handle, 0, spec.byteLength);
+		return new GLTextureUploadSession(this, texture, handle, contextGeneration);
 	}
 	public function prepareTextureArrayBinding(family:TextureArrayFamily,layer:Int):TextureHandle {
 		if(family==null || layer<0 || layer>=family.layerCount || family.getTextureDataAt(layer)==null || family.getTextureDataAt(layer).disposed)
@@ -5303,10 +5337,11 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var handle = textureHandles.get(data);
 		if (handle != null)
 		{
-			if(handle.pixelPreparation!=null)throw new StateError("Cannot sample an incompletely prepared texture.");
+			if(handle.pixelPreparation!=null || handle.uploadPending)throw new StateError("Cannot sample an incompletely prepared texture.");
 			refreshTextureHandle(handle, data);
 			return handle;
 		}
+		if (data.uploadOnly) throw new StateError("Source-backed texture lost its GPU storage. Advance its owning upload queue before sampling.");
 		if (data.pixels == null && !data.isCompressed()) throw new StateError("Cannot upload texture data without pixels or a render target.");
 
 		var nativeTexture = GL.createTexture();
@@ -9007,6 +9042,69 @@ void main() {
 	v_texCoord = u_uvRect.xy + a_texCoordUnit * u_uvRect.zw;
 	v_color = u_color;
 }";
+}
+
+/** Non-owning context adapter; texture ownership transfers only at finish(). */
+@:access(gx._internal.lime.rendering.GLRenderContext)
+private class GLTextureUploadSession implements gx.rendering.ITextureUploadSession
+{
+	private var context:GLRenderContext;
+	private var texture:Texture;
+	private var handle:TextureHandle;
+	private var generation:Int;
+	private var rows:Int = 0;
+	private var viewBytes:Bytes;
+	private var view:UInt8Array;
+	private var viewOffset:Int = -1;
+	private var viewLength:Int = 0;
+	public var uploadedRows(get, never):Int;
+	private function get_uploadedRows():Int return rows;
+	public var valid(get, never):Bool;
+	private function get_valid():Bool return texture != null && !texture.data.disposed
+		&& context.getTextureGeneration() == generation && context.textureHandles.get(texture.data) == handle
+		&& texture.data.width == handle.width && texture.data.height == handle.height && texture.data.contentRevision == 0;
+	public function new(context:GLRenderContext, texture:Texture, handle:TextureHandle, generation:Int)
+	{
+		this.context = context; this.texture = texture; this.handle = handle; this.generation = generation;
+	}
+	private function requireValid():Void
+	{
+		if (context.isFrameActive()) throw new StateError("Strip uploads must occur outside rendering.");
+		if (!valid) throw new StateError("Strip upload session is closed or invalidated.");
+	}
+	public function uploadRows(bytes:Bytes, offset:Int, count:Int):Void
+	{
+		requireValid();
+		var stride = handle.width * 4;
+		if (bytes == null || count <= 0 || count > handle.height - rows || offset < 0 || count > Std.int(bytes.length / stride)
+			|| offset > bytes.length - count * stride) throw new ArgumentError("Invalid strip upload range.");
+		context.bindTexture0(cast handle.native); GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1); context.drainGlErrors();
+		// Reuse the buffer view for repeated strip ranges; it never copies the payload.
+		if (viewBytes != bytes || viewOffset != offset || viewLength != count * stride)
+		{
+			viewBytes = bytes; viewOffset = offset; viewLength = count * stride;
+			view = UInt8Array.fromBytes(bytes, offset, viewLength);
+		}
+		context.glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, rows, handle.width, count, GL.RGBA, GL.UNSIGNED_BYTE, view);
+		var error = GL.getError();
+		if (error != GL.NO_ERROR) throw new RenderError("Strip upload failed: " + error);
+		rows += count; context.textureUploadCount++;
+	}
+	public function finish():Texture
+	{
+		requireValid();
+		if (rows != handle.height) throw new StateError("Cannot publish an incomplete strip upload.");
+		handle.uploadPending = false; handle.sourceRevision = texture.data.contentRevision;
+		viewBytes = null; view = null;
+		var result = texture; texture = null; return result;
+	}
+	public function cancel():Void
+	{
+		if (texture == null) return;
+		if (context.isFrameActive()) throw new StateError("Cancel strip uploads outside rendering.");
+		viewBytes = null; view = null;
+		texture.dispose(); texture = null;
+	}
 }
 
 

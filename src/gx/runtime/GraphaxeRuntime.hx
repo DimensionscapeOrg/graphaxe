@@ -169,6 +169,23 @@ class GraphaxeRuntime extends EventDispatcher
 	}
 
 	private var context:RenderContext;
+	private var textureUploadQueue:gx.textures.TextureUploadQueue;
+	/** Shared, lazily created strip-upload owner. Advanced before each main render; no GXE policy. */
+	public var textureUploads(get, never):gx.textures.TextureUploadQueue;
+	private function get_textureUploads():gx.textures.TextureUploadQueue
+	{
+		if (disposed || faulted) throw new StateError("Runtime is unavailable for texture uploads.");
+		if (textureUploadQueue == null)
+			textureUploadQueue = new gx.textures.TextureUploadQueue(
+				function() return Std.isOfType(context, gx.rendering.ITextureUploadContext) ? cast context : null,
+				isRenderScopeActive, function() { if (window != null) window.activate(); });
+		return textureUploadQueue;
+	}
+	@:allow(gx.textures.TextureStream)
+	private function __invalidateStreamBacking():Void
+	{
+		if (painter != null) painter.invalidateRetainedScene();
+	}
 	private var ctrlKeyDown:Bool = false;
 	private var disposed:Bool = false;
 	private var graphicsCapabilitiesPrimed:Bool = false;
@@ -455,6 +472,7 @@ class GraphaxeRuntime extends EventDispatcher
 		try
 		{
 			finalizePendingRenderTextureBundle();
+			if (textureUploadQueue != null) textureUploadQueue.advance();
 			if (hostTransform == null) hostTransform = new Matrix();
 			if (clear == null) clear = config.autoClear;
 			stage.advanceRender();
@@ -1972,6 +1990,7 @@ class GraphaxeRuntime extends EventDispatcher
 		{
 			context.flushCommands();
 		}
+		if (textureUploadQueue != null) { textureUploadQueue.dispose(); textureUploadQueue = null; }
 		#if telemetry
 		telemetryHooks.close(this);
 		#end
