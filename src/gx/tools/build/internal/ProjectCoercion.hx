@@ -161,6 +161,8 @@ class ProjectCoercion
 		texture.mode = field(value, "mode", texture.mode);
 		texture.profile = field(value, "profile", texture.profile);
 		texture.keepRawFallback = field(value, "keepRawFallback", texture.keepRawFallback);
+		texture.cook = field(value, "cook", texture.cook);
+		texture.mipmaps = field(value, "mipmaps", texture.mipmaps);
 		return texture;
 	}
 

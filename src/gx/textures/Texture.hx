@@ -199,6 +199,43 @@ class Texture
 		return new Texture(new TextureData(payload.width, payload.height, null, false, null, resolvedOptions, payload));
 	}
 
+	/** Creates a texture from a supported KTX2 payload. Prefer Ktx2Reader for indexed source reads. */
+	public static function fromKtx2Bytes(bytes:Bytes, ?options:TextureOptions):Texture
+	{
+		var source = new gx.assets.BytesAssetSource(bytes);
+		try
+		{
+			var texture = fromKtx2Reader(new Ktx2Reader(source), 0, true, options);
+			source.close();
+			return texture;
+		}
+		catch (error:Dynamic) { source.close(); throw error; }
+	}
+
+	/**
+	 * Materializes a selected KTX2 resolution, optionally retaining its smaller compressed mips.
+	 * Borrows the reader/source. Selected pixels/blocks are retained for normal upload and recovery;
+	 * this is not a bounded GPU upload session. Raw authored mips are selected individually.
+	 */
+	public static function fromKtx2Reader(reader:Ktx2Reader, level:Int = 0, compressedMipmaps:Bool = true, ?options:TextureOptions):Texture
+	{
+		var info = reader.level(level);
+		var resolved = options != null ? options.clone() : new TextureOptions();
+		resolved.premultipliedAlpha = reader.premultipliedAlpha;
+		resolved.mipMapping = false;
+		if (reader.family == gx.assets.PackedTextureVariantFamily.RAW)
+			return fromPixels(info.width, info.height, reader.readLevel(level), resolved);
+		var payload:Array<CompressedTextureData.CompressedTextureLevel> = [];
+		var end = compressedMipmaps ? reader.levelCount : level + 1;
+		for (i in level...end)
+		{
+			var mip = reader.level(i);
+			payload.push(new CompressedTextureData.CompressedTextureLevel(mip.width, mip.height, reader.readLevel(i)));
+		}
+		return new Texture(new TextureData(info.width, info.height, null, reader.premultipliedAlpha, null, resolved,
+			new CompressedTextureData(reader.family, reader.internalFormat, info.width, info.height, payload)));
+	}
+
 	/**
 	 * Loads an image file asynchronously and uploads it as a texture.
 	 *

@@ -247,7 +247,7 @@ class ManifestPipelineBuilder
 			case "json": AssetKind.JSON;
 			case "xml", "pex", "fnt": AssetKind.XML;
 			case "txt", "md", "glsl", "vert", "frag", "svg", "obj", "mtl", "gltf": AssetKind.TEXT;
-			case "png", "jpg", "jpeg", "gif", "webp", "dds", "ktx": AssetKind.TEXTURE;
+			case "png", "jpg", "jpeg", "gif", "webp", "dds", "ktx", "ktx2": AssetKind.TEXTURE;
 			case "mp3", "ogg", "wav": AssetKind.SOUND;
 			default: AssetKind.BYTES;
 		};

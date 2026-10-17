@@ -441,6 +441,8 @@ class ProjectResolver
 		clone.mode = value.mode;
 		clone.profile = value.profile;
 		clone.keepRawFallback = value.keepRawFallback;
+		clone.cook = value.cook;
+		clone.mipmaps = value.mipmaps;
 		return clone;
 	}
 

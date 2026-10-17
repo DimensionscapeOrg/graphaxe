@@ -299,6 +299,10 @@ class AssetRule
 /** Texture-pipeline settings applied to a matching asset rule. */
 class AssetTextureSpec
 {
+	/** Cook PNGs to RGBA8 KTX2 with Khronos' `ktx` tool, independently of GPU compression. */
+	public var cook:Bool = false;
+	/** Include precomputed resolution levels in cooked KTX2. Only meaningful when cook is enabled. */
+	public var mipmaps:Bool = false;
 	public var mode:AssetTextureMode = AssetTextureMode.PACKED;
 	public var profile:PackedTextureProfile = PackedTextureProfile.SMART;
 	public var keepRawFallback:Bool = true;

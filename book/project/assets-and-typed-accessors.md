@@ -106,6 +106,8 @@ refs for app code.
 - `mode`
 - `profile`
 - `keepRawFallback`
+- `cook` (default `false`)
+- `mipmaps` (default `false`, applies to cooked KTX2)
 
 The two texture modes are:
 
@@ -155,6 +157,44 @@ builds choose the best supported runtime variant without forcing you to split as
 into separate per-target trees.
 
 ## Staging, Cache, And Tool Discovery
+
+### Cooked PNG variants
+
+PNG cooking is independent of the `texture_compression` define. On a `PACKED` root:
+
+```haxe
+var textures = AssetRule.texture("assets/textures");
+textures.texturePack.cook = true;
+textures.texturePack.mipmaps = true; // optional, for explicit resolution streaming
+```
+
+Install [Khronos KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases) and put
+`ktx` on PATH, or set `GRAPHAXE_KTX` to its native executable. A project/framework-local
+`tools/texture-tools/ktx-software/bin/ktx` executable is also discovered. No installer is run
+implicitly. An explicitly requested cook fails with an actionable error if the tool is missing
+or fails. `RAW` roots remain untouched.
+
+The pipeline retains the original PNG and emits an RGBA8 UNORM KTX2 variant through `ktx create`.
+The encoder is instructed to assign, not convert, transfer/primaries metadata: the cook preserves
+the existing byte-sampling convention, rather than silently introducing linear-light rendering.
+This is an 8-bit runtime representation, not a promise to preserve 16-bit source precision.
+Other image formats retain their current paths. BC7/ASTC generation remains independent and
+supported compressed variants are preferred before cooked RGBA8, then the original PNG.
+
+Source content, executable signature, cook version, and mip-generation setting participate in
+the existing build cache. Cooked paths retain the source extension (`ship.png.ktx2`) to avoid
+cross-extension collisions. Generated asset references keep their original logical identity.
+
+The cooked file is non-supercompressed, indexed KTX2: it skips PNG decoding but is usually larger
+on disk and still uses RGBA8 GPU storage. Optional offline mips are available to
+`TextureStream.addKtx2Level`; an ordinary raw KTX2 load materializes level zero only. This does not
+yet introduce authored raw mip-chain uploads, automatic quality selection, or strip-wise GPU upload.
+
+KTX2 BC7 and ASTC LDR payloads can also be read without decompression to RGBA. KTX2 Basis/Zstd,
+arrays, cubemaps, and unsupported transforms are rejected explicitly; the existing BC7/DDS and
+ASTC/KTX1 build outputs are unchanged.
+
+### Generated output
 
 The texture pipeline writes staged output under:
 

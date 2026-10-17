@@ -969,6 +969,27 @@ class AssetManager
 	}
 
 	/**
+	 * Opens an independent encoded source without populating the byte cache. Caller owns close().
+	 * Uses an optional backend capability; legacy/browser backends explicitly report a whole-byte
+	 * fallback through source.streaming == false. Paths resolve at the same boundary as loadBytes.
+	 */
+	public function openByteSource(path:String, onComplete:IAssetByteSource->Void, onError:Dynamic->Void):Void
+	{
+		if (backend == null || disposed) throw new AssetError("Asset backend is unavailable.");
+		var complete = function(source:IAssetByteSource)
+		{
+			if (disposed) { source.close(); onError(new AssetError("Asset manager was disposed while opening source.")); return; }
+			onComplete(source);
+		};
+		if (Std.isOfType(backend, IAssetByteSourceBackend))
+		{
+			(cast backend:IAssetByteSourceBackend).openByteSource(path, complete, onError);
+			return;
+		}
+		backend.loadBytes(path, function(bytes) complete(new BytesAssetSource(bytes)), onError);
+	}
+
+	/**
 	 * Loads, parses, and caches an XML asset.
 	 *
 	 * @throws AssetError If no asset backend has been configured.
@@ -1797,6 +1818,19 @@ class AssetManager
 	private function loadCompressedTexture(name:String, path:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
+		if (haxe.io.Path.extension(path).toLowerCase() == "ktx2")
+		{
+			openByteSource(path, function(source)
+			{
+				var texture:Texture;
+				try { texture = Texture.fromKtx2Reader(new gx.textures.Ktx2Reader(source)); }
+				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
+				source.close();
+				if (name != null) textures.set(name, texture);
+				if (onComplete != null) onComplete(texture);
+			}, onError != null ? onError : function(_:Dynamic) {});
+			return;
+		}
 		backend.loadBytes(path, function(bytes)
 		{
 			try
@@ -1844,7 +1878,7 @@ class AssetManager
 
 	private function supportsTextureVariant(family:PackedTextureVariantFamily):Bool
 	{
-		if (family == null || family == PackedTextureVariantFamily.RAW) return true;
+		if (family == null || family == PackedTextureVariantFamily.RAW || family == PackedTextureVariantFamily.RGBA8_KTX2) return true;
 		return renderContext != null && renderContext.supportsPackedTextureFamily(family);
 	}
 
@@ -1924,7 +1958,7 @@ class AssetManager
 	{
 		if (path == null || path.length == 0) return false;
 		var extension = haxe.io.Path.extension(path).toLowerCase();
-		return extension == "dds" || extension == "ktx";
+		return extension == "dds" || extension == "ktx" || extension == "ktx2";
 	}
 
 	private function resolveLoadedValue(entry:AssetCatalogEntry, loaded:Dynamic):Dynamic

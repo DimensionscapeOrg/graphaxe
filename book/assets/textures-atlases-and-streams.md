@@ -190,6 +190,37 @@ var texture = stream.request("portraits/hero", 0);
 var image = new Image(texture);
 ```
 
+### Indexed cooked textures
+
+For cooked KTX2, register the resolution levels that should be available before requesting:
+
+```haxe
+stream.addKtx2Level("ship", "assets/ship.png.ktx2", 0);
+stream.addKtx2Level("ship", "assets/ship.png.ktx2", 2);
+var shipTexture = stream.request("ship", 2);
+```
+
+The wrapper remains stable as levels change. Native Lime file sources read bounded metadata and
+only the selected mip payload, rather than retaining the entire encoded file. Legacy/browser
+asset backends fall back to whole-file bytes. `AssetManager.openByteSource` exposes this distinction
+through `IAssetByteSource.streaming`; custom backends may opt into `IAssetByteSourceBackend` without
+changing `IAssetBackend`.
+
+`Ktx2Reader` also supports allocation-free `readRows` into caller-owned buffers (pixel rows for
+RGBA8, block rows for BC7/ASTC). It borrows its source; callers must close it on success and failure.
+The reader validates bounded metadata and indexed ranges before allocating payloads. This version
+accepts non-supercompressed, single-face, non-array 2D RGBA8 UNORM, BC7, and ASTC LDR with top-left
+orientation and identity channel swizzle. Sources/offsets must fit the supported signed 2 GiB range.
+
+Selected mip pixels/blocks are currently retained and uploaded through the normal texture path.
+This is indexed resolution loading, **not** bounded-RAM chunked GPU upload, sparse residency, or
+background decode scheduling. Raw offline mips are selected individually; compressed eager loads
+retain the compressed mip chain. Indexed levels must preserve the same logical aspect ratio at
+their selected resolution (odd dimensions can violate that requirement).
+
+GXE automatic placement still excludes compressed textures. GX's explicit compatible compressed
+array families remain available; do not assume cooking/compression also enables engine promotion.
+
 That is a very strong pattern for menus, help screens, or any content where likely demand can be
 predicted slightly ahead of time.
 

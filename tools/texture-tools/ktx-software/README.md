@@ -1,16 +1,16 @@
 # ktx-software
 
-Reserved landing path for the vendored `KTX-Software` source tree.
+Optional project/framework-local discovery location for Khronos KTX-Software binaries.
 
-Planned upstream:
+Upstream:
 
 - https://github.com/KhronosGroup/KTX-Software
 
-Planned role in Graphaxe:
+Current role:
 
-- KTX/KTX2-related texture packaging support
-- build-time helpers for the future Graphaxe texture container/payload flow
+- `ktx create` cooks opt-in PNG asset roots to indexed RGBA8 KTX2.
+- Place a native `ktx` executable under `bin/`, put it on PATH, or set `GRAPHAXE_KTX`.
+- Cooking uses the existing content/tool/settings cache and retains PNG fallback assets.
+- Binaries are not installed or vendored implicitly. Keep upstream licenses with any redistributed tools.
 
-Future follow-up:
-
-- replace this placeholder with a real vendored copy or, preferably, a git submodule
+See `book/project/assets-and-typed-accessors.md` for settings and supported payloads.

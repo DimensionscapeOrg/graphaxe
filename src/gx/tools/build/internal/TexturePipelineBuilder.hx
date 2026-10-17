@@ -16,7 +16,7 @@ import gx.tools.build.internal.ProcessTools.ProcessResult;
 @:dox(hide)
 class TexturePipelineBuilder
 {
-	private static inline final MANIFEST_VERSION:Int = 3;
+	private static inline final MANIFEST_VERSION:Int = 4;
 
 	public static function prepare(resolved:ResolvedProject, ?target:String, ?includePackedVariants:Bool = true, ?quietTools:Bool = false,
 			?jobCount:Int = 1):Array<TexturePipelineOutput>
@@ -167,6 +167,12 @@ class TexturePipelineBuilder
 		var files:Array<String> = [];
 		var entryRecords:Array<Dynamic> = [];
 		var targetFamilies = resolveFamilies(asset, target);
+		if (!includePackedVariants) targetFamilies = [];
+		if (asset.texturePack.cook)
+		{
+			if (toolchain.ktx == null) throw new BuildError("Texture cooking requires Khronos KTX-Software's native `ktx` tool. Install KTX-Software or set GRAPHAXE_KTX to its executable.");
+			targetFamilies.push(PackedTextureVariantFamily.RGBA8_KTX2);
+		}
 		if (FileSystem.isDirectory(sourceAbsolute))
 		{
 			for (filePath in collectFiles(sourceAbsolute))
@@ -246,11 +252,12 @@ class TexturePipelineBuilder
 
 		var variants:Array<Dynamic> = [];
 
-		if (includePackedVariants && isTextureSource(sourcePath))
+		if (isTextureSource(sourcePath))
 		{
 			for (family in targetFamilies)
 			{
-				var plan = buildVariantPlan(sourcePath, normalizedRelative, stagedRoot, family, toolchain);
+				if (family == PackedTextureVariantFamily.RGBA8_KTX2 && haxe.io.Path.extension(sourcePath).toLowerCase() != "png") continue;
+				var plan = buildVariantPlan(sourcePath, normalizedRelative, stagedRoot, family, toolchain, asset.texturePack.mipmaps);
 				if (plan == null)
 				{
 					continue;
@@ -302,10 +309,22 @@ class TexturePipelineBuilder
 	}
 
 	private static function buildVariantPlan(sourcePath:String, relativePath:String, stagedRoot:String, family:PackedTextureVariantFamily,
-			toolchain:TextureToolchain):TextureVariantBuildPlan
+			toolchain:TextureToolchain, mipmaps:Bool):TextureVariantBuildPlan
 	{
 		return switch (family)
 		{
+			case PackedTextureVariantFamily.RGBA8_KTX2:
+				// Assign, do not convert: preserve the byte values and sampling semantics of today's PNG path.
+				// A future explicit color-managed profile must be distinct from this byte-preserving cook.
+				var relativeOutput = PathTools.join("_graphaxe/variants/rgba8", relativePath + ".ktx2");
+				var absoluteOutput = PathTools.join(stagedRoot, relativeOutput);
+				PathTools.ensureDirectory(haxe.io.Path.directory(absoluteOutput));
+				var args = ["create", "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear", "--assign-primaries", "none",
+					"--assign-texcoord-origin", "top-left"];
+				if (mipmaps) args.push("--generate-mipmap");
+				args.push(sourcePath); args.push(absoluteOutput);
+				new TextureVariantBuildPlan(family, relativeOutput, absoluteOutput, toolchain.ktx, toolchain.ktx, args,
+					"rgba8-byte-preserving-ktx2-v1-mips-" + mipmaps);
 			case PackedTextureVariantFamily.ASTC:
 				var executable = toolchain.astcenc;
 				var relativeOutput = PathTools.join("_graphaxe/variants/astc", swapExtension(relativePath, "ktx"));
@@ -610,7 +629,7 @@ class TexturePipelineBuilder
 		if (ext == "cmd" || ext == "bat")
 		{
 			throw new BuildError("Refusing to invoke batch script `" + executable
-				+ "` as a texture tool. Point GRAPHAXE_ASTCENC/GRAPHAXE_COMPRESSONATOR at the native `.exe` instead of a `.cmd`/`.bat` wrapper (batch wrappers are an argument-injection risk).");
+				+ "` as a texture tool. Point GRAPHAXE_ASTCENC/GRAPHAXE_COMPRESSONATOR/GRAPHAXE_KTX at a native executable instead of a `.cmd`/`.bat` wrapper (batch wrappers are an argument-injection risk).");
 		}
 	}
 
@@ -693,6 +712,13 @@ class TexturePipelineBuilder
 		var job = result.job;
 		if (result.exitCode == 0 && result.outputExists)
 		{
+			if (job.family == PackedTextureVariantFamily.RGBA8_KTX2)
+			{
+				// Reject incompatible tool output before it becomes a catalog candidate/cache hit.
+				var source = new gx.assets._internal.FileAssetSource(job.plan.absoluteOutput);
+				try { new gx.textures.Ktx2Reader(source); source.close(); }
+				catch (error:Dynamic) { source.close(); throw new BuildError("Invalid cooked KTX2 for `" + job.relativePath + "`: " + Std.string(error)); }
+			}
 			var variant = new GeneratedTextureVariant(job.family, job.plan.relativeOutput, job.plan.toolId);
 			job.variants[job.variantIndex] = {
 				family: variant.family,
@@ -708,6 +734,8 @@ class TexturePipelineBuilder
 		if (result.stdout != null && result.stdout.length > 0) Sys.print(result.stdout);
 		if (result.stderr != null && result.stderr.length > 0) Sys.print(result.stderr);
 		job.output.warnings.push("Failed to generate " + job.family + " variant for `" + job.relativePath + "`.");
+		if (job.family == PackedTextureVariantFamily.RGBA8_KTX2)
+			throw new BuildError("Failed to cook `" + job.relativePath + "` with Khronos KTX-Software.");
 	}
 
 	private static function compactVariantArrays(entryRecords:Array<Dynamic>):Void
@@ -836,6 +864,7 @@ private class PendingTextureVariantJobResult
 
 private class TextureToolchain
 {
+	public var ktx:String;
 	public var astcenc:String;
 	public var compressonator:String;
 
@@ -845,6 +874,9 @@ private class TextureToolchain
 	{
 		var toolchain = new TextureToolchain();
 		var searchRoots = resolveSearchRoots(cwd);
+		toolchain.ktx = resolveTool(searchRoots, "GRAPHAXE_KTX", [
+			"tools/texture-tools/ktx-software/bin/ktx.exe", "tools/texture-tools/ktx-software/bin/ktx"
+		], ["ktx.exe", "ktx"]);
 		toolchain.astcenc = resolveTool(searchRoots, "GRAPHAXE_ASTCENC", [
 			"tools/texture-tools/astcenc/bin/astcenc.exe",
 			"tools/texture-tools/astcenc/bin/astcenc",

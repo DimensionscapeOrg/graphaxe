@@ -6,15 +6,37 @@ import lime.utils.AssetType;
 import lime.utils.Assets;
 import lime.net.HTTPRequest;
 import gx.assets.IAssetBackend;
+import gx.assets.IAssetByteSource;
+import gx.assets.IAssetByteSourceBackend;
+import gx.assets.BytesAssetSource;
+import gx.assets._internal.FileAssetSource;
 import gx.audio.ISound;
 import gx.audio.Sound;
 import gx.display.BitmapData;
 import gx.errors.AssetError;
 import gx.textures.Texture;
 
-class LimeAssetBackend implements IAssetBackend
+class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBackend
 {
 	public function new() {}
+
+	public function openByteSource(path:String, onComplete:IAssetByteSource->Void, onError:Dynamic->Void):Void
+	{
+		#if sys
+		var source:IAssetByteSource;
+		try
+		{
+			var resolved = resolveFilePath(path, AssetType.BINARY);
+			requireResolvedFilePath(path, resolved);
+			source = new FileAssetSource(resolved);
+		}
+		catch (error:Dynamic) { onError(error); return; }
+		onComplete(source);
+		#else
+		// Bundled/browser sources keep the established whole-byte path until a range provider exists.
+		loadBytes(path, function(bytes) onComplete(new BytesAssetSource(bytes)), onError);
+		#end
+	}
 
 	public function loadBitmapData(path:String, onComplete:BitmapData->Void, onError:Dynamic->Void):Void
 	{

@@ -1191,7 +1191,7 @@ class ToolMain
 		{
 			if (generatedTextureVariantCount > 0 || reusedTextureVariantCount > 0)
 			{
-				Sys.println("Texture pipeline: generated " + generatedTextureVariantCount + " compressed variant(s), reused " + reusedTextureVariantCount + ".");
+				Sys.println("Texture pipeline: generated " + generatedTextureVariantCount + " texture variant(s), reused " + reusedTextureVariantCount + ".");
 			}
 
 			if (generatedMsdfCount > 0 || reusedMsdfCount > 0)

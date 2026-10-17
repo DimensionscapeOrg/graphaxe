@@ -23,4 +23,14 @@ class ProjectCoercionFieldTest extends Test
 		Assert.equals(5, ProjectCoercion.field(obj, "present", 42)); // present -> value
 		Assert.equals(42, ProjectCoercion.field(obj, "missing", 42)); // missing -> fallback
 	}
+
+	public function testTextureCookingOptionsSurviveProjectCoercion():Void
+	{
+		var project = ProjectCoercion.fromDynamic({assets: [{source: "assets", texturePack: {cook: true, mipmaps: true}}]});
+		Assert.isTrue(project.assets[0].texturePack.cook);
+		Assert.isTrue(project.assets[0].texturePack.mipmaps);
+		var defaults = ProjectCoercion.fromDynamic({assets: [{source: "assets", texturePack: {cook: null, mipmaps: null}}]});
+		Assert.isFalse(defaults.assets[0].texturePack.cook);
+		Assert.isFalse(defaults.assets[0].texturePack.mipmaps);
+	}
 }

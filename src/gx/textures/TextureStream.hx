@@ -115,6 +115,22 @@ class TextureStream extends EventDispatcher
 	}
 
 	/**
+	 * Registers one indexed KTX2 mip as a source resolution. Register the desired levels before
+	 * requesting the entry. Only that level's payload is read; native file sources need no whole
+	 * encoded-file buffer. The selected level is retained/uploaded whole, not strip-uploaded.
+	 */
+	public function addKtx2Level(id:String, path:String, mipLevel:Int, ?logicalWidth:Float, ?logicalHeight:Float, ?textureOptions:TextureOptions):Texture
+	{
+		ensureActive();
+		if (path == null || Path.extension(path).toLowerCase() != "ktx2") throw new ArgumentError("Expected a KTX2 path.");
+		validateLevel(mipLevel);
+		var source = createPathSource(id, mipLevel, path, logicalWidth, logicalHeight, textureOptions, 0);
+		source.containerLevel = mipLevel;
+		registerSource(id, source);
+		return entries.get(id).texture;
+	}
+
+	/**
 	 * Registers an already-loaded texture as a streamable source level.
 	 *
 	 * The texture is snapshotted into immutable source bytes immediately. This keeps the source
@@ -713,7 +729,7 @@ class TextureStream extends EventDispatcher
 	{
 		if (path == null || path.length == 0) return false;
 		var extension = Path.extension(path).toLowerCase();
-		return extension == "dds" || extension == "ktx";
+		return extension == "dds" || extension == "ktx" || extension == "ktx2";
 	}
 
 	private function loadAssetRefSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void):Void
@@ -748,11 +764,12 @@ class TextureStream extends EventDispatcher
 		}, onError);
 	}
 
-	private function loadPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void):Void
+	private function loadPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
+			?isCurrent:Void->Bool):Void
 	{
 		if (isCompressedTexturePath(source.path))
 		{
-			loadCompressedPathSource(source, onComplete, onError);
+			loadCompressedPathSource(source, onComplete, onError, isCurrent);
 			return;
 		}
 
@@ -795,8 +812,43 @@ class TextureStream extends EventDispatcher
 		BitmapData.loadFromFile(source.path).onComplete(completeFromBitmapData).onError(onError);
 	}
 
-	private function loadCompressedPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void):Void
+	private function loadCompressedPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
+			?isCurrent:Void->Bool):Void
 	{
+		if (Path.extension(source.path).toLowerCase() == "ktx2")
+		{
+			var opened = function(input:gx.assets.IAssetByteSource)
+			{
+				if (isCurrent != null && !isCurrent()) { input.close(); return; }
+				var texture:Texture = null;
+				try
+				{
+					var reader = new Ktx2Reader(input);
+					var index = source.containerLevel >= 0 ? source.containerLevel : 0;
+					var resolved = source.textureOptions.clone();
+					if (source.containerLevel >= 0)
+					{
+						var logicalWidth = source.logicalWidth > 0 ? source.logicalWidth : reader.width / resolved.scale;
+						var logicalHeight = source.logicalHeight > 0 ? source.logicalHeight : reader.height / resolved.scale;
+						var mip = reader.level(index);
+						resolved.scale = mip.width / logicalWidth;
+						// One Texture scale cannot represent two unequal ratios (odd mip dimensions).
+						if (Math.abs(mip.height / resolved.scale - logicalHeight) > 0.0001)
+							throw new StateError("KTX2 mip cannot preserve logical aspect ratio at this resolution.");
+						source.logicalWidth = logicalWidth; source.logicalHeight = logicalHeight;
+					}
+					texture = Texture.fromKtx2Reader(reader, index, source.containerLevel < 0, resolved);
+					input.close();
+					if (source.logicalWidth <= 0) source.logicalWidth = texture.frameWidth;
+					if (source.logicalHeight <= 0) source.logicalHeight = texture.frameHeight;
+				}
+				catch (error:Dynamic) { input.close(); if (texture != null) texture.dispose(); onError(error); return; }
+				onComplete(new TextureStreamLoadedTexture(texture, texture, estimateResidentBytes(texture)));
+			};
+			if (assetManager != null) assetManager.openByteSource(source.path, opened, onError);
+			else onError(new StateError("KTX2 stream loads require an AssetManager for source resolution."));
+			return;
+		}
 		var completeFromBytes = function(bytes:Bytes)
 		{
 			var texture:Texture = null;
@@ -1049,7 +1101,7 @@ class TextureStream extends EventDispatcher
 				}, function(error:Dynamic)
 				{
 					onLoadFailed(entry.id, activeToken, error);
-				});
+				}, function() return !disposed && entries.get(entry.id) == entry && entry.loadingToken == activeToken);
 
 			case ASSET_REF:
 				loadAssetRefSource(source, function(loaded)
@@ -1090,6 +1142,7 @@ private enum TextureStreamSourceKind
 
 private class TextureStreamSource
 {
+	public var containerLevel:Int = -1;
 	public var debugId:String;
 	public var estimatedBytes:Int = 0;
 	public var kind:TextureStreamSourceKind;
