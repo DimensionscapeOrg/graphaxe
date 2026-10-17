@@ -27,6 +27,9 @@ class TextureData
 	/** Source-backed GPU-only storage. Its owner must reload it after context loss. */
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	public var uploadOnly(default, null):Bool = false;
+	/** Source-backed format/size metadata, without pretending CPU compressed levels are retained. */
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	public var uploadSpec(default, null):gx.rendering.TextureUploadSpec;
 	/** Permission for higher-level residency management. GX itself applies no policy. */
 	public var automaticBatching(default, set):Bool = true;
 	private function set_automaticBatching(value:Bool):Bool {
@@ -134,10 +137,10 @@ class TextureData
 		return options != null && options.mipMapping && isPowerOfTwo(width) && isPowerOfTwo(height);
 	}
 
-	/** @return `true` when the payload stores compressed texture levels. */
+	/** @return `true` for compressed CPU payloads or source-backed compressed GPU storage. */
 	public inline function isCompressed():Bool
 	{
-		return compressed != null;
+		return compressed != null || (uploadSpec != null && uploadSpec.isCompressed);
 	}
 
 	private static inline function isPowerOfTwo(value:Int):Bool
@@ -183,6 +186,7 @@ class TextureData
 
 		pixels = null;
 		compressed = null;
+		uploadSpec = null;
 		renderTarget = null;
 		arrayFamilyLayer = -1;
 		__textureHandle = null;
@@ -300,6 +304,8 @@ class TextureData
 		this.height = height;
 		this.pixels = pixels;
 		this.compressed = null;
+		this.uploadSpec = null;
+		this.uploadOnly = false;
 		this.renderTarget = null;
 		this.premultipliedAlpha = premultipliedAlpha;
 		if (this.options == null)

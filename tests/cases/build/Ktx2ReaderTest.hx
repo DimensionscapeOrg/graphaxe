@@ -87,6 +87,11 @@ class Ktx2ReaderTest extends Test
 
 	public function testReadBoundsAndBudget():Void
 	{
+		// Must reject before native Int multiplication wraps a 16 GiB payload size to zero.
+		var oversized = Ktx2Fixture.rgba(1, 1, 1).sub(0, 196);
+		oversized.setInt32(20, 65536); oversized.setInt32(24, 65536);
+		oversized.setInt32(88, 0); oversized.setInt32(96, 0);
+		Assert.raises(function() new Ktx2Reader(new BytesAssetSource(oversized)));
 		var source = new BytesAssetSource(Ktx2Fixture.rgba()); var reader = new Ktx2Reader(source);
 		Assert.isFalse(source.streaming);
 		Assert.raises(function() new Ktx2Reader(source, 104));

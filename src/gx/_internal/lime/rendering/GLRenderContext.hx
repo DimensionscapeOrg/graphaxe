@@ -282,6 +282,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var validatedTextureArraySupportReason:String = "not evaluated";
 	private var validatedTextureArraysSupported:Bool = false;
 	private var textureArraysSupported:Bool = false;
+	private var immutableTextureStorageSupported:Bool = false;
+	private var blockUploadBC7Supported:Bool = false;
+	private var blockUploadASTCSupported:Bool = false;
 	private var graphicsProfileDecision:String = "not evaluated";
 	private var frameMetrics:RenderPhaseMetrics;
 	private var textureMemory=new gx.rendering._internal.TextureMemoryLedger();
@@ -444,6 +447,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		validatedTextureArraySupportReason = "not evaluated";
 		validatedTextureArraysSupported = false;
 		textureArraysSupported = false;
+		immutableTextureStorageSupported = false;
+		blockUploadBC7Supported = blockUploadASTCSupported = false;
 		sharedTextureHandles.resize(0);
 		textureMemory.invalidate();
 		dynamicVertexBufferOrphaned = false;
@@ -655,15 +660,39 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		return uploadTexture(texture.data);
 	}
 
+	public function prepareTextureUploads():Void
+	{
+		if (isFrameActive()) throw new StateError("Prepare texture uploads outside rendering.");
+		ensureInitialized();
+	}
+
+	public function supportsTextureUpload(spec:gx.rendering.TextureUploadSpec):Bool
+	{
+		if (spec == null) return false;
+		#if (js && html5)
+		// WebGL's BPTC extension requires the published level-zero dimensions to be multiples of four.
+		if (spec.family == PackedTextureVariantFamily.BC7 && ((spec.width & 3) != 0 || (spec.height & 3) != 0)) return false;
+		#end
+		return switch (spec.family)
+		{
+			case PackedTextureVariantFamily.RAW: true;
+			case PackedTextureVariantFamily.BC7: immutableTextureStorageSupported && blockUploadBC7Supported;
+			case PackedTextureVariantFamily.ASTC: immutableTextureStorageSupported && blockUploadASTCSupported;
+			case _: false;
+		};
+	}
+
 	public function beginTextureUpload(spec:gx.rendering.TextureUploadSpec):gx.rendering.ITextureUploadSession
 	{
 		if (isFrameActive()) throw new StateError("Begin strip uploads outside rendering.");
 		if (spec == null) throw new ArgumentError("An upload specification is required.");
 		ensureInitialized();
+		if (!supportsTextureUpload(spec)) throw new RenderError("The active GL context cannot allocate bounded uploads for " + spec.family + ".");
 		if (spec.width > getMaxTextureSize() || spec.height > getMaxTextureSize()) throw new ArgumentError("Upload exceeds texture size limits.");
 		var options = spec.options();
 		var data = new TextureData(spec.width, spec.height, null, options.premultipliedAlpha, null, options);
 		data.uploadOnly = true;
+		data.uploadSpec = spec;
 		var texture = new Texture(data);
 		var native = GL.createTexture();
 		try
@@ -673,7 +702,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
 			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
 			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
-			glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, spec.width, spec.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+			if (spec.isCompressed)
+			{
+				GL.texStorage2D(GL.TEXTURE_2D, 1, spec.internalFormat, spec.width, spec.height);
+				// Lime's optional native entry point can be absent without setting a GL error.
+				var immutable:Dynamic = GL.getTexParameter(GL.TEXTURE_2D, 0x912F);
+				if (immutable != true && immutable != 1) throw new RenderError("Compressed immutable storage was not allocated.");
+			}
+			else glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, spec.width, spec.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 			var error = GL.getError();
 			if (error != GL.NO_ERROR) throw new RenderError("Strip upload allocation failed: " + error);
 		}
@@ -686,7 +722,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		handle.uploadPending = true;
 		textureHandles.set(data, handle); data.__registerContext(this, handle);
 		textureMemory.set(handle, 0, spec.byteLength);
-		return new GLTextureUploadSession(this, texture, handle, contextGeneration);
+		return new GLTextureUploadSession(this, texture, handle, contextGeneration, spec);
 	}
 	public function prepareTextureArrayBinding(family:TextureArrayFamily,layer:Int):TextureHandle {
 		if(family==null || layer<0 || layer>=family.layerCount || family.getTextureDataAt(layer)==null || family.getTextureDataAt(layer).disposed)
@@ -3957,6 +3993,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		resolveContextBackendInfo();
+		resolveBlockUploadSupport();
 		resolveBlendEquationSupport();
 		program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER);
 		vertexBuffer = GL.createBuffer();
@@ -5404,6 +5441,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			|| handle.height != data.height
 			|| handle.hasMipMaps != nextHasMipMaps;
 		if (!needsReupload) return;
+		if (data.uploadOnly) throw new StateError("Source-backed storage cannot be redefined; reload through its owning upload queue.");
 		if (data.pixels == null && !data.isCompressed()) throw new StateError("Cannot upload texture data without pixels or a render target.");
 
 		bindTexture0(cast handle.native, false, handle.glTarget);
@@ -7234,6 +7272,27 @@ void main() {
 		contextProfileSummary = detectedGLProfile.getLabel();
 	}
 
+	private function resolveBlockUploadSupport():Void
+	{
+		var desktopCore42 = false;
+		immutableTextureStorageSupported = switch (detectedGLProfile)
+		{
+			case GLProfile.WEBGL2, GLProfile.OPENGLES3: true;
+			case GLProfile.OPENGL3, GLProfile.OPENGL_LEGACY_EXT:
+				var version = ~/^\s*(\d+)\.(\d+)/;
+				var core = version.match(contextVersionSummary) && (Std.parseInt(version.matched(1)) > 4
+					|| (Std.parseInt(version.matched(1)) == 4 && Std.parseInt(version.matched(2)) >= 2));
+				desktopCore42 = core;
+				core || hasSupportedExtension("GL_ARB_texture_storage") || hasSupportedExtension("ARB_texture_storage");
+			case _: false;
+		};
+		// Cache outside upload selection and draw loops. WebGL extensions must be enabled first.
+		blockUploadBC7Supported = desktopCore42 || enableExtensionSet(["EXT_texture_compression_bptc", "GL_EXT_texture_compression_bptc",
+			"ARB_texture_compression_bptc", "GL_ARB_texture_compression_bptc"]);
+		blockUploadASTCSupported = enableExtensionSet(["WEBGL_compressed_texture_astc", "WEBKIT_WEBGL_compressed_texture_astc",
+			"KHR_texture_compression_astc_ldr", "GL_KHR_texture_compression_astc_ldr", "OES_texture_compression_astc", "GL_OES_texture_compression_astc"]);
+	}
+
 	private function resolveBlendEquationSupport():Void
 	{
 		blendMinEquation = GL.MIN;
@@ -9048,6 +9107,7 @@ void main() {
 @:access(gx._internal.lime.rendering.GLRenderContext)
 private class GLTextureUploadSession implements gx.rendering.ITextureUploadSession
 {
+	private var spec:gx.rendering.TextureUploadSpec;
 	private var context:GLRenderContext;
 	private var texture:Texture;
 	private var handle:TextureHandle;
@@ -9063,8 +9123,9 @@ private class GLTextureUploadSession implements gx.rendering.ITextureUploadSessi
 	private function get_valid():Bool return texture != null && !texture.data.disposed
 		&& context.getTextureGeneration() == generation && context.textureHandles.get(texture.data) == handle
 		&& texture.data.width == handle.width && texture.data.height == handle.height && texture.data.contentRevision == 0;
-	public function new(context:GLRenderContext, texture:Texture, handle:TextureHandle, generation:Int)
+	public function new(context:GLRenderContext, texture:Texture, handle:TextureHandle, generation:Int, spec:gx.rendering.TextureUploadSpec)
 	{
+		this.spec = spec;
 		this.context = context; this.texture = texture; this.handle = handle; this.generation = generation;
 	}
 	private function requireValid():Void
@@ -9075,8 +9136,8 @@ private class GLTextureUploadSession implements gx.rendering.ITextureUploadSessi
 	public function uploadRows(bytes:Bytes, offset:Int, count:Int):Void
 	{
 		requireValid();
-		var stride = handle.width * 4;
-		if (bytes == null || count <= 0 || count > handle.height - rows || offset < 0 || count > Std.int(bytes.length / stride)
+		var stride = spec.rowBytes;
+		if (bytes == null || count <= 0 || count > spec.rowCount - rows || offset < 0 || count > Std.int(bytes.length / stride)
 			|| offset > bytes.length - count * stride) throw new ArgumentError("Invalid strip upload range.");
 		context.bindTexture0(cast handle.native); GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1); context.drainGlErrors();
 		// Reuse the buffer view for repeated strip ranges; it never copies the payload.
@@ -9085,7 +9146,17 @@ private class GLTextureUploadSession implements gx.rendering.ITextureUploadSessi
 			viewBytes = bytes; viewOffset = offset; viewLength = count * stride;
 			view = UInt8Array.fromBytes(bytes, offset, viewLength);
 		}
-		context.glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, rows, handle.width, count, GL.RGBA, GL.UNSIGNED_BYTE, view);
+		if (spec.isCompressed)
+		{
+			var y = rows * spec.blockHeight;
+			var height = Std.int(Math.min(count * 1.0 * spec.blockHeight, handle.height - y));
+			#if (js && html5)
+			GL.compressedTexSubImage2DWEBGL(GL.TEXTURE_2D, 0, 0, y, handle.width, height, spec.internalFormat, view);
+			#else
+			GL.compressedTexSubImage2D(GL.TEXTURE_2D, 0, 0, y, handle.width, height, spec.internalFormat, count * stride, DataPointer.fromArrayBufferView(view));
+			#end
+		}
+		else context.glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, rows, handle.width, count, GL.RGBA, GL.UNSIGNED_BYTE, view);
 		var error = GL.getError();
 		if (error != GL.NO_ERROR) throw new RenderError("Strip upload failed: " + error);
 		rows += count; context.textureUploadCount++;
@@ -9093,7 +9164,7 @@ private class GLTextureUploadSession implements gx.rendering.ITextureUploadSessi
 	public function finish():Texture
 	{
 		requireValid();
-		if (rows != handle.height) throw new StateError("Cannot publish an incomplete strip upload.");
+		if (rows != spec.rowCount) throw new StateError("Cannot publish an incomplete strip upload.");
 		handle.uploadPending = false; handle.sourceRevision = texture.data.contentRevision;
 		viewBytes = null; view = null;
 		var result = texture; texture = null; return result;

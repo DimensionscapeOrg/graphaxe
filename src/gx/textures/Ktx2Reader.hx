@@ -109,7 +109,7 @@ class Ktx2Reader
 		for (i in 0...count)
 		{
 			var offset = uint64(index, i * 24); var length = uint64(index, i * 24 + 8);
-			var expected:Float = Math.ceil(w / blockWidth) * Math.ceil(h / blockHeight) * blockBytes;
+			var expected:Float = Math.ceil(w / blockWidth) * 1.0 * Math.ceil(h / blockHeight) * blockBytes;
 			if (expected > 2147483647.0 || length != expected || uint64(index, i * 24 + 16) != length
 				|| offset < metadataEnd || offset % blockBytes != 0) fail("Invalid mip level size or alignment.");
 			checkRange(offset, length);

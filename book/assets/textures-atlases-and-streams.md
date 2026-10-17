@@ -212,7 +212,7 @@ The reader validates bounded metadata and indexed ranges before allocating paylo
 accepts non-supercompressed, single-face, non-array 2D RGBA8 UNORM, BC7, and ASTC LDR with top-left
 orientation and identity channel swizzle. Sources/offsets must fit the supported signed 2 GiB range.
 
-### Bounded RGBA8 uploads
+### Bounded pixel and compressed-block uploads
 
 Supply the owning runtime to enable the native streaming-source/GL strip path:
 
@@ -230,14 +230,14 @@ These are explicit cooperative byte limits, not hard bounds on driver time, tota
 or all textures in the renderer. The buffer is released when no pending jobs remain.
 
 The old backing/placeholder remains visible until the new texture is complete. The source closes
-after the last strip; the completed backing retains no full decoded pixel buffer. The stream
+after the last strip; the completed backing retains no full decoded pixels or compressed level bytes. The stream
 retains its path and reopens it after eviction/context invalidation. Main-scene retained rendering
 is invalidated when the stream rebinds its texture. As with other streamed resolutions, consumers
 should use explicit layout dimensions and the stream's change event for geometry/layout updates.
 
 Set `TextureStreamOptions.chunkedUploads = false` to retain whole-payload loading. Unsupported
-backends, non-streaming sources, compressed formats, and unsupported creation options keep that
-compatibility path; `TextureStreamEntry.loadPath` reports `rgba8-strips` or `whole-payload`.
+backends, non-streaming sources, and unsupported creation options keep that compatibility path;
+`TextureStreamEntry.loadPath` reports `rgba8-strips`, `compressed-blocks`, or `whole-payload`.
 The bounded path fails explicitly if one row cannot fit or a shared reservation cannot be made;
 it never silently exceeds the cap. A failed replacement preserves the previous resident backing.
 
@@ -245,12 +245,19 @@ For custom limits, construct a `TextureUploadQueue` with an owning context provi
 guard and share it through `TextureStreamOptions.uploadQueue`. The caller must advance/dispose
 that explicit queue outside rendering (dispose its streams first). The optional
 `ITextureUploadContext` / `ITextureUploadSession` transport is backend-neutral; the GL adapter
-implements single-level, clamped RGBA8 storage. Sessions consume reusable caller-owned row bytes
+implements single-level, clamped RGBA8, BC7, and ASTC LDR storage. Compressed allocation requires
+immutable texture storage (OpenGL 4.2/ARB, GLES 3, or WebGL 2) plus format support; unsupported
+contexts keep the whole-payload loader. WebGL BC7 additionally requires level-zero dimensions
+that are multiples of four. The format metadata follows GX's existing compressed-format contract.
+`TextureUploadSpec.rowCount` and `rowBytes` describe pixel rows for RGBA8 and complete block rows
+for BC7/ASTC. Partial image edges retain whole encoded blocks; budgets never split a block row.
+Sessions consume reusable caller-owned row bytes
 before returning, reject partial publication, and transfer texture ownership only at `finish()`.
 
-Compressed selected mip payloads still use the existing full-payload loader. There is no sparse
-residency, incremental PNG decoder integration, background I/O, or compressed block-upload session
-yet. Raw offline mips are selected individually; compressed eager loads retain the compressed mip
+`TextureData.uploadSpec` retains GPU-only format/size metadata, not fake CPU levels. Compressed
+source-backed textures report `isCompressed()` correctly but cannot join an array until an explicit
+compatible copy path exists. There is no sparse residency, incremental PNG decoder integration,
+or background I/O yet. Raw offline mips are selected individually; compressed eager loads retain the compressed mip
 chain. Indexed levels must preserve their logical aspect ratio (odd dimensions can violate that).
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
 GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.

@@ -1,6 +1,7 @@
 package cases.textures;
 
 import gx.assets.IAssetByteSource;
+import gx.assets.PackedTextureVariantFamily;
 import gx.assets.BytesAssetSource;
 import gx.assets.AssetManager;
 import gx.assets.IAssetBackend;
@@ -23,6 +24,84 @@ import utest.Test;
 
 class TextureUploadQueueTest extends Test
 {
+	public function testCompressedStorageDescriptorsAndEdgeBlockBudgets():Void
+	{
+		var spec = new TextureUploadSpec(9, 7, null, PackedTextureVariantFamily.BC7, 0x8E8C);
+		Assert.equals(48, spec.rowBytes); Assert.equals(2, spec.rowCount); Assert.equals(96, spec.byteLength);
+		Assert.isTrue(spec.isCompressed); Assert.equals(4, spec.blockWidth); Assert.equals(4, spec.blockHeight);
+		for (format in [0x8E8C, 0x8E8D]) Assert.equals(16, new TextureUploadSpec(1, 1, null, PackedTextureVariantFamily.BC7, format).byteLength);
+		var dimensions = [4,4, 5,4, 5,5, 6,5, 6,6, 8,5, 8,6, 8,8, 10,5, 10,6, 10,8, 10,10, 12,10, 12,12];
+		for (i in 0...28)
+		{
+			var format = (i & 1) == 0 ? 0x93B0 + (i >> 1) : 0x93D0 + (i >> 1);
+			spec = new TextureUploadSpec(17, 13, null, PackedTextureVariantFamily.ASTC, format);
+			Assert.equals(dimensions[(i >> 1) * 2], spec.blockWidth);
+			Assert.equals(dimensions[(i >> 1) * 2 + 1], spec.blockHeight);
+			Assert.equals(Math.ceil(17 / spec.blockWidth) * Math.ceil(13 / spec.blockHeight) * 16, spec.byteLength);
+		}
+		Assert.raises(function() new TextureUploadSpec(4, 4, null, PackedTextureVariantFamily.BC7, 0x93B0));
+		Assert.raises(function() new TextureUploadSpec(4, 4, null, PackedTextureVariantFamily.ASTC, 0x93BE));
+		Assert.raises(function() new TextureUploadSpec(4, 4, null, PackedTextureVariantFamily.ASTC, 0x93CF));
+		Assert.raises(function() new TextureUploadSpec(4, 4, null, PackedTextureVariantFamily.RAW, 0x8E8C));
+		Assert.raises(function() new TextureUploadSpec(2147483647, 2147483647, null, PackedTextureVariantFamily.BC7, 0x8E8C));
+	}
+
+	public function testCompressedQueueReadsOnlyWholeBlockRowsAndPublishesFormatMetadata():Void
+	{
+		for (format in [145, 146, 157, 166, 183, 184])
+		{
+			var bytes = Ktx2Fixture.rgba(17, 13, 1, format);
+			var reader = new gx.textures.Ktx2Reader(new BytesAssetSource(bytes));
+			var spec = new TextureUploadSpec(17, 13, null, reader.family, reader.internalFormat);
+			var context = new UploadContext();
+			// An odd budget must not split a block row or round up beyond its allowance.
+			var queue = new TextureUploadQueue(function() return context, null, null, spec.rowBytes + 7, spec.rowBytes + 7, 4096);
+			var source = new RowSource(bytes), completed = 0;
+			var ticket = queue.enqueueKtx2(source, 0, null, function(_) completed++, function(e) throw e);
+			Assert.equals(spec.byteLength, queue.pendingBytes); Assert.equals(0, queue.advance());
+			for (row in 0...spec.rowCount)
+			{
+				Assert.equals(spec.rowBytes, queue.advance()); Assert.equals(row + 1, context.submitted.length);
+				Assert.equals(spec.rowBytes, context.submitted[row].length);
+				for (p in 0...spec.rowBytes) Assert.equals((row * spec.rowBytes + p) & 255, context.submitted[row].get(p));
+				if (row + 1 < spec.rowCount) Assert.isNull(ticket.texture);
+			}
+			Assert.equals(1, completed); Assert.isTrue(ticket.ready && ticket.texture.data.isCompressed());
+			Assert.isNull(ticket.texture.data.pixels); Assert.isNull(ticket.texture.data.compressed);
+			Assert.equals(spec.byteLength, ticket.texture.data.uploadSpec.byteLength);
+			Assert.equals(spec.byteLength, queue.residentBytes); Assert.equals(1, source.closed);
+			var family = new gx.textures.TextureArrayFamily("guard");
+			Assert.raises(function() family.addTexture(ticket.texture)); Assert.equals(-1, family.width);
+			Assert.raises(function() family.addTextureDataBatch([ticket.texture.data])); Assert.equals(-1, family.width);
+			family.dispose(); ticket.cancel(); queue.advance(); Assert.equals(0, queue.residentBytes); queue.dispose();
+		}
+	}
+
+	public function testCompressedSupportFallbackPreservesAuthoredMipChains():Void
+	{
+		var context = new UploadContext(); var queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 512);
+		var assets = new AssetManager(new UploadBackend(Ktx2Fixture.rgba(8, 4, 4, 145)));
+		var options = new TextureStreamOptions(0, 0, MANUAL, false); options.uploadQueue = queue;
+		var stream = new TextureStream(assets, options); var texture = stream.addKtx2Level("ship", "ship.ktx2", 0);
+		stream.request("ship"); Assert.equals("compressed-blocks", stream.getEntry("ship").loadPath);
+		queue.advance(); queue.advance(); Assert.equals(1, stream.residentCount); Assert.equals(32, stream.residentBytes);
+		Assert.isTrue(texture.data.isCompressed()); Assert.isNull(texture.data.compressed);
+		stream.dispose(); queue.advance();
+		context.compressedSupport = false;
+		stream = new TextureStream(assets, options); texture = stream.addKtx2Level("ship", "ship.ktx2", 0); stream.request("ship");
+		Assert.equals("whole-payload", stream.getEntry("ship").loadPath); Assert.equals(1, stream.residentCount);
+		Assert.equals(1, texture.data.compressed.levels.length); stream.dispose();
+		context.compressedSupport = true;
+		// addPath's authored mip chain must not silently become a single streamed level.
+		stream = new TextureStream(assets, options); texture = stream.addPath("chain", "ship.ktx2"); stream.request("chain");
+		Assert.equals("whole-payload", stream.getEntry("chain").loadPath);
+		Assert.equals(4, texture.data.compressed.levels.length); stream.dispose();
+		var failures = 0, source = new RowSource(Ktx2Fixture.rgba(8, 4, 1, 145)); context.compressedSupport = false;
+		queue.enqueueKtx2(source, 0, null, function(_) Assert.fail(), function(_) failures++); queue.advance();
+		Assert.equals(1, failures); Assert.equals(1, source.closed); Assert.equals(0, queue.pendingBytes);
+		queue.dispose(); assets.dispose();
+	}
+
 	public function testOptionsCloneAndDescriptorValidation():Void
 	{
 		var context = new UploadContext(); var queue = new TextureUploadQueue(function() return context);
@@ -178,10 +257,17 @@ private class UploadContext implements ITextureUploadContext
 	public var cancelled:Int = 0;
 	public var failUpload:Bool = false;
 	public var active:Bool = false;
+	public var compressedSupport:Bool = true;
+	public var submitted:Array<Bytes> = [];
 	public function new() {}
 	public function isFrameActive():Bool return active;
+	public function prepareTextureUploads():Void {}
+	public function supportsTextureUpload(spec:TextureUploadSpec):Bool return !spec.isCompressed || compressedSupport;
 	public function getTextureGeneration():Int return generation;
-	public function beginTextureUpload(spec:TextureUploadSpec):ITextureUploadSession { allocations++; return new UploadSession(this, spec); }
+	public function beginTextureUpload(spec:TextureUploadSpec):ITextureUploadSession {
+		if (!supportsTextureUpload(spec)) throw "unsupported upload";
+		allocations++; return new UploadSession(this, spec);
+	}
 }
 @:access(gx.textures.TextureData)
 private class UploadSession implements ITextureUploadSession
@@ -192,11 +278,14 @@ private class UploadSession implements ITextureUploadSession
 	public var uploadedRows(get, never):Int;
 	function get_uploadedRows():Int return rows;
 	public function new(owner:UploadContext, spec:TextureUploadSpec) { this.owner = owner; this.spec = spec; generation = owner.generation; }
-	public function uploadRows(bytes:Bytes, offset:Int, count:Int):Void { if (owner.failUpload) throw "upload failure"; rows += count; }
+	public function uploadRows(bytes:Bytes, offset:Int, count:Int):Void {
+		if (owner.failUpload) throw "upload failure";
+		owner.submitted.push(bytes.sub(offset, count * spec.rowBytes)); rows += count;
+	}
 	public function finish():Texture
 	{
 		closed = true; var options = spec.options(); var data = new TextureData(spec.width, spec.height, null, options.premultipliedAlpha, null, options);
-		data.uploadOnly = true; return new Texture(data);
+		data.uploadOnly = true; data.uploadSpec = spec; return new Texture(data);
 	}
 	public function cancel():Void { if (!closed) owner.cancelled++; closed = true; }
 }
@@ -210,7 +299,7 @@ private class RowSource implements IAssetByteSource
 	function get_length():Int return source.length;
 	public var streaming(get, never):Bool;
 	function get_streaming():Bool return true;
-	public function new() source = new BytesAssetSource(Ktx2Fixture.rgba());
+	public function new(?bytes:Bytes) source = new BytesAssetSource(bytes != null ? bytes : Ktx2Fixture.rgba());
 	public function readAt(offset:Int, target:Bytes, targetOffset:Int, count:Int):Void
 	{
 		if (offset >= 268) { payloadBytes += count; if (failRows) throw "source read failed"; }
@@ -246,8 +335,9 @@ private class VirtualLargeSource implements IAssetByteSource
 
 private class UploadBackend implements IAssetBackend implements IAssetByteSourceBackend
 {
-	public function new() {}
-	public function openByteSource(path:String, complete:IAssetByteSource->Void, error:Dynamic->Void):Void complete(new RowSource());
+	var bytes:Bytes;
+	public function new(?bytes:Bytes) this.bytes = bytes;
+	public function openByteSource(path:String, complete:IAssetByteSource->Void, error:Dynamic->Void):Void complete(new RowSource(bytes));
 	public function loadBytes(path:String, complete:Bytes->Void, error:Dynamic->Void):Void error("unexpected whole byte load");
 	public function loadBitmapData(path:String, complete:BitmapData->Void, error:Dynamic->Void):Void error("unexpected bitmap load");
 	public function loadTexture(path:String, complete:Texture->Void, error:Dynamic->Void):Void error("unexpected texture load");

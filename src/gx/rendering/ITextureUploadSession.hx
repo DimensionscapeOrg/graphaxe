@@ -12,7 +12,7 @@ interface ITextureUploadSession
 {
 	var uploadedRows(get, never):Int;
 	var valid(get, never):Bool;
-	/** Appends whole tightly packed rows. No implicit minimum budget or partial-row rounding. */
+	/** Appends tightly packed pixel rows, or compressed block rows. Final edge blocks are complete. */
 	function uploadRows(bytes:Bytes, offset:Int, rows:Int):Void;
 	/** Rejects incomplete sessions. The returned GPU-only backing needs owner-driven recovery. */
 	function finish():Texture;

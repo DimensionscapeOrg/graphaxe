@@ -5,6 +5,10 @@ interface ITextureUploadContext extends ITextureGenerationContext
 {
 	/** Metadata-only guard for the owning renderer's frame and offscreen scopes. */
 	function isFrameActive():Bool;
-	/** Allocates unpublished RGBA8 storage. Allocation is an indivisible driver operation. */
+	/** Safe-boundary initialization/recovery on the owning current context, never inside rendering. */
+	function prepareTextureUploads():Void;
+	/** Cached capability; no GL calls. Compressed support is known after normal context initialization. */
+	function supportsTextureUpload(spec:TextureUploadSpec):Bool;
+	/** Allocates unpublished storage. Allocation is an indivisible driver operation. */
 	function beginTextureUpload(spec:TextureUploadSpec):ITextureUploadSession;
 }

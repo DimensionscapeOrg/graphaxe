@@ -648,6 +648,7 @@ class TextureStream extends EventDispatcher
 	private function estimateResidentBytes(texture:Texture):Int
 	{
 		if (texture == null || texture.data == null) return 0;
+		if (texture.data.uploadSpec != null) return texture.data.uploadSpec.byteLength;
 		if (texture.data.isCompressed())
 		{
 			return texture.data.compressed != null ? texture.data.compressed.totalBytes : 0;
@@ -836,7 +837,10 @@ class TextureStream extends EventDispatcher
 						&& Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)) queue = runtime.textureUploads;
 					var reader = new Ktx2Reader(input, queue != null ? queue.metadataBytes : 1048576);
 					var index = source.containerLevel >= 0 ? source.containerLevel : 0;
-					if (queue != null && input.streaming && reader.family == gx.assets.PackedTextureVariantFamily.RAW
+					var info = reader.level(index);
+					if (queue != null && input.streaming && queue.supportsUpload(new gx.rendering.TextureUploadSpec(info.width, info.height,
+						null, reader.family, reader.internalFormat))
+						&& (source.containerLevel >= 0 || reader.family == gx.assets.PackedTextureVariantFamily.RAW || reader.levelCount == 1)
 						&& !source.textureOptions.mipMapping && !source.textureOptions.repeat && !source.textureOptions.forcePotTexture
 						&& !source.textureOptions.optimizeForRenderToTexture)
 					{
@@ -864,7 +868,7 @@ class TextureStream extends EventDispatcher
 							ensureEntryTarget(entry);
 						}, source.logicalWidth, source.logicalHeight);
 						source.pendingUpload = ticket;
-						if (entry != null) entry.loadPath = "rgba8-strips";
+						if (entry != null) entry.loadPath = reader.family == gx.assets.PackedTextureVariantFamily.RAW ? "rgba8-strips" : "compressed-blocks";
 						return;
 					}
 					var fallbackEntry = entries.get(source.debugId);

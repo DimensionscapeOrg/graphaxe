@@ -33,10 +33,41 @@ class Ktx2Fixture
 		output.writeInt32(bytes.length); output.write(payload.getBytes());
 		output.writeInt32(haxe.crypto.Crc32.make(payload.getBytes()));
 	}
+	/** Known-color BC7 mode-six blocks, not a production image encoder. Odd endpoints share P=1.
+	 * Layout: Khronos Data Format Specification, BPTC mode table and endpoint ordering.
+	 */
+	public static function bc7Colors(width:Int, height:Int, levels:Int = 1, srgb:Bool = false):Bytes
+	{
+		var bytes = rgba(width, height, levels, srgb ? 146 : 145);
+		for (level in 0...levels)
+		{
+			var offset = bytes.getInt32(80 + level * 24), length = bytes.getInt32(88 + level * 24);
+			bytes.fill(offset, length, 0);
+			for (block in 0...Std.int(length / 16))
+			{
+				var bit = (offset + block * 16) * 8;
+				function put(value:Int, count:Int):Void
+				{
+					for (i in 0...count) { var p = bit++; if ((value & (1 << i)) != 0) bytes.set(p >> 3, bytes.get(p >> 3) | (1 << (p & 7))); }
+				}
+				put(64, 7); // Mode 6: one subset, RGBA endpoints, four-bit indices.
+				for (value in [65 + (block % 3) * 32, 129, 193 - (block % 3) * 32, 255])
+				{ put(value >> 1, 7); put(value >> 1, 7); }
+				put(1, 1); put(1, 1); // Equal endpoints; all-zero interpolation indices.
+			}
+		}
+		return bytes;
+	}
 	public static function rgba(width:Int = 8, height:Int = 4, levels:Int = 4, format:Int = 37):Bytes
 	{
 		var compressed = format != 37;
-		var block = compressed ? 4 : 1;
+		var block = compressed ? 4 : 1, blockHeight = block;
+		var astc = format >= 157 && format <= 184;
+		if (astc)
+		{
+			var sizes = [4,4, 5,4, 5,5, 6,5, 6,6, 8,5, 8,6, 8,8, 10,5, 10,6, 10,8, 10,10, 12,10, 12,12];
+			var index = (format - 157) >> 1; block = sizes[index * 2]; blockHeight = sizes[index * 2 + 1];
+		}
 		var bytesPerBlock = compressed ? 16 : 4;
 		var dfdSize = compressed ? 44 : 92;
 		var dfdOffset = 80 + levels * 24;
@@ -46,7 +77,7 @@ class Ktx2Fixture
 		for (i in 0...levels)
 		{
 			var w = Std.int(Math.max(1, width >> i)); var h = Std.int(Math.max(1, height >> i));
-			sizes.push(Std.int(Math.ceil(w / block) * Math.ceil(h / block)) * bytesPerBlock);
+			sizes.push(Std.int(Math.ceil(w / block) * Math.ceil(h / blockHeight)) * bytesPerBlock);
 			offsets.push(0);
 		}
 		var i = levels;
@@ -64,9 +95,9 @@ class Ktx2Fixture
 		result.setInt32(48, dfdOffset); result.setInt32(52, dfdSize);
 		result.setInt32(dfdOffset, dfdSize); result.setUInt16(dfdOffset + 8, 2);
 		result.setUInt16(dfdOffset + 10, dfdSize - 4);
-		result.set(dfdOffset + 12, compressed ? 134 : 1);
-		result.set(dfdOffset + 14, format == 146 ? 2 : 1);
-		result.set(dfdOffset + 16, block - 1); result.set(dfdOffset + 17, block - 1);
+		result.set(dfdOffset + 12, astc ? 162 : (compressed ? 134 : 1));
+		result.set(dfdOffset + 14, format == 146 || (astc && (format & 1) == 0) ? 2 : 1);
+		result.set(dfdOffset + 16, block - 1); result.set(dfdOffset + 17, blockHeight - 1);
 		result.set(dfdOffset + 20, bytesPerBlock);
 		for (i in 0...(compressed ? 1 : 4))
 		{

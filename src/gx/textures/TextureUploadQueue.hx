@@ -52,8 +52,8 @@ class TextureUploadQueue
 
 	/**
 	 * Takes ownership of source on every path, including failure. Requires a truly streaming source
-	 * and raw RGBA8 KTX2. Metadata is bounded separately from the shared strip buffer. One selected
-	 * mip is uploaded, without allocating its full RGBA payload. No GL calls occur here.
+	 * and non-supercompressed RGBA8/BC7/ASTC KTX2. Metadata is bounded separately from staging. One
+	 * selected mip is uploaded without allocating its full payload. No GL calls occur here.
 	 */
 	public function enqueueKtx2(source:IAssetByteSource, level:Int, options:TextureOptions,
 			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, ?onLost:Void->Void,
@@ -79,7 +79,6 @@ class TextureUploadQueue
 		{
 			if (disposed || entries.length >= maxEntries) throw new StateError("Texture upload queue is closed or full.");
 			if (source == null || !source.streaming) throw new StateError("Bounded uploads require a streaming source.");
-			if (reader.family != PackedTextureVariantFamily.RAW) throw new StateError("Strip uploads currently support RGBA8 KTX2 only.");
 			var info = reader.level(level);
 			var resolved = options != null ? options.clone() : new TextureOptions();
 			resolved.premultipliedAlpha = reader.premultipliedAlpha;
@@ -90,15 +89,22 @@ class TextureUploadQueue
 			resolved.scale = info.width / logicalWidth;
 			if (Math.abs(info.height / resolved.scale - logicalHeight) > 0.0001)
 				throw new StateError("KTX2 mip cannot preserve logical aspect ratio at this resolution.");
-			var spec = new TextureUploadSpec(info.width, info.height, resolved);
-			if (info.width > Std.int(Math.min(stagingBytes, uploadBytesPerStep) / 4))
-				throw new StateError("One texture row exceeds the staging/upload budget.");
+			var spec = new TextureUploadSpec(info.width, info.height, resolved, reader.family, reader.internalFormat);
+			if (spec.rowBytes > Math.min(stagingBytes, uploadBytesPerStep))
+				throw new StateError("One texture pixel/block row exceeds the staging/upload budget.");
 			if (spec.byteLength > maxResidentBytes - residentBytes - pendingBytes)
 				throw new StateError("Texture upload reservation exceeds the shared GPU budget.");
 			var ticket = new TextureUploadTicket(source, reader, level, spec, onComplete, onError, onLost);
 			entries.push(ticket); pendingBytes += spec.byteLength; return ticket;
 		}
 		catch (error:Dynamic) { if (source != null) source.close(); throw error; }
+	}
+
+	/** Metadata-only selection check. Explicit enqueue reports unsupported contexts on advance. */
+	public function supportsUpload(spec:TextureUploadSpec):Bool
+	{
+		var context = contextProvider();
+		return !disposed && context != null && context.supportsTextureUpload(spec);
 	}
 
 	/**
@@ -122,6 +128,7 @@ class TextureUploadQueue
 		lastUploadedBytes = 0;
 		if (entries.length == 0) { buffer = null; return; }
 		if (activate != null) activate();
+		if (context != null) context.prepareTextureUploads();
 		// Check every resident lease before the next draw, not just the work-limited pending set.
 		var i = entries.length;
 		while (--i >= 0)
@@ -157,15 +164,15 @@ class TextureUploadQueue
 					lost = true;
 					throw new StateError("Texture upload context changed before completion.");
 				}
-				var stride = ticket.spec.width * 4;
-				var rows = Std.int(Math.min(ticket.spec.height - ticket.session.uploadedRows,
+				var stride = ticket.spec.rowBytes;
+				var rows = Std.int(Math.min(ticket.spec.rowCount - ticket.session.uploadedRows,
 					Math.floor(Math.min(stagingBytes, uploadBytesPerStep - lastUploadedBytes) / stride)));
 				if (rows <= 0) continue;
 				if (buffer == null) { buffer = Bytes.alloc(stagingBytes); peakStagingBytes = stagingBytes; }
 				ticket.reader.readRows(ticket.level, ticket.session.uploadedRows, rows, buffer);
 				ticket.session.uploadRows(buffer, 0, rows);
 				lastUploadedBytes += rows * stride; uploadedBytes += rows * stride;
-				if (ticket.session.uploadedRows == ticket.spec.height)
+				if (ticket.session.uploadedRows == ticket.spec.rowCount)
 				{
 					ticket.texture = ticket.session.finish(); ticket.session = null;
 					ticket.closeSource(); ticket.ready = true;

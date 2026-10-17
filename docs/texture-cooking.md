@@ -16,6 +16,9 @@ The implementation follows the [KTX2 specification](https://registry.khronos.org
 and uses the [official encoder](https://github.khronos.org/KTX-Software/ktxtools/ktx_create.html),
 not a private container or homegrown production encoder. The format's Vulkan numeric constants
 describe storage; supporting KTX2 does not introduce a Vulkan backend dependency.
+Compressed storage follows [ARB texture storage](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_texture_storage.txt)
+and the format-specific [BPTC](https://registry.khronos.org/OpenGL/extensions/EXT/EXT_texture_compression_bptc.txt)
+and [ASTC](https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_astc/) block-update rules.
 
 ## Ownership and limits
 
@@ -38,18 +41,30 @@ describe storage; supporting KTX2 does not introduce a Vulkan backend dependency
   level zero; explicit level streaming uses one mip. Compressed eager loading retains its mip chain.
 - Raw cooking preserves the current byte-sampling convention. It does not perform an unannounced
   switch to linear-light rendering or preserve more than the runtime's 8-bit channel precision.
-- RGBA8 strip uploads use `ITextureUploadContext` / `ITextureUploadSession` and the explicit shared
+- Pixel/block-row uploads use `ITextureUploadContext` / `ITextureUploadSession` and the explicit shared
   `TextureUploadQueue`. Runtime-owned queues default to one 256 KiB staging buffer, 256 KiB of texel
   uploads per main render, 128 MiB of managed GPU reservations, and 256 entries. Metadata parsing
-  has a separate 64 KiB limit. A row must fit both strip and upload limits; allocation is a separate
+  has a separate 64 KiB limit. A pixel/block row must fit both staging and upload limits; allocation is a separate
   indivisible step. Pending reservations include the old/new overlap until safe retirement.
-- No full decoded pixels are retained on the strip path. Cancellation closes input immediately
+- BC7 and ASTC LDR use immutable compressed storage plus aligned subimage uploads on supported
+  contexts: OpenGL 4.2/ARB texture storage, GLES 3, or WebGL 2, with the relevant compression
+  capability. Whole encoded blocks cover partial edge texels; byte accounting uses block sizes,
+  not RGBA estimates. WebGL's additional BC7 level-zero multiple-of-four restriction is honored.
+  Capability selection is cached; the owning queue initializes/recovers its context at its safe
+  boundary before notifying lost leases. Allocation failure remains an explicit error.
+- No full decoded pixels or compressed level bytes are retained on the bounded path. `uploadSpec`
+  preserves truthful format/layout metadata on GPU-only `TextureData`; `isCompressed()` remains
+  correct without fabricated CPU levels. Source-backed compressed array admission is explicitly
+  rejected until a compatible GPU-copy/recovery path exists. Cancellation closes input immediately
   and retires GPU storage at the next safe queue boundary. After invalidation the old backing is
   unpublished before the next main draw, and the stream reopens its source. Rebinding invalidates
   retained main-scene commands. Direct offscreen consumers must advance their owner before sampling.
-- Compressed/native-unsupported/non-streaming sources retain whole-payload loading, identified by
-  `TextureStreamEntry.loadPath`. Explicit queue calls reject unsupported sources/formats. Native
-  I/O is synchronous but each payload read is strip-bounded; there are no background workers yet.
+- Unsupported contexts, non-streaming sources, unsupported creation options, and implicit compressed
+  mip chains retain whole-payload loading, identified by
+  `TextureStreamEntry.loadPath` (`rgba8-strips`, `compressed-blocks`, or `whole-payload`). Explicit queue
+  calls reject unsupported sources/formats. Explicit KTX2 levels use a single storage level, not
+  regenerated mips. Native I/O is synchronous but each payload read is strip-bounded; there are no
+  background workers yet.
   Limits do not include driver-internal allocation/copies, GC heap peaks, source provider buffers,
   or textures outside this shared owner. Metadata/object overhead is distinct from the strip buffer.
   Encoded assets must remain immutable during an open job; replacing a stream registration requires
@@ -73,7 +88,7 @@ environment variable the external-tool check reports its prerequisite and does n
 
 Interoperability was exercised with KTX-Software 4.4.2 on Linux/WSL. The native file source and
 ordinary build tests also run on Windows; browser runtime tests exercise the byte-source fallback.
-This is not native Windows encoder or compressed GPU-render certification.
+This is not native Windows encoder certification.
 
 The `TextureStripUploadGpuOracle` native GL suite is run through the existing compile-flagged
 application bridge. It compares actual strip-loaded pixels against an eager reference, verifies
@@ -81,11 +96,23 @@ partial-sampling/scope guards, checks the GPU allocation ledger, and exercises n
 streaming, manual and automatic runtime pumping, cancellation, retained-scene invalidation, and
 generation-driven reload. Generation invalidation is not certification of physical driver loss.
 
+`TextureBlockUploadGpuOracle` additionally exercises real native BC7 UNORM/sRGB uploads, known-color
+mode-six blocks, odd edge dimensions, caller-buffer offsets, partial cancellation, exact compressed
+GPU byte accounting, file-backed bounded reads, and generation-driven reload. The current native
+run passed 5,447 checks; the existing RGBA oracle passed 547. The supplied encoder-produced ASTC
+fixture was explicitly skipped because this GPU does not support ASTC. ASTC parsing, all LDR block
+layouts, shared block-row budgets and metadata are covered by ordinary tests, not claimed as ASTC
+GPU-render certification. Set `GX_TEST_ASTC_KTX2` for the native oracle on a supporting GPU.
+
+Browser runtime checks additionally initialize actual WebGL 1/2 contexts: WebGL 1 rejects bounded
+compressed allocation, while WebGL 2 BC7 uploads match an eager GPU-rendered reference. The browser
+suite reports missing contexts/extensions explicitly instead of claiming GPU coverage on them.
+The verified browser run exercised BC7 (not ASTC); descriptor/queue tests also run without a GPU.
+
 ## Remaining work
 
-1. Extend the proved RGBA8 strip boundary to compressed blocks where storage can be allocated without
-   a full temporary block buffer, and to an incremental PNG decoder once its supported codec contract
-   is established. Preserve the [bounded-RAM invariants](texture-streaming-design.md). Separately
+1. Integrate an incremental PNG decoder once its supported codec contract is established. Preserve
+   the [bounded-RAM invariants](texture-streaming-design.md). Separately
    schedule blocking reads/decoding off the render thread when supported.
 2. Compressed-aware GXE admission using existing compatible GX array families. The engine currently
    excludes compressed textures; remove that exclusion only after format/mip/alpha compatibility,

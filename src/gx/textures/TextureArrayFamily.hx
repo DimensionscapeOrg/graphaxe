@@ -251,8 +251,15 @@ class TextureArrayFamily
 		}
 	}
 
+	private function requireUploadableCompressedData(data:TextureData):Void
+	{
+		if (data.uploadOnly && data.isCompressed())
+			throw new ArgumentError("Source-backed compressed storage requires an explicit compressed GPU-copy path before array admission.");
+	}
+
 	private function configureCompatibility(data:TextureData):Void
 	{
+		requireUploadableCompressedData(data);
 		width = data.width;
 		height = data.height;
 		premultipliedAlpha = data.premultipliedAlpha;
@@ -289,6 +296,7 @@ class TextureArrayFamily
 
 	private function validateCompatibleData(data:TextureData):Void
 	{
+		requireUploadableCompressedData(data);
 		if (data.width != width || data.height != height)
 		{
 			throw new ArgumentError("TextureArrayFamily members must all share the same native dimensions.");
