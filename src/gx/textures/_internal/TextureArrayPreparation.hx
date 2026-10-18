@@ -62,8 +62,9 @@ class TextureArrayPreparation {
 	}
 	public function layerComplete(index:Int):Bool return sources[index]==null || levels[index]>=snapshots[index].specs.length;
 	private function get_complete():Bool { for(i in 0...sources.length)if(!layerComplete(i))return false;return true; }
-	public function next(maxBytes:Int,?staging:Bytes):TextureArrayPreparationRegion {
+	public function next(maxBytes:Int,?staging:Bytes,?deadline:Float):TextureArrayPreparationRegion {
 		if(disposed)throw new gx.errors.StateError("Array preparation is closed.");
+		if(deadline!=null && gx.utils.TimeTools.nowSeconds()>=deadline)return null;
 		while(layer<rows.length && layerComplete(layer))layer++;
 		if(layer>=rows.length)return null;
 		var snapshot=snapshots[layer],spec=snapshot.specs[levels[layer]],row=rows[layer];
@@ -79,9 +80,13 @@ class TextureArrayPreparation {
 				if(opened==null)throw new gx.errors.StateError("Row source returned no reader.");
 				reader=opened;
 			}
+			// Opening and metadata polling can each perform synchronous work. Preserve the
+			// owned reader across a yield instead of reopening it at the next boundary.
+			if(deadline!=null && gx.utils.TimeTools.nowSeconds()>=deadline)return null;
 			var activeReader=reader,ready=activeReader.ready;
 			if(disposed)throw new gx.errors.StateError("Array preparation cancelled during source preparation.");
 			if(!ready){if(activeReader.error!=null)throw activeReader.error;return null;}
+			if(deadline!=null && gx.utils.TimeTools.nowSeconds()>=deadline)return null;
 			count=Std.int(Math.min(count,Math.floor(staging.length/spec.rowBytes)));
 			reader.readRows(row,count,staging);reloadBuffer=staging;bytes=staging;offset=0;
 			if(disposed || !snapshot.matches())throw new gx.errors.StateError("Array source changed during reload.");

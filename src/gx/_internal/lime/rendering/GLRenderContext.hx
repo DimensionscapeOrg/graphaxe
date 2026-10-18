@@ -793,11 +793,13 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#end
 		return data.compressed.family==PackedTextureVariantFamily.BC7 ? blockUploadBC7Supported : blockUploadASTCSupported;
 	}
-	public function prepareTextureArray(family:TextureArrayFamily,maxUploadBytes:Int):gx.textures.TextureArrayPreparationStep {
+	public function prepareTextureArray(family:TextureArrayFamily,maxUploadBytes:Int,?deadline:Float):gx.textures.TextureArrayPreparationStep {
 		if(isFrameActive())throw new StateError("Array preparation must occur outside rendering.");
 		if(maxUploadBytes<0)throw new ArgumentError("Array preparation budget must be non-negative.");
+		if(deadline!=null && !Math.isFinite(deadline))throw new ArgumentError("Array preparation deadline must be finite or omitted.");
 		ensureInitialized();
 		if(!supportsTextureArrays())throw new RenderError("Texture arrays are not supported.");
+		if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false);
 		var handle=textureArrayHandles.get(family),allocated:Float=0,uploaded=0;
 		if(handle!=null && handle.preparation==null) {
 			var current=handle.layerSources.length==family.layerCount;
@@ -813,6 +815,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			if (family.isCompressedFamily()) for (data in plan.sources) if (data!=null && !supportsCompressedTextureArray(data))
 				throw new RenderError("Compressed staged arrays are unsupported for this format/layout.");
 			if(maxUploadBytes<plan.minimumRowBytes)return new gx.textures.TextureArrayPreparationStep(false);
+			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false);
 			var nativeTexture=GL.createTexture();drainGlErrors();
 			bindTexture0(nativeTexture,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
 			configureArrayTextureSampling(family.width,family.height,family.mipMapping,false);
@@ -840,7 +843,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
 		if(plan.needsReloadBuffer && maxUploadBytes>=plan.minimumRowBytes && arrayReloadBuffer==null)
 			arrayReloadBuffer=haxe.io.Bytes.alloc(gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES);
-		var region=nextArrayPreparationRegion(plan,family,maxUploadBytes);
+		var region=nextArrayPreparationRegion(plan,family,maxUploadBytes,deadline);
 		while(region!=null) {
 			var rect=region.rect;
 			if (family.isCompressedFamily()) {
@@ -860,14 +863,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			if(error!=GL.NO_ERROR) { releaseTextureArrayHandle(family);throw new RenderError("Array preparation upload failed: "+error); }
 			plan.acknowledge(region);uploaded+=region.byteLength;textureUploadCount++;
 			if(plan.layerComplete(region.layer))handle.layerRevisions[region.layer]=region.revision;
-			region=nextArrayPreparationRegion(plan,family,maxUploadBytes-uploaded);
+			region=nextArrayPreparationRegion(plan,family,maxUploadBytes-uploaded,deadline);
 		}
 		var complete=plan.complete;
 		if(complete){plan.dispose();handle.preparation=null;}
 		return new gx.textures.TextureArrayPreparationStep(complete,uploaded,allocated);
 	}
-	private function nextArrayPreparationRegion(plan:gx.textures._internal.TextureArrayPreparation,family:TextureArrayFamily,budget:Int):gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion {
-		try return plan.next(budget,arrayReloadBuffer) catch(error:Dynamic){releaseTextureArrayHandle(family);throw error;}
+	private function nextArrayPreparationRegion(plan:gx.textures._internal.TextureArrayPreparation,family:TextureArrayFamily,budget:Int,deadline:Null<Float>):gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion {
+		try return plan.next(budget,arrayReloadBuffer,deadline) catch(error:Dynamic){releaseTextureArrayHandle(family);throw error;}
 	}
 
 	public function cancelTextureArrayLayerRefresh(data:TextureData):Void {

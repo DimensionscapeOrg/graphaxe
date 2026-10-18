@@ -84,6 +84,63 @@ class TextureRowReloadTest extends Test {
 		Assert.raises(function()plan.next(64,Bytes.alloc(64)));Assert.equals(1,input.closed);Assert.equals(0,input.reads);
 		plan.dispose();Assert.isFalse(texture.data.disposed);family.dispose();texture.dispose();
 	}
+	public function testDeadlineYieldsBeforeOpenAndBetweenOpenMetadataAndRows():Void {
+		for(stage in ["open","ready"]) {
+			var description=spec(Ktx2Fixture.bc7Colors(16,16)),recipe=new DeadlineRowSource(description,stage);
+			var texture=gpu(description,recipe),family=new TextureArrayFamily("deadline-"+stage);family.addTexture(texture);
+			var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(256);
+			Assert.isNull(plan.next(256,scratch,gx.utils.TimeTools.nowSeconds()-1));
+			Assert.equals(0,recipe.opens);Assert.equals(0,recipe.reads);
+			// The deliberately blocking test source crosses the supplied deadline inside
+			// one indivisible operation, deterministically exercising the next yield check.
+			recipe.deadline=gx.utils.TimeTools.nowSeconds()+.05;
+			Assert.isNull(plan.next(256,scratch,recipe.deadline));
+			Assert.equals(1,recipe.opens);Assert.equals(stage=="open" ? 0 : 1,recipe.polls);
+			Assert.equals(0,recipe.reads);Assert.isFalse(plan.complete);
+			Assert.equals(0,recipe.closes);
+			var region=plan.next(256,scratch);Assert.notNull(region);plan.acknowledge(region);
+			Assert.isTrue(plan.complete);Assert.equals(1,recipe.opens);Assert.equals(1,recipe.reads);Assert.equals(1,recipe.closes);
+			plan.dispose();Assert.equals(1,recipe.closes);family.dispose();texture.dispose();
+		}
+	}
+	public function testDeadlineYieldRetainsCancellationOwnership():Void {
+		var description=spec(Ktx2Fixture.bc7Colors(16,16)),recipe=new DeadlineRowSource(description,"open");
+		var texture=gpu(description,recipe),family=new TextureArrayFamily("deadline-cancel");family.addTexture(texture);
+		var plan=new TextureArrayPreparation(family);recipe.deadline=gx.utils.TimeTools.nowSeconds()+.05;
+		Assert.isNull(plan.next(256,Bytes.alloc(256),recipe.deadline));
+		plan.dispose();plan.dispose();Assert.equals(1,recipe.closes);Assert.equals(0,recipe.reads);
+		Assert.isFalse(texture.data.disposed);family.dispose();texture.dispose();
+	}
+	public function testRetainedDeadlineDoesNotAdvanceRows():Void {
+		var texture=Texture.fromColor(8,8,0x123456),family=new TextureArrayFamily("retained-deadline");family.addTexture(texture);
+		var plan=new TextureArrayPreparation(family);
+		Assert.isNull(plan.next(256,null,gx.utils.TimeTools.nowSeconds()-1));Assert.equals(0,plan.rows[0]);
+		var region=plan.next(256);Assert.notNull(region);plan.acknowledge(region);Assert.isTrue(plan.complete);
+		plan.dispose();family.dispose();texture.dispose();
+	}
+}
+
+private class DeadlineRowSource implements gx.textures.ITextureRowSource implements gx.textures.ITextureRowReader {
+	var description:TextureUploadSpec;
+	public var spec(get,never):TextureUploadSpec;
+	function get_spec():TextureUploadSpec return description;
+	public var valid(get,never):Bool;
+	function get_valid():Bool return true;
+	public var ready(get,never):Bool;
+	function get_ready():Bool {polls++;if(stage=="ready")wait();return true;}
+	public var error(get,never):Dynamic;
+	function get_error():Dynamic return null;
+	public var opens=0;
+	public var polls=0;
+	public var reads=0;
+	public var closes=0;
+	public var deadline=0.0;
+	var stage:String;
+	public function new(spec:TextureUploadSpec,stage:String){this.description=spec;this.stage=stage;}
+	function wait():Void {while(gx.utils.TimeTools.nowSeconds()<=deadline){};stage="done";}
+	public function open():gx.textures.ITextureRowReader {opens++;if(stage=="open")wait();return this;}
+	public function readRows(row:Int,count:Int,destination:Bytes):Void {reads++;destination.fill(0,count*spec.rowBytes,0);}
+	public function close():Void closes++;
 }
 
 private class ReloadInput implements IAssetByteSource {

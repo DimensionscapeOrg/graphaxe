@@ -131,6 +131,18 @@ GPU-copy binding. Reads remain synchronous and bounded, not background IO or a l
 Encoded content must remain immutable for the recipe's lifetime; same-layout filesystem edits are
 not detected as an asset generation. Original recovery remains with `TextureStream`/its queue.
 
+Staged array preparation also accepts an optional absolute `TimeTools.nowSeconds()` deadline.
+This is a caller-controlled cooperative yield boundary, not a GX residency policy or an interruptible
+IO/driver timeout. GL stops before starting another source/transfer operation; the row plan also
+yields after source opening and metadata polling, retaining the reader until resume/cancellation.
+One row read and its matching upload stay together. Omit the deadline for explicit byte-only work;
+non-finite supplied values are rejected. Custom `ITextureArrayPreparationContext` implementations
+need the additional optional argument. GXE supplies its existing whole-pass deadline for paced
+array promotion/migration, without increasing CPU/upload/memory budgets, and omits it for immediate
+promotion. The native deadline oracle verifies raw/BC7 expired/resumed allocation/upload accounting;
+runtime tests cover held-reader cancellation and resume without reopening. GXE's real-asset report
+records the focused peak reduction and remaining outliers; this is not a hard frame-time guarantee.
+
 The source-backed WebGL 2 test forces two distinct array layers and verifies exact pixels and zero
 standalone replica GPU bytes. Its byte provider is a test fixture, not native file-RAM evidence.
 The native GXE oracle uses actual files, GPU-only streams, bounded reloads, cancellation, context

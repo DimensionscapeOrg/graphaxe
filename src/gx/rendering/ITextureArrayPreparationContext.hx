@@ -3,13 +3,15 @@ package gx.rendering;
 import gx.textures.TextureArrayFamily;
 import gx.textures.TextureArrayPreparationStep;
 
-/** Optional low-level capability, not a residency policy. Frozen CPU families; compressed support
+/** Optional low-level capability, not a residency policy. Frozen source families; compressed support
  * is separately reported by ICompressedTextureArrayPreparationContext.
  * Storage allocation is indivisible; the GL adapter reports it in an allocation-only call.
- * Later calls bound texel uploads. Call outside
- * rendering. Never submit an unpublished family until complete. Cancellation owns no sources.
+ * Later calls bound texel uploads. An optional absolute TimeTools.nowSeconds() deadline
+ * cooperatively yields between source/transfer operations; it cannot interrupt IO or driver calls.
+ * Omit it for explicit byte-only preparation. A yielded step can report no bytes and remain incomplete.
+ * Call outside rendering. Never submit an unpublished family until complete. Cancellation owns no sources.
  */
 interface ITextureArrayPreparationContext {
-	function prepareTextureArray(family:TextureArrayFamily, maxUploadBytes:Int):TextureArrayPreparationStep;
+	function prepareTextureArray(family:TextureArrayFamily, maxUploadBytes:Int, ?deadline:Float):TextureArrayPreparationStep;
 	function cancelTextureArrayPreparation(family:TextureArrayFamily):Void;
 }
