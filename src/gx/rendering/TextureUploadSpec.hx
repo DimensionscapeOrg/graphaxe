@@ -10,6 +10,7 @@ class TextureUploadSpec
 	public var width(default, null):Int;
 	public var height(default, null):Int;
 	public var byteLength(default, null):Int;
+	public var premultipliedAlpha(default,null):Bool;
 	public var family(default, null):PackedTextureVariantFamily;
 	/** Compressed format token, following the existing CompressedTextureData contract. Zero for RGBA8. */
 	public var internalFormat(default, null):Int;
@@ -46,6 +47,7 @@ class TextureUploadSpec
 		if (width <= 0 || height <= 0 || bytes > 2147483647.0)
 			throw new ArgumentError("Invalid texture upload dimensions.");
 		creationOptions = options != null ? options.clone() : new TextureOptions();
+		premultipliedAlpha=creationOptions.premultipliedAlpha;
 		if (!Math.isFinite(creationOptions.scale)) throw new ArgumentError("Upload scale must be finite.");
 		if (creationOptions.mipMapping || creationOptions.repeat || creationOptions.forcePotTexture || creationOptions.optimizeForRenderToTexture)
 			throw new ArgumentError("Strip uploads require single-level, clamped, non-render-target storage.");

@@ -1,0 +1,107 @@
+package cases.textures;
+
+import gx.assets.IAssetByteSource;
+import gx.assets.BytesAssetSource;
+import gx.rendering.TextureUploadSpec;
+import gx.textures.Texture;
+import gx.textures.TextureData;
+import gx.textures.TextureOptions;
+import gx.textures.TextureArrayFamily;
+import gx.textures.TexturePayloadSnapshot;
+import gx.textures.TextureReplica;
+import gx.textures.TexturePlacement;
+import gx.textures.Ktx2Reader;
+import gx.textures.Ktx2TextureRowSource;
+import gx.textures._internal.TextureArrayPreparation;
+import haxe.io.Bytes;
+import support.Ktx2Fixture;
+import utest.Assert;
+import utest.Test;
+
+@:access(gx.textures.TextureData)
+class TextureRowReloadTest extends Test {
+	static function gpu(spec:TextureUploadSpec,recipe:gx.textures.ITextureRowSource):Texture {
+		var data=new TextureData(spec.width,spec.height,null,spec.premultipliedAlpha,null,spec.options());
+		data.uploadOnly=true;data.uploadSpec=spec;data.rowSource=recipe;return new Texture(data);
+	}
+	static function spec(bytes:Bytes):TextureUploadSpec {
+		var input=new BytesAssetSource(bytes),reader=new Ktx2Reader(input);
+		var result=new TextureUploadSpec(reader.width,reader.height,new TextureOptions(1,false,reader.premultipliedAlpha),reader.family,reader.internalFormat);
+		input.close();return result;
+	}
+	public function testReloadedBlocksHaveNoRetainedPayloadAndShareBoundedScratch():Void {
+		for(format in [145,146].concat([for(i in 157...185)i])) {
+			var bytes=Ktx2Fixture.rgba(19,17,1,format),description=spec(bytes),inputs:Array<ReloadInput>=[],valid=true;
+			var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed){var input=new ReloadInput(bytes);inputs.push(input);ready(input);},function()return valid);
+			var source=gpu(description,recipe),replica=new TextureReplica(source.data),family=new TextureArrayFamily("reload");family.addTexture(replica.texture);
+			Assert.isTrue(source.data.isCompressed());Assert.isNull(source.data.compressed);Assert.isNull(replica.texture.data.compressed);
+			Assert.equals(0,replica.snapshot.bytes.length);Assert.equals(description.byteLength,TexturePayloadSnapshot.storageBytes(source.data));
+			var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(description.rowBytes+7),total=0;
+			Assert.isNull(plan.next(description.rowBytes-1,scratch));Assert.equals(0,inputs.length);
+			while(!plan.complete) {
+				var part=plan.next(description.rowBytes+7,scratch);Assert.notNull(part);Assert.isTrue(part.bytes==scratch);Assert.equals(0,part.byteOffset);
+				Assert.equals(description.rowBytes,part.byteLength);
+				for(i in 0...part.byteLength)Assert.equals((total+i)&255,scratch.get(i));
+				total+=part.byteLength;plan.acknowledge(part);
+			}
+			Assert.equals(description.byteLength,total);Assert.equals(1,inputs.length);Assert.equals(1,inputs[0].closed);
+			Assert.isTrue(inputs[0].largestPayloadRead<=scratch.length);Assert.isNull(source.data.pixels);
+			var placement=new TexturePlacement(source.data,replica.texture,new gx.math.Rectangle(0,0,19,17));source.data.setPlacement(placement);
+			Assert.isTrue(placement.valid);valid=false;Assert.isFalse(placement.valid);Assert.isFalse(plan.matches());
+			plan.dispose();placement.retire();family.dispose();replica.dispose();Assert.isFalse(source.data.disposed);source.dispose();
+		}
+	}
+	public function testLateOpenCancellationClosesWithoutParsingOrPayloadReads():Void {
+		var bytes=Ktx2Fixture.bc7Colors(16,16),description=spec(bytes),deliver:IAssetByteSource->Void=null;
+		var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed)deliver=ready,function()return true);
+		var texture=gpu(description,recipe),family=new TextureArrayFamily("late");family.addTexture(texture);
+		var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(64);
+		Assert.isNull(plan.next(64,scratch));Assert.isNull(plan.next(64,scratch));plan.dispose();
+		var late=new ReloadInput(bytes);deliver(late);Assert.equals(1,late.closed);Assert.equals(0,late.reads);
+		family.dispose();texture.dispose();
+	}
+	public function testRevocationAndMetadataReadFailuresCannotComplete():Void {
+		var bytes=Ktx2Fixture.bc7Colors(16,16),description=spec(bytes),valid=true,input=new ReloadInput(bytes);
+		var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed)ready(input),function()return valid);
+		var texture=gpu(description,recipe),family=new TextureArrayFamily("revoked");family.addTexture(texture);
+		var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(64),part=plan.next(64,scratch);plan.acknowledge(part);
+		Assert.equals(0,input.closed);valid=false;Assert.isFalse(plan.matches());Assert.raises(function()plan.next(64,scratch));plan.dispose();Assert.equals(1,input.closed);
+		family.dispose();texture.dispose();
+		for(failure in ["layout","io","streaming","open"]) {
+			input=new ReloadInput(failure=="layout" ? Ktx2Fixture.bc7Colors(32,16) : bytes);input.fail=failure=="io";
+			var reader=new Ktx2TextureRowSource(description,0,function(ready,failed){
+				if(failure=="open")failed("unavailable");else if(failure=="streaming")ready(new BytesAssetSource(bytes));else ready(input);
+			},function()return true).open();
+			Assert.isFalse(reader.ready);Assert.notNull(reader.error);reader.close();reader.close();
+			if(failure=="layout" || failure=="io")Assert.equals(1,input.closed);
+		}
+	}
+	public function testReentrantCancellationDuringOpenClosesTheNewReader():Void {
+		var bytes=Ktx2Fixture.bc7Colors(16,16),description=spec(bytes),input=new ReloadInput(bytes);
+		var plan:TextureArrayPreparation=null;
+		var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed){plan.dispose();ready(input);},function()return true);
+		var texture=gpu(description,recipe),family=new TextureArrayFamily("reentrant");family.addTexture(texture);plan=new TextureArrayPreparation(family);
+		Assert.raises(function()plan.next(64,Bytes.alloc(64)));Assert.equals(1,input.closed);Assert.equals(0,input.reads);
+		plan.dispose();Assert.isFalse(texture.data.disposed);family.dispose();texture.dispose();
+	}
+}
+
+private class ReloadInput implements IAssetByteSource {
+	var source:BytesAssetSource;
+	var payloadOffset:Int;
+	public var closed=0;
+	public var reads=0;
+	public var largestPayloadRead=0;
+	public var fail=false;
+	public var length(get,never):Int;
+	function get_length():Int return source.length;
+	public var streaming(get,never):Bool;
+	function get_streaming():Bool return true;
+	public function new(bytes:Bytes){source=new BytesAssetSource(bytes);payloadOffset=new Ktx2Reader(source).level(0).offset;}
+	public function readAt(offset:Int,destination:Bytes,destinationOffset:Int,count:Int):Void {
+		reads++;if(fail)throw "read failed";
+		if(offset>=payloadOffset)largestPayloadRead=Std.int(Math.max(largestPayloadRead,count));
+		source.readAt(offset,destination,destinationOffset,count);
+	}
+	public function close():Void {if(closed==0){closed++;source.close();}}
+}

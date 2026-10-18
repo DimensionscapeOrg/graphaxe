@@ -253,8 +253,8 @@ class TextureArrayFamily
 
 	private function requireUploadableCompressedData(data:TextureData):Void
 	{
-		if (data.uploadOnly && data.isCompressed())
-			throw new ArgumentError("Source-backed compressed storage requires an explicit compressed GPU-copy path before array admission.");
+		if (data.uploadOnly && !TexturePayloadSnapshot.canBorrow(data))
+			throw new ArgumentError("Source-backed array storage requires a live bounded compressed reload recipe.");
 	}
 
 	private function configureCompatibility(data:TextureData):Void
@@ -277,6 +277,12 @@ class TextureArrayFamily
 			return;
 		}
 
+		if(data.uploadOnly) {
+			var spec=data.uploadSpec;
+			compressedFamily=spec.family;compressedInternalFormat=spec.internalFormat;compressedBytesPerLayer=spec.byteLength;
+			compressedMipLevelCount=1;compressedLevelWidths=[spec.width];compressedLevelHeights=[spec.height];compressedLevelByteSizes=[spec.byteLength];
+			return;
+		}
 		var payload = data.compressed;
 		var levels = payload != null && payload.levels != null ? payload.levels : [];
 		compressedFamily = payload != null ? payload.family : null;
@@ -316,6 +322,13 @@ class TextureArrayFamily
 			throw new ArgumentError("TextureArrayFamily members must not mix raw and compressed textures.");
 		}
 		if (!dataIsCompressed) return;
+		if(data.uploadOnly) {
+			var spec=data.uploadSpec;
+			if(spec.family!=compressedFamily || spec.internalFormat!=compressedInternalFormat || compressedMipLevelCount!=1
+				|| spec.byteLength!=compressedBytesPerLayer)
+				throw new ArgumentError("Source-backed array member changed compressed layout.");
+			return;
+		}
 
 		var payload = data.compressed;
 		var levels = payload != null && payload.levels != null ? payload.levels : [];

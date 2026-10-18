@@ -54,10 +54,13 @@ class TextureUploadQueue
 	 * Takes ownership of source on every path, including failure. Requires a truly streaming source
 	 * and non-supercompressed RGBA8/BC7/ASTC KTX2. Metadata is bounded separately from staging. One
 	 * selected mip is uploaded without allocating its full payload. No GL calls occur here.
+	 * Optional reopen supplies independent streaming inputs for later bounded array promotion.
+	 * The immutable recipe is automatically revoked when this ticket is cancelled or lost.
 	 */
 	public function enqueueKtx2(source:IAssetByteSource, level:Int, options:TextureOptions,
 			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, ?onLost:Void->Void,
-			logicalWidth:Float = 0, logicalHeight:Float = 0):TextureUploadTicket
+			logicalWidth:Float = 0, logicalHeight:Float = 0,
+			?reopen:(IAssetByteSource->Void,Dynamic->Void)->Void):TextureUploadTicket
 	{
 		var reader:Ktx2Reader;
 		try
@@ -67,13 +70,13 @@ class TextureUploadQueue
 			reader = new Ktx2Reader(source, metadataBytes);
 		}
 		catch (error:Dynamic) { if (source != null) source.close(); throw error; }
-		return enqueueParsedKtx2(source, reader, level, options, onComplete, onError, onLost, logicalWidth, logicalHeight);
+		return enqueueParsedKtx2(source, reader, level, options, onComplete, onError, onLost, logicalWidth, logicalHeight,reopen);
 	}
 
 	@:allow(gx.textures.TextureStream)
 	private function enqueueParsedKtx2(source:IAssetByteSource, reader:Ktx2Reader, level:Int, options:TextureOptions,
 			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, onLost:Void->Void,
-			logicalWidth:Float, logicalHeight:Float):TextureUploadTicket
+			logicalWidth:Float, logicalHeight:Float,?reopen:(IAssetByteSource->Void,Dynamic->Void)->Void):TextureUploadTicket
 	{
 		try
 		{
@@ -95,6 +98,8 @@ class TextureUploadQueue
 			if (spec.byteLength > maxResidentBytes - residentBytes - pendingBytes)
 				throw new StateError("Texture upload reservation exceeds the shared GPU budget.");
 			var ticket = new TextureUploadTicket(source, reader, level, spec, onComplete, onError, onLost);
+			if(reopen!=null && spec.isCompressed)ticket.rowSource=new Ktx2TextureRowSource(spec,level,reopen,
+				function()return ticket.ready && !ticket.cancelled,metadataBytes);
 			entries.push(ticket); pendingBytes += spec.byteLength; return ticket;
 		}
 		catch (error:Dynamic) { if (source != null) source.close(); throw error; }
@@ -175,6 +180,7 @@ class TextureUploadQueue
 				if (ticket.session.uploadedRows == ticket.spec.rowCount)
 				{
 					ticket.texture = ticket.session.finish(); ticket.session = null;
+					ticket.texture.data.rowSource=ticket.rowSource;
 					ticket.closeSource(); ticket.ready = true;
 					pendingBytes -= ticket.spec.byteLength; residentBytes += ticket.spec.byteLength;
 					completed = true;
@@ -231,6 +237,7 @@ class TextureUploadTicket
 	private var session:ITextureUploadSession;
 	private var context:ITextureUploadContext;
 	private var generation:Int;
+	private var rowSource:ITextureRowSource;
 	private var onComplete:TextureUploadTicket->Void;
 	private var onError:Dynamic->Void;
 	private var onLost:Void->Void;
@@ -241,5 +248,5 @@ class TextureUploadTicket
 		this.onComplete = onComplete; this.onError = onError; this.onLost = onLost;
 	}
 	private function closeSource():Void { if (source != null) { var previous = source; source = null; reader = null; previous.close(); } }
-	public function cancel():Void { if (!cancelled) { cancelled = true; closeSource(); } }
+	public function cancel():Void { if (!cancelled) { cancelled = true; closeSource();if(texture!=null)texture.data.__sourceRevoked(); } }
 }

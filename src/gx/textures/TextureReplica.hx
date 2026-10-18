@@ -1,6 +1,6 @@
 package gx.textures;
 
-/** Independent sampled backing with borrowed CPU pixels/blocks, not source ownership.
+/** Independent sampled backing with borrowed CPU pixels/blocks or a bounded reload recipe, not source ownership.
  * Keeps producer membership and wrappers intact. Refresh/publish outside rendering;
  * consumers must decline stale placement until refresh completes. Never write replica pixels.
  */
@@ -26,6 +26,7 @@ class TextureReplica {
 		options.premultipliedAlpha=source.premultipliedAlpha;
 		texture=source.isCompressed() ? new Texture(new TextureData(source.width,source.height,null,source.premultipliedAlpha,null,options,source.compressed))
 			: Texture.fromPixels(source.width,source.height,source.pixels,options);
+		if(source.uploadOnly){texture.data.uploadOnly=true;texture.data.uploadSpec=source.uploadSpec;texture.data.rowSource=source.rowSource;}
 		texture.data.automaticBatching=false;
 		revision=source.contentRevision;
 	}

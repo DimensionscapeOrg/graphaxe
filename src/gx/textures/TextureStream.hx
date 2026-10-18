@@ -119,7 +119,8 @@ class TextureStream extends EventDispatcher
 	 * Registers one indexed KTX2 mip as a source resolution. Register the desired levels before
 	 * requesting the entry. Only that level's payload is read; native file sources need no whole
 	 * encoded-file buffer. With a runtime/shared upload queue, supported raw RGBA8 sources use
-	 * bounded strip uploads; other paths retain/upload the selected payload whole.
+	 * bounded pixel/block-row uploads; other paths retain/upload the selected payload whole.
+	 * Completed compressed bounded loads expose a producer-owned row reload recipe for staged arrays.
 	 */
 	public function addKtx2Level(id:String, path:String, mipLevel:Int, ?logicalWidth:Float, ?logicalHeight:Float, ?textureOptions:TextureOptions):Texture
 	{
@@ -866,7 +867,7 @@ class TextureStream extends EventDispatcher
 								if (loadingCount > 0) loadingCount--;
 							}
 							ensureEntryTarget(entry);
-						}, source.logicalWidth, source.logicalHeight);
+						}, source.logicalWidth, source.logicalHeight,function(ready,failed)assetManager.openByteSource(source.path,ready,failed));
 						source.pendingUpload = ticket;
 						if (entry != null) entry.loadPath = reader.family == gx.assets.PackedTextureVariantFamily.RAW ? "rgba8-strips" : "compressed-blocks";
 						return;

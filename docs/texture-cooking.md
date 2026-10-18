@@ -54,8 +54,8 @@ and [ASTC](https://registry.khronos.org/webgl/extensions/WEBGL_compressed_textur
   boundary before notifying lost leases. Allocation failure remains an explicit error.
 - No full decoded pixels or compressed level bytes are retained on the bounded path. `uploadSpec`
   preserves truthful format/layout metadata on GPU-only `TextureData`; `isCompressed()` remains
-  correct without fabricated CPU levels. Source-backed compressed array admission is explicitly
-  rejected until a compatible GPU-copy/recovery path exists. Cancellation closes input immediately
+  correct without fabricated CPU levels. Completed compressed streams expose a bounded row reload
+  recipe for compatible array preparation; sources without a recipe remain excluded. Cancellation closes input immediately
   and retires GPU storage at the next safe queue boundary. After invalidation the old backing is
   unpublished before the next main draw, and the stream reopens its source. Rebinding invalidates
   retained main-scene commands. Direct offscreen consumers must advance their owner before sampling.
@@ -113,15 +113,37 @@ GXE's compressed admission uses the same optional array-preparation transport wi
 block payloads, format/mip/alpha compatibility, exact block-byte budgets, cancellation and atomic
 publication. Compatible arrays are never decoded to pack. Native BC7 UNORM/sRGB tests cover one,
 partial and full authored mip chains; WebGL 2 also exercises staged compressed array uploads.
-GPU-only streamed sources still lack the required copy/reload transport and remain excluded.
+GPU-only compressed streams now use an independent bounded reload through their original asset
+resolver. `ITextureRowSource` / `ITextureRowReader` describe that optional CPU transport; the KTX2
+implementation reparses bounded metadata, validates the selected level's layout/alpha, and reads
+only the requested encoded rows. `TextureStream` supplies the recipe automatically. Direct
+`TextureUploadQueue.enqueueKtx2` callers can supply its optional `reopen` callback; without it the
+completed texture deliberately stays ineligible. The original ticket revokes the recipe on
+cancellation/loss, invalidating placements before safe GPU retirement. Array cancellation closes
+its independent reader, including late asynchronous deliveries, without cancelling the original.
+
+The GL adapter shares one lazy 64 KiB reload strip across array jobs. It is separate from the
+original upload queue's staging, reported as `TextureMemoryStats.stagingCpuBytes`, and released on
+context reset/disposal. A row larger than this cap is not admitted. Metadata is separately bounded
+(64 KiB by default for the KTX2 recipe); provider and parser overhead are not a total-heap claim.
+There is no decompression, complete payload allocation, GPU readback, or new platform-specific
+GPU-copy binding. Reads remain synchronous and bounded, not background IO or a latency guarantee.
+Encoded content must remain immutable for the recipe's lifetime; same-layout filesystem edits are
+not detected as an asset generation. Original recovery remains with `TextureStream`/its queue.
+
+The source-backed WebGL 2 test forces two distinct array layers and verifies exact pixels and zero
+standalone replica GPU bytes. Its byte provider is a test fixture, not native file-RAM evidence.
+The native GXE oracle uses actual files, GPU-only streams, bounded reloads, cancellation, context
+recovery and compaction; see the engine's workload validation review for measured results.
 
 ## Remaining work
 
 1. Integrate an incremental PNG decoder once its supported codec contract is established. Preserve
    the [bounded-RAM invariants](texture-streaming-design.md). Separately
    schedule blocking reads/decoding off the render thread when supported.
-2. Compatible compressed GPU-copy/reload transport for GPU-only streamed backings; do not fabricate
-   CPU levels, read back entire payloads, or decompress merely to gain admission.
+2. Optional compatible GPU-copy acceleration for reloadable compressed backings, if measurements
+   justify it. Bounded source reload is implemented; GPU-copy-only sources without a reload recipe
+   remain excluded. Do not fabricate CPU levels, perform full readbacks, or decompress for admission.
 3. Measured PNG/cooked/compressed comparisons for representative content: encoded size, CPU time,
    peak staging, upload bandwidth, GPU bytes, and draw calls. No unconditional performance claim.
 4. Authored raw GPU mip-chain integration and lossless per-level supercompression through a supported

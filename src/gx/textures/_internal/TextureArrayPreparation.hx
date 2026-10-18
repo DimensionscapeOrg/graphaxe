@@ -3,8 +3,11 @@ package gx.textures._internal;
 import gx.math.Rectangle;
 import haxe.io.Bytes;
 
-/** Backend-neutral pixel/block-row plan with frozen membership and CPU payloads. No scheduling policy. */
+/** Backend-neutral pixel/block-row plan with frozen membership and payloads. No scheduling policy. */
 class TextureArrayPreparation {
+	/** Maximum shared scratch supplied by an adapter for reloads, independent of image height. */
+	public static inline var RELOAD_STAGING_BYTES:Int=65536;
+	public var needsReloadBuffer(default,null):Bool=false;
 	public var family(default,null):TextureArrayFamily;
 	public var sources(default,null):Array<TextureData>=[];
 	public var revisions(default,null):Array<Int>=[];
@@ -21,6 +24,9 @@ class TextureArrayPreparation {
 	private var compressed:Bool;
 	private var mipMapping:Bool;
 	private var layer:Int=0;
+	private var reader:ITextureRowReader;
+	private var reloadBuffer:Bytes;
+	private var disposed=false;
 	public function new(family:TextureArrayFamily) {
 		if(family==null || family.width<=0 || family.height<=0 || family.layerCount<=0)
 			throw new gx.errors.ArgumentError("Array preparation requires a frozen populated family.");
@@ -35,16 +41,17 @@ class TextureArrayPreparation {
 			sources.push(data);snapshots.push(snapshot);revisions.push(data!=null ? data.contentRevision : -1);
 			rows.push(data==null ? height : 0);levels.push(0);
 			if(snapshot!=null)minimumRowBytes=snapshot.specs[0].rowBytes;
+			if(snapshot!=null && snapshot.rowSource!=null && data.uploadOnly)needsReloadBuffer=true;
 		}
 	}
 	private function compatible(snapshot:TexturePayloadSnapshot):Bool {
 		if(!compressed)return !mipMapping;
-		var payload=snapshot.data.compressed;
-		return payload.family==family.compressedFamily && payload.internalFormat==family.compressedInternalFormat
+		var spec=snapshot.specs[0];
+		return spec.family==family.compressedFamily && spec.internalFormat==family.compressedInternalFormat
 			&& snapshot.specs.length==family.compressedMipLevelCount && snapshot.byteLength==family.compressedBytesPerLayer;
 	}
 	public function matches():Bool {
-		if(family.width!=width || family.height!=height || family.premultipliedAlpha!=pma || family.mipMapping!=mipMapping
+		if(disposed || family.width!=width || family.height!=height || family.premultipliedAlpha!=pma || family.mipMapping!=mipMapping
 			|| family.isCompressedFamily()!=compressed || family.layerCount!=sources.length)return false;
 		for(i in 0...sources.length) {
 			var data=sources[i];
@@ -55,31 +62,53 @@ class TextureArrayPreparation {
 	}
 	public function layerComplete(index:Int):Bool return sources[index]==null || levels[index]>=snapshots[index].specs.length;
 	private function get_complete():Bool { for(i in 0...sources.length)if(!layerComplete(i))return false;return true; }
-	public function next(maxBytes:Int):TextureArrayPreparationRegion {
+	public function next(maxBytes:Int,?staging:Bytes):TextureArrayPreparationRegion {
+		if(disposed)throw new gx.errors.StateError("Array preparation is closed.");
 		while(layer<rows.length && layerComplete(layer))layer++;
 		if(layer>=rows.length)return null;
 		var snapshot=snapshots[layer],spec=snapshot.specs[levels[layer]],row=rows[layer];
+		if(!snapshot.matches())throw new gx.errors.StateError("Array source changed during preparation.");
 		if(maxBytes<spec.rowBytes)return null;
 		var count=Std.int(Math.min(spec.rowCount-row,Math.floor(maxBytes/spec.rowBytes)));
+		var bytes=snapshot.bytes.length>0 ? snapshot.bytes[levels[layer]] : null,offset=row*spec.rowBytes;
+		if(snapshot.rowSource!=null && sources[layer].uploadOnly) {
+			if(staging==null || staging.length>RELOAD_STAGING_BYTES || staging.length<spec.rowBytes)return null;
+			if(reader==null) {
+				var opened=snapshot.rowSource.open();
+				if(disposed){if(opened!=null)opened.close();throw new gx.errors.StateError("Array preparation cancelled during source open.");}
+				if(opened==null)throw new gx.errors.StateError("Row source returned no reader.");
+				reader=opened;
+			}
+			var activeReader=reader,ready=activeReader.ready;
+			if(disposed)throw new gx.errors.StateError("Array preparation cancelled during source preparation.");
+			if(!ready){if(activeReader.error!=null)throw activeReader.error;return null;}
+			count=Std.int(Math.min(count,Math.floor(staging.length/spec.rowBytes)));
+			reader.readRows(row,count,staging);reloadBuffer=staging;bytes=staging;offset=0;
+			if(disposed || !snapshot.matches())throw new gx.errors.StateError("Array source changed during reload.");
+		}
 		return {layer:layer,level:levels[layer],data:sources[layer],revision:revisions[layer],
 			rect:new Rectangle(0,row*spec.blockHeight,spec.width,Math.min(count*spec.blockHeight,spec.height-row*spec.blockHeight)),
-			bytes:snapshot.bytes[levels[layer]],byteOffset:row*spec.rowBytes,byteLength:count*spec.rowBytes,blockRows:count};
+			bytes:bytes,byteOffset:offset,byteLength:count*spec.rowBytes,blockRows:count};
 	}
 	/** Advance only after successful upload; every mip of every layer precedes publication. */
 	public function acknowledge(region:TextureArrayPreparationRegion):Void {
-		if(region==null || layer>=sources.length || layerComplete(layer)) throw new gx.errors.StateError("Invalid array preparation acknowledgement.");
+		if(disposed || region==null || layer>=sources.length || layerComplete(layer)) throw new gx.errors.StateError("Invalid array preparation acknowledgement.");
 		var snapshot=snapshots[layer],spec=snapshot.specs[levels[layer]],rect=region.rect;
-		if(region.layer!=layer || region.level!=levels[layer] || region.data!=sources[layer] || region.revision!=revisions[layer]
-			|| region.bytes!=snapshot.bytes[levels[layer]] || region.byteOffset!=rows[layer]*spec.rowBytes
+		var reload=snapshot.rowSource!=null && sources[layer].uploadOnly;
+		if(!snapshot.matches() || region.layer!=layer || region.level!=levels[layer] || region.data!=sources[layer] || region.revision!=revisions[layer]
+			|| region.bytes!=(reload ? reloadBuffer : snapshot.bytes[levels[layer]]) || region.byteOffset!=(reload ? 0 : rows[layer]*spec.rowBytes)
 			|| region.blockRows<=0 || region.blockRows>spec.rowCount-rows[layer] || region.byteLength!=region.blockRows*spec.rowBytes
 			|| rect==null || rect.x!=0 || rect.y!=rows[layer]*spec.blockHeight || rect.width!=spec.width
 			|| rect.height!=Math.min(region.blockRows*spec.blockHeight,spec.height-rect.y))
 			throw new gx.errors.StateError("Invalid array preparation acknowledgement.");
 		rows[layer]+=region.blockRows;
 		if(rows[layer]==snapshots[layer].specs[levels[layer]].rowCount) {
+			if(reader!=null){reader.close();reader=null;}reloadBuffer=null;
 			levels[layer]++;if(!layerComplete(layer))rows[layer]=0;
 		}
 	}
+	/** Cancels owned input, including asynchronous late delivery, never the producer recipe. */
+	public function dispose():Void {if(reader!=null)reader.close();reader=null;reloadBuffer=null;disposed=true;}
 }
 typedef TextureArrayPreparationRegion = {
 	var layer:Int; var level:Int; var data:TextureData; var revision:Int; var rect:Rectangle;

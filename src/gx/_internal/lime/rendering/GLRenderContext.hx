@@ -284,6 +284,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var textureArraysSupported:Bool = false;
 	private var immutableTextureStorageSupported:Bool = false;
 	private var blockUploadBC7Supported:Bool = false;
+	/** One bounded CPU reload strip shared by all staged arrays, never a complete payload. */
+	private var arrayReloadBuffer:haxe.io.Bytes;
 	private var blockUploadASTCSupported:Bool = false;
 	private var graphicsProfileDecision:String = "not evaluated";
 	private var frameMetrics:RenderPhaseMetrics;
@@ -785,6 +787,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	}
 	public function supportsCompressedTextureArray(data:TextureData):Bool {
 		if (!textureArraysSupported || !immutableTextureStorageSupported || !gx.textures.TexturePayloadSnapshot.canBorrow(data) || !data.isCompressed()) return false;
+		if(data.uploadOnly)return data.uploadSpec.rowBytes<=gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES && supportsTextureUpload(data.uploadSpec);
 		#if (js && html5)
 		if (data.compressed.family==PackedTextureVariantFamily.BC7 && ((data.width & 3)!=0 || (data.height & 3)!=0)) return false;
 		#end
@@ -835,7 +838,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var plan=handle.preparation;
 		if(!plan.matches()) { releaseTextureArrayHandle(family);throw new StateError("Array preparation membership or pixels changed."); }
 		bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
-		var region=plan.next(maxUploadBytes);
+		if(plan.needsReloadBuffer && maxUploadBytes>=plan.minimumRowBytes && arrayReloadBuffer==null)
+			arrayReloadBuffer=haxe.io.Bytes.alloc(gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES);
+		var region=nextArrayPreparationRegion(plan,family,maxUploadBytes);
 		while(region!=null) {
 			var rect=region.rect;
 			if (family.isCompressedFamily()) {
@@ -855,11 +860,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			if(error!=GL.NO_ERROR) { releaseTextureArrayHandle(family);throw new RenderError("Array preparation upload failed: "+error); }
 			plan.acknowledge(region);uploaded+=region.byteLength;textureUploadCount++;
 			if(plan.layerComplete(region.layer))handle.layerRevisions[region.layer]=region.revision;
-			region=plan.next(maxUploadBytes-uploaded);
+			region=nextArrayPreparationRegion(plan,family,maxUploadBytes-uploaded);
 		}
 		var complete=plan.complete;
-		if(complete)handle.preparation=null;
+		if(complete){plan.dispose();handle.preparation=null;}
 		return new gx.textures.TextureArrayPreparationStep(complete,uploaded,allocated);
+	}
+	private function nextArrayPreparationRegion(plan:gx.textures._internal.TextureArrayPreparation,family:TextureArrayFamily,budget:Int):gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion {
+		try return plan.next(budget,arrayReloadBuffer) catch(error:Dynamic){releaseTextureArrayHandle(family);throw error;}
 	}
 
 	public function cancelTextureArrayLayerRefresh(data:TextureData):Void {
@@ -3775,7 +3783,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		return -1.0;
 		#end
 	}
-	public function getTextureMemoryStats():gx.rendering.TextureMemoryStats return textureMemory.snapshot();
+	public function getTextureMemoryStats():gx.rendering.TextureMemoryStats {
+		var result=textureMemory.snapshot();result.stagingCpuBytes=arrayReloadBuffer!=null ? arrayReloadBuffer.length : 0;return result;
+	}
 	public function getTextureGeneration():Int return contextGeneration;
 	public function getTextureDataMemoryBytes(data:TextureData):Float {
 		if(data==null)return 0;
@@ -4632,6 +4642,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function clearTextureArrayHandles():Void
 	{
+		arrayReloadBuffer=null;
 		for (family in textureArrayHandles.keys())
 		{
 			releaseTextureArrayHandle(family);
@@ -5552,6 +5563,10 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if(existing!=null && existing.preparation!=null) {
 			throw new gx.errors.StateError("Complete explicit array preparation before submitting its family.");
 		}
+		if(existing==null)for(i in 0...family.layerCount) {
+			var data=family.getTextureDataAt(i);
+			if(data!=null && data.uploadOnly)throw new StateError("Source-backed arrays require complete explicit row preparation before sampling.");
+		}
 		if (existing != null) {
 			if (canRefreshTextureArrayRegions(existing,family)) {
 				bindTexture0(cast existing.native,false,GL.TEXTURE_2D_ARRAY);
@@ -5872,6 +5887,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		var handle = textureArrayHandles.get(family);
 		if (handle == null) return;
+		if(handle.preparation!=null){handle.preparation.dispose();handle.preparation=null;}
 
 		if (handle.native != null)
 		{

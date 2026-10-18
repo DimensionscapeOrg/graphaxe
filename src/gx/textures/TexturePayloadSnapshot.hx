@@ -4,7 +4,7 @@ import gx.assets.PackedTextureVariantFamily;
 import gx.rendering.TextureUploadSpec;
 import haxe.io.Bytes;
 
-/** Frozen CPU payload/layout metadata for explicit borrowing and staged uploads. No packing policy.
+/** Frozen payload/layout metadata for explicit borrowing and staged uploads. No packing policy.
  * Compressed bytes are borrowed, never decoded or copied. In-place byte edits require a revision
  * notification, just like RGBA pixels; replacing level objects/buffers is detected independently.
  */
@@ -17,13 +17,16 @@ class TexturePayloadSnapshot {
 	public var specs(default,null):Array<TextureUploadSpec> = [];
 	public var bytes(default,null):Array<Bytes> = [];
 	private var compressed:CompressedTextureData;
+	public var rowSource(default,null):ITextureRowSource;
 	private var pma:Bool;
 	private var levels:Array<CompressedTextureData.CompressedTextureLevel> = [];
 	public function new(data:TextureData) {
-		if (!canBorrow(data)) throw new gx.errors.ArgumentError("Payload borrowing requires complete CPU RGBA or BC7/ASTC levels without repetition.");
+		if (!canBorrow(data)) throw new gx.errors.ArgumentError("Payload borrowing requires retained pixels/blocks or a valid bounded compressed reload recipe.");
 		this.data=data; revision=data.contentRevision; key=layoutKey(data); byteLength=storageBytes(data); pma=data.premultipliedAlpha;
 		compressed=data.compressed;
-		if (compressed!=null) {
+		rowSource=data.rowSource;
+		if(data.uploadOnly)specs.push(data.uploadSpec);
+		else if (compressed!=null) {
 			for (level in compressed.levels) {
 				levels.push(level); bytes.push(level.bytes);
 				specs.push(new TextureUploadSpec(level.width,level.height,null,compressed.family,compressed.internalFormat));
@@ -33,6 +36,7 @@ class TexturePayloadSnapshot {
 	public function matches():Bool {
 		if (!canBorrow(data) || data.contentRevision!=revision || data.width!=specs[0].width || data.height!=specs[0].height
 			|| data.premultipliedAlpha!=pma || data.compressed!=compressed || (compressed!=null && compressed.levels.length!=levels.length)) return false;
+		if(rowSource!=null && data.uploadOnly)return data.rowSource==rowSource && data.uploadSpec==specs[0] && rowSource.valid;
 		if (compressed==null) return data.pixels==bytes[0];
 		for (i in 0...levels.length) if (compressed.levels[i]!=levels[i] || levels[i].bytes!=bytes[i]) return false;
 		return true;
@@ -46,8 +50,14 @@ class TexturePayloadSnapshot {
 	}
 	/** Allocation-free validation; payload construction alone does not establish a supported layout. */
 	public static function canBorrow(data:TextureData):Bool {
-		if (data==null || data.disposed || data.isRenderTarget() || data.uploadOnly || data.width<=0 || data.height<=0
+		if (data==null || data.disposed || data.isRenderTarget() || data.width<=0 || data.height<=0
 			|| (data.options!=null && (data.options.repeat || data.options.forcePotTexture || data.options.optimizeForRenderToTexture))) return false;
+		if(data.uploadOnly) {
+			var spec=data.uploadSpec;
+			return spec!=null && spec.isCompressed && data.compressed==null && data.pixels==null && !data.usesMipMapping()
+				&& data.rowSource!=null && data.rowSource.valid && data.rowSource.spec==spec && spec.width==data.width && spec.height==data.height
+				&& spec.premultipliedAlpha==data.premultipliedAlpha;
+		}
 		if (!data.isCompressed()) return !data.usesMipMapping() && data.pixels!=null && data.pixels.length==data.width*1.0*data.height*4;
 		var payload=data.compressed;
 		if (payload==null || payload.width!=data.width || payload.height!=data.height || payload.levels.length==0) return false;
@@ -73,10 +83,12 @@ class TexturePayloadSnapshot {
 	public static function layoutKey(data:TextureData):String {
 		var payload=data.compressed;
 		return data.width+":"+data.height+":"+data.premultipliedAlpha+":"+
-			(payload!=null ? payload.family+":"+payload.internalFormat+":"+payload.levels.length : "rgba8");
+			(payload!=null ? payload.family+":"+payload.internalFormat+":"+payload.levels.length
+			: data.uploadOnly ? data.uploadSpec.family+":"+data.uploadSpec.internalFormat+":1" : "rgba8");
 	}
-	public static function storageBytes(data:TextureData):Int return data.compressed!=null ? data.compressed.totalBytes : Std.int(data.width*1.0*data.height*4);
+	public static function storageBytes(data:TextureData):Int return data.compressed!=null ? data.compressed.totalBytes : data.uploadOnly ? data.uploadSpec.byteLength : Std.int(data.width*1.0*data.height*4);
 	public static function firstRowBytes(data:TextureData):Int {
+		if(data.uploadOnly)return data.uploadSpec.rowBytes;
 		var payload=data.compressed;
 		if (payload==null) return data.width*4;
 		var bw=payload.family==PackedTextureVariantFamily.BC7 ? 4 : astcDimensions[(payload.internalFormat>=0x93D0 ? payload.internalFormat-0x93D0 : payload.internalFormat-0x93B0)*2];

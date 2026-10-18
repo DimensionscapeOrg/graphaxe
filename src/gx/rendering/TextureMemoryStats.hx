@@ -14,5 +14,7 @@ class TextureMemoryStats {
 	public var releasedBytes:Float=0;
 	/** Changes when the context invalidates its resources; lifetime counters survive. */
 	public var generation:Int=0;
+	/** Known context-owned CPU row-reload scratch, separate from all GPU totals. Not total heap use. */
+	public var stagingCpuBytes:Float=0;
 	public function new() {}
 }

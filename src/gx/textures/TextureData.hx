@@ -26,10 +26,16 @@ class TextureData
 	public var disposed(default, null):Bool = false;
 	/** Source-backed GPU-only storage. Its owner must reload it after context loss. */
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx.textures.TextureReplica)
 	public var uploadOnly(default, null):Bool = false;
 	/** Source-backed format/size metadata, without pretending CPU compressed levels are retained. */
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	@:allow(gx.textures.TextureReplica)
 	public var uploadSpec(default, null):gx.rendering.TextureUploadSpec;
+	/** Optional bounded reload recipe. The original producer owns/revokes its lifetime. */
+	@:allow(gx.textures.TextureUploadQueue)
+	@:allow(gx.textures.TextureReplica)
+	public var rowSource(default,null):ITextureRowSource;
 	/** Permission for higher-level residency management. GX itself applies no policy. */
 	public var automaticBatching(default, set):Bool = true;
 	private function set_automaticBatching(value:Bool):Bool {
@@ -187,6 +193,7 @@ class TextureData
 		pixels = null;
 		compressed = null;
 		uploadSpec = null;
+		rowSource = null;
 		renderTarget = null;
 		arrayFamilyLayer = -1;
 		__textureHandle = null;
@@ -290,6 +297,9 @@ class TextureData
 		arrayFamily = family;
 		arrayFamilyLayer = layer;
 	}
+	/** Revoking a source lease must also invalidate commands retained by a placement owner. */
+	@:allow(gx.textures.TextureUploadTicket)
+	private function __sourceRevoked():Void {if(placement!=null)placement.sourceChanged();}
 
 	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
 	@:allow(gx.textures.TextureStream)
@@ -305,6 +315,7 @@ class TextureData
 		this.pixels = pixels;
 		this.compressed = null;
 		this.uploadSpec = null;
+		this.rowSource = null;
 		this.uploadOnly = false;
 		this.renderTarget = null;
 		this.premultipliedAlpha = premultipliedAlpha;
