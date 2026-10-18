@@ -144,8 +144,13 @@ recovery and compaction; see the engine's workload validation review for measure
 2. Optional compatible GPU-copy acceleration for reloadable compressed backings, if measurements
    justify it. Bounded source reload is implemented; GPU-copy-only sources without a reload recipe
    remain excluded. Do not fabricate CPU levels, perform full readbacks, or decompress for admission.
-3. Measured PNG/cooked/compressed comparisons for representative content: encoded size, CPU time,
-   peak staging, upload bandwidth, GPU bytes, and draw calls. No unconditional performance claim.
+3. Extend the single-device PNG/cooked/compressed baseline recorded in GXE's
+   `docs/texture-workload-benchmark-2026-10-15.md`: 109 project images, 280 warm-cache
+   native trials, encoded size, CPU submission, bounded staging/reads, retained
+   payloads, submitted bytes, GPU ledger and draws. Cooked loading reduced CPU work
+   here; compressed packaging was not always smaller than PNG. Cross-device results,
+   GPU timing/bandwidth, native peak memory and maintenance-overrun attribution
+   remain open. No unconditional performance or hitch-free claim.
 4. Authored raw GPU mip-chain integration and lossless per-level supercompression through a supported
    codec boundary. Basis and Zstd require explicit dependencies, working-set accounting, and target
    validation; they are not accepted by changing an extension or routing through PNG decode.
