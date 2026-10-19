@@ -256,7 +256,8 @@ before returning, reject partial publication, and transfer texture ownership onl
 
 `TextureData.uploadSpec` retains GPU-only format/size metadata, not fake CPU levels. Compressed
 source-backed textures report `isCompressed()` correctly. `TextureStream` supplies a bounded row
-reload recipe, allowing explicit staged arrays without retaining CPU blocks or adding a GPU-copy
+reload recipe for RGBA8 and compressed streams, allowing explicit staged arrays without retaining
+CPU pixels/blocks or adding a GPU-copy
 dependency. Direct `TextureUploadQueue.enqueueKtx2` users may supply the optional `reopen` callback;
 without a recipe, GPU-only sources remain ineligible. There is no sparse residency, incremental PNG decoder integration,
 or background I/O yet. Raw offline mips are selected individually; compressed eager loads retain the compressed mip
@@ -264,20 +265,24 @@ chain. Indexed levels must preserve their logical aspect ratio (odd dimensions c
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
 GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.
 
-GXE can automatically place compatible retained or bounded-reloadable BC7/ASTC payloads in staged compressed
+GXE can automatically place compatible retained or bounded-reloadable RGBA8/BC7/ASTC payloads in staged
 arrays when actual workload evidence justifies it. Formats, block sizes, alpha and authored mip
-layouts must match; budgets use compressed block bytes. GXE never decompresses to pack or sends
-compressed sources through the CPU atlas lane. GPU-only streams reopen independent encoded
-inputs through their original asset resolver; only complete block rows are read into a shared
+layouts must match; budgets use actual pixel/block bytes. GXE never decompresses to pack or sends
+compressed or GPU-only sources through the CPU atlas lane. GPU-only streams reopen independent encoded
+inputs through their original asset resolver; only complete pixel/block rows are read into a shared
 64 KiB renderer strip. Metadata has its own bound. `TextureMemoryStats.stagingCpuBytes` reports
 that scratch separately from GPU totals and source/replica payloads. Reads remain synchronous.
 Cancellation/loss revokes the producer recipe and closes independent pending readers, including
 late asynchronous inputs. Source content must stay immutable for the recipe's lifetime.
 
-GX exposes the format capability through `ICompressedTextureArrayPreparationContext`, extending
+GX exposes the format/source capability through `ITextureArraySourcePreparationContext`, extending
 the existing row-preparation transport. `TexturePayloadSnapshot` freezes CPU buffer/layout or
 reload-recipe identity without copying blocks. `TextureReplica` can borrow that source and `TexturePlacement`
-accepts only identical, complete compressed replacements. These primitives impose no GX policy.
+accepts only identical, complete replacements for compressed/GPU-only sources. Retained and
+streamed RGBA8 can share a compatible array without inventing CPU pixels. Capability is checked
+for every member, including mixed cohorts; a CPU-only adapter cannot accidentally accept a stream
+because a retained member appears first. Source-backed changes retire placements instead of
+entering the CPU regional-refresh path. These primitives impose no GX residency policy.
 Direct users must preserve the source until the preparation completes and publish only afterward;
 mutating bytes in place requires a content revision. Partial authored mip chains retain their
 declared last level rather than relying on nonexistent smaller mips.

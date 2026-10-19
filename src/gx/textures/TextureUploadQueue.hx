@@ -98,7 +98,7 @@ class TextureUploadQueue
 			if (spec.byteLength > maxResidentBytes - residentBytes - pendingBytes)
 				throw new StateError("Texture upload reservation exceeds the shared GPU budget.");
 			var ticket = new TextureUploadTicket(source, reader, level, spec, onComplete, onError, onLost);
-			if(reopen!=null && spec.isCompressed)ticket.rowSource=new Ktx2TextureRowSource(spec,level,reopen,
+			if(reopen!=null)ticket.rowSource=new Ktx2TextureRowSource(spec,level,reopen,
 				function()return ticket.ready && !ticket.cancelled,metadataBytes);
 			entries.push(ticket); pendingBytes += spec.byteLength; return ticket;
 		}

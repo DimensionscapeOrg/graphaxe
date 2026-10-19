@@ -4,7 +4,7 @@ import gx.textures.TextureArrayFamily;
 import gx.textures.TextureArrayPreparationStep;
 
 /** Optional low-level capability, not a residency policy. Frozen source families; compressed support
- * is separately reported by ICompressedTextureArrayPreparationContext.
+ * and GPU-only reload support are reported by ITextureArraySourcePreparationContext.
  * Storage allocation is indivisible; the GL adapter reports it in an allocation-only call.
  * Later calls bound texel uploads. An optional absolute TimeTools.nowSeconds() deadline
  * cooperatively yields between source/transfer operations; it cannot interrupt IO or driver calls.

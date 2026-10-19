@@ -5,6 +5,18 @@ import haxe.io.Bytes;
 /** Small independently assembled spec-layout fixtures. Production cooking uses Khronos' tool. */
 class Ktx2Fixture
 {
+	/** Distinct RGBA texels and alpha modes for pixel/row/array transport oracles. */
+	public static function rgbaColors(width:Int,height:Int,pma:Bool=false,colorPhase:Int=0):Bytes {
+		var bytes=rgba(width,height,1),offset=bytes.getInt32(80),dfd=bytes.getInt32(48);
+		bytes.set(dfd+15,pma ? 1 : 0);
+		for(y in 0...height)for(x in 0...width) {
+			var at=offset+(y*width+x)*4,alpha=96+(x+y)%160;
+			var channels=[(x*17+colorPhase*73)&255,(y*31+colorPhase*47)&255,(x*7+y*11+colorPhase*97)&255];
+			for(i in 0...3)bytes.set(at+i,pma ? Std.int(channels[i]*alpha/255) : channels[i]);
+			bytes.set(at+3,alpha);
+		}
+		return bytes;
+	}
 	/** Tiny RGBA PNG fixture, with no color-space transformations or metadata. */
 	public static function png():Bytes
 	{

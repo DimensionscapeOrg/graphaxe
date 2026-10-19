@@ -251,15 +251,15 @@ class TextureArrayFamily
 		}
 	}
 
-	private function requireUploadableCompressedData(data:TextureData):Void
+	private function requireReloadableData(data:TextureData):Void
 	{
 		if (data.uploadOnly && !TexturePayloadSnapshot.canBorrow(data))
-			throw new ArgumentError("Source-backed array storage requires a live bounded compressed reload recipe.");
+			throw new ArgumentError("Source-backed array storage requires a live bounded reload recipe.");
 	}
 
 	private function configureCompatibility(data:TextureData):Void
 	{
-		requireUploadableCompressedData(data);
+		requireReloadableData(data);
 		width = data.width;
 		height = data.height;
 		premultipliedAlpha = data.premultipliedAlpha;
@@ -302,7 +302,7 @@ class TextureArrayFamily
 
 	private function validateCompatibleData(data:TextureData):Void
 	{
-		requireUploadableCompressedData(data);
+		requireReloadableData(data);
 		if (data.width != width || data.height != height)
 		{
 			throw new ArgumentError("TextureArrayFamily members must all share the same native dimensions.");

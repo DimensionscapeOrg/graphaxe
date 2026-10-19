@@ -21,7 +21,7 @@ class TexturePayloadSnapshot {
 	private var pma:Bool;
 	private var levels:Array<CompressedTextureData.CompressedTextureLevel> = [];
 	public function new(data:TextureData) {
-		if (!canBorrow(data)) throw new gx.errors.ArgumentError("Payload borrowing requires retained pixels/blocks or a valid bounded compressed reload recipe.");
+		if (!canBorrow(data)) throw new gx.errors.ArgumentError("Payload borrowing requires retained pixels/blocks or a valid bounded reload recipe.");
 		this.data=data; revision=data.contentRevision; key=layoutKey(data); byteLength=storageBytes(data); pma=data.premultipliedAlpha;
 		compressed=data.compressed;
 		rowSource=data.rowSource;
@@ -43,7 +43,7 @@ class TexturePayloadSnapshot {
 	}
 	/** Reuse raw metadata for regional producer refreshes; compressed generations stay immutable. */
 	public function refreshRaw():Void {
-		if (compressed!=null || !canBorrow(data) || data.isCompressed() || data.width!=specs[0].width
+		if (compressed!=null || !canBorrow(data) || data.isCompressed() || data.uploadOnly || data.width!=specs[0].width
 			|| data.height!=specs[0].height || data.premultipliedAlpha!=pma)
 			throw new gx.errors.StateError("Raw payload refresh changed compatibility.");
 		revision=data.contentRevision;bytes[0]=data.pixels;
@@ -54,7 +54,7 @@ class TexturePayloadSnapshot {
 			|| (data.options!=null && (data.options.repeat || data.options.forcePotTexture || data.options.optimizeForRenderToTexture))) return false;
 		if(data.uploadOnly) {
 			var spec=data.uploadSpec;
-			return spec!=null && spec.isCompressed && data.compressed==null && data.pixels==null && !data.usesMipMapping()
+			return spec!=null && data.compressed==null && data.pixels==null && !data.usesMipMapping()
 				&& data.rowSource!=null && data.rowSource.valid && data.rowSource.spec==spec && spec.width==data.width && spec.height==data.height
 				&& spec.premultipliedAlpha==data.premultipliedAlpha;
 		}
@@ -84,7 +84,7 @@ class TexturePayloadSnapshot {
 		var payload=data.compressed;
 		return data.width+":"+data.height+":"+data.premultipliedAlpha+":"+
 			(payload!=null ? payload.family+":"+payload.internalFormat+":"+payload.levels.length
-			: data.uploadOnly ? data.uploadSpec.family+":"+data.uploadSpec.internalFormat+":1" : "rgba8");
+			: data.uploadOnly && data.isCompressed() ? data.uploadSpec.family+":"+data.uploadSpec.internalFormat+":1" : "rgba8");
 	}
 	public static function storageBytes(data:TextureData):Int return data.compressed!=null ? data.compressed.totalBytes : data.uploadOnly ? data.uploadSpec.byteLength : Std.int(data.width*1.0*data.height*4);
 	public static function firstRowBytes(data:TextureData):Int {

@@ -24,22 +24,24 @@ import utest.Test;
 
 class TextureUploadQueueTest extends Test
 {
-	public function testStreamSuppliesAndRevokesIndependentCompressedReloads():Void {
+	public function testStreamSuppliesAndRevokesIndependentPixelAndBlockReloads():Void {
+		for(raw in [false,true]) {
 		var context=new UploadContext(),queue=new TextureUploadQueue(function()return context,null,null,64,64,4096);
-		var assets=new AssetManager(new UploadBackend(Ktx2Fixture.bc7Colors(16,16))),options=new TextureStreamOptions(0,0,MANUAL,false);
+		var assets=new AssetManager(new UploadBackend(raw ? Ktx2Fixture.rgbaColors(16,16) : Ktx2Fixture.bc7Colors(16,16))),options=new TextureStreamOptions(0,0,MANUAL,false);
 		options.uploadQueue=queue;var stream=new TextureStream(assets,options),published=stream.addKtx2Level("part","part.ktx2",0);
-		stream.request("part");for(i in 0...6)queue.advance();var original=published.data;
+		stream.request("part");for(i in 0...20)queue.advance();var original=published.data;
 		Assert.isTrue(original.rowSource!=null && original.rowSource.valid);Assert.isTrue(gx.textures.TexturePayloadSnapshot.canBorrow(original));
 		Assert.isNull(original.compressed);Assert.isNull(original.pixels);
 		var replica=new gx.textures.TextureReplica(original),family=new gx.textures.TextureArrayFamily("stream-reload");family.addTexture(replica.texture);
 		var plan=new gx.textures._internal.TextureArrayPreparation(family),scratch=Bytes.alloc(64),total=0;
 		while(!plan.complete){var part=plan.next(64,scratch);Assert.notNull(part);total+=part.byteLength;plan.acknowledge(part);}
-		Assert.equals(256,total);var invalidated=0;
+		Assert.equals(raw ? 1024 : 256,total);Assert.isNull(replica.texture.data.pixels);var invalidated=0;
 		var placement=new gx.textures.TexturePlacement(original,replica.texture,new gx.math.Rectangle(0,0,16,16),function()invalidated++);
 		original.setPlacement(placement);Assert.isTrue(placement.valid);stream.remove("part");
 		Assert.isFalse(placement.valid);Assert.equals(1,invalidated);Assert.isFalse(original.disposed);
 		queue.advance();Assert.isTrue(original.disposed);Assert.isFalse(replica.texture.data.rowSource.valid);
 		plan.dispose();placement.retire();family.dispose();replica.dispose();stream.dispose();queue.dispose();assets.dispose();
+		}
 	}
 	public function testCompressedStorageDescriptorsAndEdgeBlockBudgets():Void
 	{

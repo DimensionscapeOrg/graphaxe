@@ -37,7 +37,7 @@ class TextureArrayPreparation {
 			var data=family.getTextureDataAt(i),snapshot=data!=null ? new TexturePayloadSnapshot(data) : null;
 			if(snapshot!=null && (data.width!=width || data.height!=height || data.premultipliedAlpha!=pma
 				|| data.isCompressed()!=compressed || data.usesMipMapping()!=mipMapping || !compatible(snapshot)))
-				throw new gx.errors.ArgumentError("Array preparation requires compatible complete CPU payloads.");
+				throw new gx.errors.ArgumentError("Array preparation requires compatible retained payloads or bounded reload recipes.");
 			sources.push(data);snapshots.push(snapshot);revisions.push(data!=null ? data.contentRevision : -1);
 			rows.push(data==null ? height : 0);levels.push(0);
 			if(snapshot!=null)minimumRowBytes=snapshot.specs[0].rowBytes;

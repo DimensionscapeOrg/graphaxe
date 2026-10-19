@@ -54,7 +54,7 @@ and [ASTC](https://registry.khronos.org/webgl/extensions/WEBGL_compressed_textur
   boundary before notifying lost leases. Allocation failure remains an explicit error.
 - No full decoded pixels or compressed level bytes are retained on the bounded path. `uploadSpec`
   preserves truthful format/layout metadata on GPU-only `TextureData`; `isCompressed()` remains
-  correct without fabricated CPU levels. Completed compressed streams expose a bounded row reload
+  correct without fabricated CPU levels. Completed RGBA8 and compressed streams expose a bounded row reload
   recipe for compatible array preparation; sources without a recipe remain excluded. Cancellation closes input immediately
   and retires GPU storage at the next safe queue boundary. After invalidation the old backing is
   unpublished before the next main draw, and the stream reopens its source. Rebinding invalidates
@@ -113,10 +113,10 @@ GXE's compressed admission uses the same optional array-preparation transport wi
 block payloads, format/mip/alpha compatibility, exact block-byte budgets, cancellation and atomic
 publication. Compatible arrays are never decoded to pack. Native BC7 UNORM/sRGB tests cover one,
 partial and full authored mip chains; WebGL 2 also exercises staged compressed array uploads.
-GPU-only compressed streams now use an independent bounded reload through their original asset
+GPU-only RGBA8 and compressed streams use an independent bounded reload through their original asset
 resolver. `ITextureRowSource` / `ITextureRowReader` describe that optional CPU transport; the KTX2
 implementation reparses bounded metadata, validates the selected level's layout/alpha, and reads
-only the requested encoded rows. `TextureStream` supplies the recipe automatically. Direct
+only the requested pixel/block rows. `TextureStream` supplies the recipe automatically. Direct
 `TextureUploadQueue.enqueueKtx2` callers can supply its optional `reopen` callback; without it the
 completed texture deliberately stays ineligible. The original ticket revokes the recipe on
 cancellation/loss, invalidating placements before safe GPU retirement. Array cancellation closes
@@ -130,6 +130,17 @@ There is no decompression, complete payload allocation, GPU readback, or new pla
 GPU-copy binding. Reads remain synchronous and bounded, not background IO or a latency guarantee.
 Encoded content must remain immutable for the recipe's lifetime; same-layout filesystem edits are
 not detected as an asset generation. Original recovery remains with `TextureStream`/its queue.
+
+`ITextureArraySourcePreparationContext.supportsTextureArraySource` is the optional metadata-only
+capability for retained or reloadable sources, replacing the earlier compressed-only interface/query.
+GX's GL adapter advertises supported RGBA8/BC7/ASTC layouts after ordinary context initialization.
+Retained and streamed RGBA8 with identical dimensions/alpha can share an array. Reloadable RGBA8
+replicas retain no CPU pixels and use the same shared strip and cooperative deadline as compressed
+replicas. Complete borrowed buffers/strips are submitted by view, not copied into a new full image.
+Source-backed placements are complete identity-UV replacements: no CPU atlas/tree packing or
+regional CPU refresh. Revocation invalidates them immediately; new generations use normal
+readmission. GXE checks every member's transport capability before reserving a mixed cohort, not
+just its first member. Unknown CPU-only adapters decline GPU-only sources without opening them.
 
 Staged array preparation also accepts an optional absolute `TimeTools.nowSeconds()` deadline.
 This is a caller-controlled cooperative yield boundary, not a GX residency policy or an interruptible

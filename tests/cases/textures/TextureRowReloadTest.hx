@@ -30,11 +30,12 @@ class TextureRowReloadTest extends Test {
 		input.close();return result;
 	}
 	public function testReloadedBlocksHaveNoRetainedPayloadAndShareBoundedScratch():Void {
-		for(format in [145,146].concat([for(i in 157...185)i])) {
+		for(format in [37,145,146].concat([for(i in 157...185)i])) {
 			var bytes=Ktx2Fixture.rgba(19,17,1,format),description=spec(bytes),inputs:Array<ReloadInput>=[],valid=true;
 			var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed){var input=new ReloadInput(bytes);inputs.push(input);ready(input);},function()return valid);
 			var source=gpu(description,recipe),replica=new TextureReplica(source.data),family=new TextureArrayFamily("reload");family.addTexture(replica.texture);
-			Assert.isTrue(source.data.isCompressed());Assert.isNull(source.data.compressed);Assert.isNull(replica.texture.data.compressed);
+			Assert.equals(format!=37,source.data.isCompressed());Assert.isNull(source.data.compressed);Assert.isNull(replica.texture.data.compressed);
+			Assert.isNull(replica.texture.data.pixels);
 			Assert.equals(0,replica.snapshot.bytes.length);Assert.equals(description.byteLength,TexturePayloadSnapshot.storageBytes(source.data));
 			var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(description.rowBytes+7),total=0;
 			Assert.isNull(plan.next(description.rowBytes-1,scratch));Assert.equals(0,inputs.length);
@@ -48,7 +49,7 @@ class TextureRowReloadTest extends Test {
 			Assert.isTrue(inputs[0].largestPayloadRead<=scratch.length);Assert.isNull(source.data.pixels);
 			var placement=new TexturePlacement(source.data,replica.texture,new gx.math.Rectangle(0,0,19,17));source.data.setPlacement(placement);
 			Assert.isTrue(placement.valid);valid=false;Assert.isFalse(placement.valid);Assert.isFalse(plan.matches());
-			plan.dispose();placement.retire();family.dispose();replica.dispose();Assert.isFalse(source.data.disposed);source.dispose();
+			Assert.raises(function()replica.refresh());plan.dispose();placement.retire();family.dispose();replica.dispose();Assert.isFalse(source.data.disposed);source.dispose();
 		}
 	}
 	public function testLateOpenCancellationClosesWithoutParsingOrPayloadReads():Void {
@@ -59,6 +60,18 @@ class TextureRowReloadTest extends Test {
 		Assert.isNull(plan.next(64,scratch));Assert.isNull(plan.next(64,scratch));plan.dispose();
 		var late=new ReloadInput(bytes);deliver(late);Assert.equals(1,late.closed);Assert.equals(0,late.reads);
 		family.dispose();texture.dispose();
+	}
+	public function testSelectedRgbaLevelReloadsOnlyItsOwnRows():Void {
+		var bytes=Ktx2Fixture.rgba(16,8,3),input=new BytesAssetSource(bytes),metadata=new Ktx2Reader(input),level=metadata.level(1);
+		var description=new TextureUploadSpec(level.width,level.height,new TextureOptions(1,false,false)),opened:Array<ReloadInput>=[];
+		var recipe=new Ktx2TextureRowSource(description,1,function(ready,failed){var source=new ReloadInput(bytes);opened.push(source);ready(source);},function()return true);
+		var texture=gpu(description,recipe),replica=new TextureReplica(texture.data),family=new TextureArrayFamily("rgba-selected-level");family.addTexture(replica.texture);
+		var plan=new TextureArrayPreparation(family),scratch=Bytes.alloc(description.rowBytes),transferred=0;
+		while(!plan.complete){var region=plan.next(scratch.length,scratch);Assert.notNull(region);for(i in 0...region.byteLength)Assert.equals(bytes.get(level.offset+transferred+i),scratch.get(i));transferred+=region.byteLength;plan.acknowledge(region);}
+		Assert.equals(level.byteLength,transferred);Assert.equals(1,opened.length);Assert.equals(1,opened[0].closed);
+		var retained=Texture.fromColor(level.width,level.height,0,1,new TextureOptions(1,false,false));
+		Assert.isNull(replica.texture.data.pixels);Assert.equals(TexturePayloadSnapshot.layoutKey(texture.data),TexturePayloadSnapshot.layoutKey(retained.data));
+		plan.dispose();family.dispose();replica.dispose();texture.dispose();retained.dispose();input.close();
 	}
 	public function testRevocationAndMetadataReadFailuresCannotComplete():Void {
 		var bytes=Ktx2Fixture.bc7Colors(16,16),description=spec(bytes),valid=true,input=new ReloadInput(bytes);

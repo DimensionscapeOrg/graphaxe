@@ -71,7 +71,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ICompressedTextureArrayPreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
 	public var batchShaderObserver:gx.rendering.IBatchShaderObserver;
 	/** Successful standard-batch lazy/prepared creations; not all backend shaders. */
@@ -785,9 +785,11 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if(isFrameActive())throw new StateError("Array preparation cancellation must occur outside rendering.");
 		releaseTextureArrayHandle(family);
 	}
-	public function supportsCompressedTextureArray(data:TextureData):Bool {
-		if (!textureArraysSupported || !immutableTextureStorageSupported || !gx.textures.TexturePayloadSnapshot.canBorrow(data) || !data.isCompressed()) return false;
+	public function supportsTextureArraySource(data:TextureData):Bool {
+		if (!textureArraysSupported || !gx.textures.TexturePayloadSnapshot.canBorrow(data)) return false;
 		if(data.uploadOnly)return data.uploadSpec.rowBytes<=gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES && supportsTextureUpload(data.uploadSpec);
+		if(!data.isCompressed())return true;
+		if(!immutableTextureStorageSupported)return false;
 		#if (js && html5)
 		if (data.compressed.family==PackedTextureVariantFamily.BC7 && ((data.width & 3)!=0 || (data.height & 3)!=0)) return false;
 		#end
@@ -812,8 +814,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 		if(handle==null) {
 			var plan=new gx.textures._internal.TextureArrayPreparation(family);
-			if (family.isCompressedFamily()) for (data in plan.sources) if (data!=null && !supportsCompressedTextureArray(data))
-				throw new RenderError("Compressed staged arrays are unsupported for this format/layout.");
+			for (data in plan.sources) if (data!=null && !supportsTextureArraySource(data))
+				throw new RenderError("Staged array source is unsupported for this format/layout/transport.");
 			if(maxUploadBytes<plan.minimumRowBytes)return new gx.textures.TextureArrayPreparationStep(false);
 			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false);
 			var nativeTexture=GL.createTexture();drainGlErrors();
@@ -856,7 +858,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 					Std.int(rect.width),Std.int(rect.height),1,family.compressedInternalFormat,region.byteLength,DataPointer.fromArrayBufferView(view));
 				#end
 			} else {
-				var bytes=UInt8Array.fromBytes(region.data.__pixelRegionBytes(rect));
+				var bytes=UInt8Array.fromBytes(region.bytes,region.byteOffset,region.byteLength);
 				glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY,0,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1,GL.RGBA,GL.UNSIGNED_BYTE,bytes);
 			}
 			var error=GL.getError();
