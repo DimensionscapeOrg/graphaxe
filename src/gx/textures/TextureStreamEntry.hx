@@ -27,6 +27,8 @@ class TextureStreamEntry
 	public var lastError(default, null):Dynamic;
 	/** Last selected load path; distinguishes bounded strips from whole-payload compatibility. */
 	public var loadPath(default, null):String;
+	/** Why an opted-in PNG row load used whole-image compatibility; null for a selected row path. */
+	public var fallbackReason(default, null):String;
 	/** Number of registered source levels available for this entry. */
 	public var levelCount(get, never):Int;
 	/** Prefetch target level, or `-1` when no prefetch is pending. */

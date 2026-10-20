@@ -13,6 +13,10 @@ class TextureStreamOptions
 {
 	/** Prefer source-backed RGBA8 KTX2 strip uploads when runtime/source/backend support them. */
 	public var chunkedUploads:Bool = true;
+	/** Opt-in native PNG row decode. Off until decoder-backed batching recipes are supported.
+	 * Unsupported PNG features/options/providers use the ordinary image loader with a fallback reason.
+	 */
+	public var pngRowUploads:Bool = false;
 	/** Optional explicit shared owner. Caller advances/disposes it; otherwise the supplied runtime owns one. */
 	public var uploadQueue:TextureUploadQueue;
 	/** Default texture creation options applied to file-backed and snapshot-backed levels. */
@@ -52,6 +56,7 @@ class TextureStreamOptions
 	{
 		var result = new TextureStreamOptions(maxResidentEntries, maxResidentBytes, mode, progressiveLoading,
 			defaultTextureOptions != null ? defaultTextureOptions.clone() : null);
-		result.chunkedUploads = chunkedUploads; result.uploadQueue = uploadQueue; return result;
+		result.chunkedUploads = chunkedUploads; result.pngRowUploads = pngRowUploads;
+		result.uploadQueue = uploadQueue; return result;
 	}
 }

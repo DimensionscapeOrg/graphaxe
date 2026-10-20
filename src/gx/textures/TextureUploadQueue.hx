@@ -21,6 +21,15 @@ class TextureUploadQueue
 	public var maxResidentBytes(default, null):Int;
 	public var maxEntries(default, null):Int;
 	public var metadataBytes(default, null):Int;
+	/** Aggregate PNG decoder reservations, separate from the shared upload buffer. */
+	public var maxDecoderBytes(default, null):Int;
+	public var peakDecoderBytes(default, null):Int = 0;
+	public var decoderAllocatedBytes(get, never):Int;
+	private function get_decoderAllocatedBytes():Int {
+		var total = 0;
+		for (ticket in entries) if (ticket.png != null) total += ticket.png.scratchBytes;
+		return total;
+	}
 	/** Reserved by pending jobs, including storage not allocated yet. */
 	public var pendingBytes(default, null):Int = 0;
 	/** Completed GPU allocations still owned by tickets, including pending retirement. */
@@ -41,13 +50,41 @@ class TextureUploadQueue
 
 	public function new(contextProvider:Void->ITextureUploadContext, ?renderActive:Void->Bool, ?activate:Void->Void,
 			stagingBytes:Int = 262144, uploadBytesPerStep:Int = 262144, maxResidentBytes:Int = 134217728,
-			maxEntries:Int = 256, metadataBytes:Int = 65536)
+			maxEntries:Int = 256, metadataBytes:Int = 65536, maxDecoderBytes:Int = 1048576)
 	{
 		if (contextProvider == null || stagingBytes < 4 || uploadBytesPerStep < 4 || maxResidentBytes < 4
-			|| maxEntries <= 0 || metadataBytes < 104) throw new ArgumentError("Invalid texture upload queue limits.");
+			|| maxEntries <= 0 || metadataBytes < 104 || maxDecoderBytes < 0) throw new ArgumentError("Invalid texture upload queue limits.");
 		this.contextProvider = contextProvider; this.renderActive = renderActive; this.activate = activate;
 		this.stagingBytes = stagingBytes; this.uploadBytesPerStep = uploadBytesPerStep;
 		this.maxResidentBytes = maxResidentBytes; this.maxEntries = maxEntries; this.metadataBytes = metadataBytes;
+		this.maxDecoderBytes = maxDecoderBytes;
+	}
+
+	/**
+	 * Takes ownership of input on every path. Native RGB8/RGBA8 PNG rows, with chunk CRC/zlib
+	 * validation before publication. Capability misses throw PngRowUnsupported; corruption fails
+	 * the job, never silently retries a permissive decoder. Does not change eager Texture APIs.
+	 */
+	public function enqueuePng(source:IAssetByteSource, options:TextureOptions,
+			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, ?onLost:Void->Void):TextureUploadTicket {
+		var decoder:PngRowDecoder = null;
+		try {
+			if (disposed || entries.length >= maxEntries) throw new StateError("Texture upload queue is closed or full.");
+			decoder = new PngRowDecoder(source, options, maxDecoderBytes - decoderAllocatedBytes, metadataBytes);
+			var spec = decoder.spec;
+			if (spec.rowBytes > Math.min(stagingBytes, uploadBytesPerStep))
+				throw new gx.textures.PngRowDecoder.PngRowUnsupported("One PNG row exceeds the staging/upload budget.");
+			if (spec.byteLength > maxResidentBytes - residentBytes - pendingBytes)
+				throw new StateError("PNG upload reservation exceeds the shared GPU budget.");
+			var ticket = new TextureUploadTicket(null, null, 0, spec, onComplete, onError, onLost);
+			ticket.png = decoder;
+			entries.push(ticket); pendingBytes += spec.byteLength;
+			peakDecoderBytes = Std.int(Math.max(peakDecoderBytes, decoderAllocatedBytes));
+			return ticket;
+		} catch (error:Dynamic) {
+			if (decoder != null) decoder.close(); else if (source != null) source.close();
+			throw error;
+		}
 	}
 
 	/**
@@ -174,7 +211,8 @@ class TextureUploadQueue
 					Math.floor(Math.min(stagingBytes, uploadBytesPerStep - lastUploadedBytes) / stride)));
 				if (rows <= 0) continue;
 				if (buffer == null) { buffer = Bytes.alloc(stagingBytes); peakStagingBytes = stagingBytes; }
-				ticket.reader.readRows(ticket.level, ticket.session.uploadedRows, rows, buffer);
+				if (ticket.png != null) ticket.png.readRows(ticket.session.uploadedRows, rows, buffer);
+				else ticket.reader.readRows(ticket.level, ticket.session.uploadedRows, rows, buffer);
 				ticket.session.uploadRows(buffer, 0, rows);
 				lastUploadedBytes += rows * stride; uploadedBytes += rows * stride;
 				if (ticket.session.uploadedRows == ticket.spec.rowCount)
@@ -233,6 +271,11 @@ class TextureUploadTicket
 	public var spec(default, null):TextureUploadSpec;
 	private var source:IAssetByteSource;
 	private var reader:Ktx2Reader;
+	private var png:PngRowDecoder;
+	/** Actual encoded reads for PNG, including metadata/checksums; zero for non-PNG tickets. */
+	public var encodedBytesRead(get, never):Float;
+	private var pngReadBytes:Float = 0;
+	private function get_encodedBytesRead():Float return png != null ? png.encodedBytesRead : pngReadBytes;
 	private var level:Int;
 	private var session:ITextureUploadSession;
 	private var context:ITextureUploadContext;
@@ -247,6 +290,9 @@ class TextureUploadTicket
 		this.source = source; this.reader = reader; this.level = level; this.spec = spec;
 		this.onComplete = onComplete; this.onError = onError; this.onLost = onLost;
 	}
-	private function closeSource():Void { if (source != null) { var previous = source; source = null; reader = null; previous.close(); } }
+	private function closeSource():Void {
+		if (png != null) { pngReadBytes = png.encodedBytesRead; png.close(); png = null; }
+		if (source != null) { var previous = source; source = null; reader = null; previous.close(); }
+	}
 	public function cancel():Void { if (!cancelled) { cancelled = true; closeSource();if(texture!=null)texture.data.__sourceRevoked(); } }
 }

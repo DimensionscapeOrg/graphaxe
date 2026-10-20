@@ -290,6 +290,15 @@ declared last level rather than relying on nonexistent smaller mips.
 That is a very strong pattern for menus, help screens, or any content where likely demand can be
 predicted slightly ahead of time.
 
+## Opt-In PNG Row Decoding
+
+For optional native RGB8/RGBA8 PNG row decoding, set `TextureStreamOptions.pngRowUploads = true`
+and use `addPath` with a runtime or shared upload queue. Other PNG features retain whole-image
+compatibility with an explicit `fallbackReason`; selected loads report `loadPath == "png-rows"`.
+The option is off by default: these GPU-only PNG backings do not yet expose batching reload
+recipes. Read the [support and memory contract](../../docs/png-row-streaming.md) before enabling
+it. Ordinary eager texture factories and GXE's default PNG policy are unchanged.
+
 ## TextureStream And TileMaps
 
 Streaming makes the most sense with tilemaps when you stream whole pages, not tiny individual tile

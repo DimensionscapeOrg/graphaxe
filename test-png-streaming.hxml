@@ -1,0 +1,12 @@
+-cp src
+-cp tests
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D disable_cffi
+-D nocffi
+-D lime-opengl
+-main PngStreamingTestMain
+-neko bin/test/png-streaming.n
+--cmd neko bin/test/png-streaming.n

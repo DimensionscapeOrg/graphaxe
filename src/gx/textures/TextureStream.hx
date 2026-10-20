@@ -775,8 +775,10 @@ class TextureStream extends EventDispatcher
 	}
 
 	private function loadPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
-			?isCurrent:Void->Bool):Void
+			?isCurrent:Void->Bool, skipPngRows:Bool = false):Void
 	{
+		if (!skipPngRows && options.pngRowUploads && Path.extension(source.path).toLowerCase() == "png"
+			&& tryLoadPngRows(source, onComplete, onError, isCurrent)) return;
 		if (isCompressedTexturePath(source.path))
 		{
 			loadCompressedPathSource(source, onComplete, onError, isCurrent);
@@ -820,6 +822,53 @@ class TextureStream extends EventDispatcher
 		}
 
 		BitmapData.loadFromFile(source.path).onComplete(completeFromBitmapData).onError(onError);
+	}
+
+	private function tryLoadPngRows(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void,
+			onError:Dynamic->Void, isCurrent:Void->Bool):Bool {
+		var entry = entries.get(source.debugId);
+		function fallback(reason:String):Void {
+			if (entry != null) { entry.loadPath = "whole-payload"; entry.fallbackReason = reason; }
+		}
+		var queue = options.chunkedUploads ? options.uploadQueue : null;
+		if (queue == null && options.chunkedUploads && runtime != null
+			&& Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)) queue = runtime.textureUploads;
+		var creation = source.textureOptions;
+		if (!PngRowDecoder.supported || queue == null || assetManager == null) {
+			fallback("Native PNG row decoder, resolved byte source, and upload queue are required."); return false;
+		}
+		if (creation.mipMapping || creation.repeat || creation.forcePotTexture || creation.optimizeForRenderToTexture
+			|| !queue.supportsUpload(new gx.rendering.TextureUploadSpec(1, 1))) {
+			fallback("Texture options or render context require the whole-image path."); return false;
+		}
+		assetManager.openByteSource(source.path, function(input) {
+			if (isCurrent != null && !isCurrent()) { input.close(); return; }
+			var ticket:TextureUploadTicket = null;
+			try {
+				ticket = queue.enqueuePng(input, creation, function(completed) {
+					source.pendingUpload = null;
+					if (source.logicalWidth <= 0) source.logicalWidth = completed.spec.width / creation.scale;
+					if (source.logicalHeight <= 0) source.logicalHeight = completed.spec.height / creation.scale;
+					onComplete(new TextureStreamLoadedTexture(null, completed.texture, completed.spec.byteLength, completed));
+				}, function(error) { source.pendingUpload = null; onError(error); }, function() {
+					if (disposed || entries.get(source.debugId) != entry) return;
+					if (entry.residentUpload == ticket) releaseResident(entry, true, TextureResourceChangeType.EVICTED);
+					if (source.pendingUpload == ticket) {
+						source.pendingUpload = null; entry.loadingToken++; entry.loading = false; entry.loadingLevel = -1;
+						if (loadingCount > 0) loadingCount--;
+					}
+					ensureEntryTarget(entry);
+				});
+			} catch (error:Dynamic) {
+				if (Std.isOfType(error, gx.textures.PngRowDecoder.PngRowUnsupported)) {
+					fallback(Std.string(error)); loadPathSource(source, onComplete, onError, isCurrent, true);
+				} else onError(error);
+				return;
+			}
+			source.pendingUpload = ticket;
+			if (entry != null) { entry.loadPath = "png-rows"; entry.fallbackReason = null; }
+		}, onError);
+		return true;
 	}
 
 	private function loadCompressedPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
@@ -1130,6 +1179,7 @@ class TextureStream extends EventDispatcher
 
 		entry.loading = true;
 		entry.loadPath = "whole-payload";
+		entry.fallbackReason = null;
 		entry.loadingLevel = sourceLevel;
 		entry.loadingToken = ++tokenSeed;
 		loadingCount++;
@@ -1172,7 +1222,8 @@ class TextureStream extends EventDispatcher
 	{
 		if (!entry.loading) return false;
 		var source = getSource(entry.id, entry.loadingLevel);
-		if (source == null || source.kind != PATH || Path.extension(source.path).toLowerCase() != "ktx2"
+		if (source == null || source.kind != PATH || (Path.extension(source.path).toLowerCase() != "ktx2"
+			&& !(options.pngRowUploads && Path.extension(source.path).toLowerCase() == "png"))
 			|| !options.chunkedUploads || (options.uploadQueue == null && runtime == null)) return false;
 		if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
 		entry.loadingToken++; entry.loading = false; entry.loadingLevel = -1;
