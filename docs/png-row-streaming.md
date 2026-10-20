@@ -9,7 +9,7 @@ This is **opt-in**, not a change to ordinary image loading or GXE's default asse
 Completed stream-owned PNG row uploads are GPU-only and expose a **bounded array-promotion row
 recipe**. GXE's existing discovery/admission/preparation path consumes it without a PNG-specific
 scheduler. Keeping the loading option opt-in separates this correctness milestone from a default
-loading-policy rollout; background decode and real-workload latency/burst validation remain open.
+loading-policy rollout; background decode and real-workload latency measurements remain open.
 
 ## Codec and format contract
 
@@ -34,11 +34,12 @@ loading-policy rollout; background decode and real-workload latency/burst valida
   [W3C specification](https://www.w3.org/TR/png-3/), not a private variant.
 
 `PngRowUnsupported` distinguishes an initial capability miss from corrupt supported input.
-With the opted-in stream, an initial miss uses the normal loader and records
+With the opted-in stream, a miss at header probing or pre-IDAT codec startup uses the normal loader and records
 `TextureStreamEntry.fallbackReason`; selected row loads report `loadPath == "png-rows"`.
 Unsupported texture options (mips, repeat, forced POT, render targets), non-streaming inputs or
-insufficient row/decoder budget also select explicit whole-image compatibility. Such a fallback
-**is not bounded decoding**. Later decode/checksum errors fail the in-flight job, rather than
+an individually oversized row/decoder requirement also select explicit whole-image compatibility. Such a fallback
+**is not bounded decoding**. Temporarily busy decoder memory only waits, never selects a fallback.
+Later decode/checksum errors fail the in-flight job, rather than
 retrying through a permissive decoder. A late unsupported feature likewise fails that job.
 
 ## Memory, execution and ownership
@@ -70,9 +71,9 @@ Completion releases the reservation before callbacks. One complete RGBA row must
 and staging limits. Read counts never exceed the 8 KiB input window.
 
 `TextureDecoderBudget` is a backend-neutral owned-reservation primitive. The queue exposes its
-`decoderBudget`; an optional last constructor argument lets explicit queues share that same
-allowance (its `limit` supplies `maxDecoderBytes`). Original PNG jobs reserve before allocating
-codec buffers, then size their reservation after reading IHDR. Stream-generated reload recipes
+`decoderBudget`; its optional constructor argument lets explicit queues share that same
+allowance (its `limit` supplies `maxDecoderBytes`). Original PNG jobs reserve their exact frozen
+working allowance before any codec/provider startup work. Stream-generated reload recipes
 reuse this **same budget**, not another allowance per texture or array. A direct `PngRowDecoder`
 caller may also pass an explicit budget as its last constructor argument.
 
@@ -90,9 +91,31 @@ queue's decoder budget: these are two views of one lease, not additive memory po
 include conservative native-state allowances, not measured heap allocations. Independent queues
 only share a cap when explicitly given the same budget.
 
-Initial queue admission still returns a capability miss if decoder memory is busy, permitting the
-stream's documented whole-image fallback. **Reload readers** instead wait without opening files.
-Pacing initial decode admission under burst loads is required before changing default PNG policy.
+### Paced initial admission
+
+`enqueuePng` probes **33 bytes** (PNG signature, IHDR, CRC) without allocating decoder rows,
+input windows or inflater state. It freezes dimensions/options and the per-decoder allowance,
+reserves the eventual GPU bytes, and queues the owned input in the existing upload queue. Waiting
+jobs retain one independent source and small metadata objects, not decoded/encoded image copies.
+Their number remains limited by `maxEntries`; pending GPU reservations also retain their limit.
+The source is already open, unlike a reload recipe waiting for memory. File opening/header probing
+are still synchronous and not paced by this decoder-start allowance.
+
+Queue advancement starts at most **one PNG decoder per step** by default. The final constructor
+argument, `maxDecoderStartsPerStep`, can select a higher positive count; the existing eight-work-unit
+ceiling still applies. `lastDecoderStarts` and `waitingDecoderCount` expose admission progress.
+Memory-busy/startup-throttled entries do not consume work units or starve an active decoder; all
+inspection remains bounded by `maxEntries`. Existing byte, GPU-memory and safe-render-scope checks
+remain intact. A single small staging strip may intentionally submit less than the aggregate
+byte limit per step, so tighter memory/staging limits can require more loading boundaries.
+
+The header is revalidated on codec startup. Metered inputs count all successful reads, including
+that additional 33-byte probe: completed queue tickets normally report `fileLength + 33`, while
+direct decoders still read the image once. Format/ancillary features unsupported before IDAT are
+reported asynchronously through the ticket error callback; `TextureStream` can then explicitly
+choose whole-image compatibility before any row submission. Corruption is still an error; an
+unsupported feature encountered after source preparation does not silently change loading paths.
+Cancelling waiting work closes its source immediately, without creating a codec/GPU allocation.
 
 GPU allocation/upload/finalization use the existing queue, never a second scheduler. Publication
 is atomic; errors preserve the stream's previous resident texture or placeholder. Eviction and
@@ -113,7 +136,10 @@ work and deadlines for decode operations remain separate work.
   unsupported features, shared decoder/upload admission, cancellation, late delivery, atomic
   failure, eviction and context recovery, plus row recipes, shared budgets, metadata reentrancy,
   async late delivery, changed layout and a deadline yield that keeps one reader and row position.
-  **251,686 checks** pass on both Neko and C++.
+  A 36-request burst under a one-decoder cap, default/custom startup quotas, bounded header reads,
+  shared-queue waiting, queued cancellation, startup cancellation without spurious errors,
+  deferred capability fallback and generation loss with waiting jobs are covered too.
+  **254,146 checks** pass on both Neko and C++.
 - `haxe test-runtime.hxml`: existing browser regression suite plus explicit PNG capability-miss
   tests; this is **not browser PNG row decoding**.
 - Existing native `strip_upload` and `streamed_textures` GPU regression scenarios also pass.
@@ -131,7 +157,7 @@ at `4929cc68`, as in the texture workload review. No installed or upstream Lime 
 
 ## Next
 
-Memory-accounted batching reloads are implemented. Next pace initial decoder admission under bursts,
-isolate blocking file/decode work where useful and profile real frame boundaries. Broader PNG
+Memory-accounted batching reloads and paced initial decoder admission are implemented. Next isolate
+blocking file/decode work where useful and profile real frame boundaries before default selection. Broader PNG
 coverage requires explicit pixel/integrity tests; do not expand the capability gate merely by
 accepting another IHDR value. Vulkan remains last.

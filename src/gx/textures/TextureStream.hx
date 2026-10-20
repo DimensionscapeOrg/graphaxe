@@ -850,7 +850,13 @@ class TextureStream extends EventDispatcher
 					if (source.logicalWidth <= 0) source.logicalWidth = completed.spec.width / creation.scale;
 					if (source.logicalHeight <= 0) source.logicalHeight = completed.spec.height / creation.scale;
 					onComplete(new TextureStreamLoadedTexture(null, completed.texture, completed.spec.byteLength, completed));
-				}, function(error) { source.pendingUpload = null; onError(error); }, function() {
+				}, function(error) {
+					if (isCurrent != null && !isCurrent()) return;
+					source.pendingUpload = null;
+					if (ticket != null && !ticket.sourcePrepared && Std.isOfType(error, gx.textures.PngRowDecoder.PngRowUnsupported)) {
+						fallback(Std.string(error)); loadPathSource(source, onComplete, onError, isCurrent, true);
+					} else onError(error);
+				}, function() {
 					if (disposed || entries.get(source.debugId) != entry) return;
 					if (entry.residentUpload == ticket) releaseResident(entry, true, TextureResourceChangeType.EVICTED);
 					if (source.pendingUpload == ticket) {

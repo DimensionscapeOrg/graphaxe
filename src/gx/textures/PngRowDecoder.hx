@@ -67,35 +67,15 @@ class PngRowDecoder implements ITextureRowReader {
 				if (reservation == null) throw new PngRowUnsupported("PNG decoder budget is busy.");
 			}
 			if (metadataBytes < 45) throw new ArgumentError("PNG metadata budget is too small.");
+			var description = gx.textures._internal.PngHeader.read(input, options, maxScratchBytes);
+			spec = description.spec; channels = description.channels; scratchBytes = description.scratchBytes;
+			offset = gx.textures._internal.PngHeader.BYTE_LENGTH; encodedBytesRead = offset; metadataUsed = offset;
 			header = Bytes.alloc(13);
-			read(header, 0, 8);
-			var signature = [137,80,78,71,13,10,26,10];
-			for (i in 0...8) if (header.get(i) != signature[i]) fail("Invalid PNG signature.");
-			nextChunk();
-			if (chunkType != "IHDR" || chunkRemaining != 13) fail("PNG must start with a 13-byte IHDR.");
-			chunkData(header, 0, 13);
-			var width = u32(header, 0), height = u32(header, 4);
-			var type = header.get(9), depth = header.get(8), interlace = header.get(12);
-			var compression = header.get(10), filterMethod = header.get(11);
-			endChunk();
-			if (width <= 0 || height <= 0 || width * 4.0 * height > 2147483647.0) fail("Invalid PNG dimensions.");
-			if (compression != 0 || filterMethod != 0) fail("Invalid PNG compression/filter method.");
-			if (interlace > 1) fail("Invalid PNG interlace method.");
-			if (depth != 8 || (type != 2 && type != 6) || interlace != 0)
-				throw new PngRowUnsupported("PNG rows require non-interlaced RGB8 or RGBA8.");
-			channels = type == 2 ? 3 : 4;
-			var resolved = options != null ? options.clone() : new TextureOptions();
-			resolved.premultipliedAlpha = false;
-			spec = new TextureUploadSpec(width, height, resolved);
-			// Two input windows allow a final short buffer without exposing stale bytes to execute().
-			var required = INFLATER_RESERVATION + 2 * INPUT_BYTES + 15 + 2.0 * width * channels;
-			if (required > maxScratchBytes) throw new PngRowUnsupported("PNG row decoder exceeds its scratch reservation.");
-			scratchBytes = Std.int(required);
 			if (this.reservation != null && !this.reservation.resize(scratchBytes))
 				throw new PngRowUnsupported("PNG row decoder exceeds the shared decoder budget.");
 			window = Bytes.alloc(INPUT_BYTES);
-			scanline = Bytes.alloc(width * channels + 1);
-			previous = Bytes.alloc(width * channels);
+			scanline = Bytes.alloc(spec.width * channels + 1);
+			previous = Bytes.alloc(spec.width * channels);
 			while (true) {
 				nextChunk();
 				if (chunkType == "IDAT") break;

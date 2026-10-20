@@ -24,6 +24,110 @@ import utest.Test;
 
 class TextureUploadQueueTest extends Test
 {
+	public function testPngStartupQuotaIsIndependentOfMemoryAndUploadLimits():Void {
+		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
+		for (limit in [1, 3]) {
+			var context = new UploadContext(), queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 8192, 32, 65536, 1048576, null, limit);
+			for (i in 0...6) queue.enqueuePng(new support.PngFixture.PngSource(support.PngFixture.encode(8, 10)), null, null, function(error) throw error);
+			Assert.equals(0, context.allocations); Assert.equals(0, queue.decoderAllocatedBytes);
+			Assert.equals(0, queue.advance()); Assert.equals(limit, queue.lastDecoderStarts); Assert.equals(limit, context.allocations);
+			Assert.equals(6 - limit, queue.waitingDecoderCount); Assert.equals(147535 * limit, queue.decoderAllocatedBytes);
+			queue.dispose(); Assert.equals(0, queue.decoderAllocatedBytes);
+		}
+		var context = new UploadContext(), queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 8192, 1);
+		var bytes = support.PngFixture.encode(8, 10), first = queue.enqueuePng(new support.PngFixture.PngSource(bytes), null, null, null);
+		var rejected = new support.PngFixture.PngSource(bytes);
+		Assert.raises(function() queue.enqueuePng(rejected, null, null, null)); Assert.equals(1, rejected.closed);
+		Assert.equals(1, queue.waitingDecoderCount); Assert.equals(320, queue.pendingBytes);
+		first.cancel(); queue.advance(); Assert.equals(0, queue.waitingDecoderCount); Assert.equals(0, queue.pendingBytes); queue.dispose();
+		queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 8192, 32, 65536, 100);
+		rejected = new support.PngFixture.PngSource(bytes);
+		Assert.raises(function() queue.enqueuePng(rejected, null, null, null), gx.textures.PngRowDecoder.PngRowUnsupported);
+		Assert.equals(1, rejected.closed); Assert.equals(0, queue.waitingDecoderCount); Assert.equals(0, queue.decoderAllocatedBytes); queue.dispose();
+	}
+	public function testPngBurstWaitsWithoutBitmapFallbackAndRecovers():Void {
+		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
+		var context = new UploadContext(), queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 32768, 64, 65536, 147535);
+		var backend = new UploadBackend(support.PngFixture.encode(8, 10)); backend.allowBitmap = true;
+		var assets = new AssetManager(backend), options = new TextureStreamOptions(); options.uploadQueue = queue; options.pngRowUploads = true;
+		var stream = new TextureStream(assets, options);
+		for (i in 0...36) { stream.addPath("burst" + i, "burst.png"); stream.request("burst" + i); }
+		Assert.equals(36, queue.waitingDecoderCount); Assert.equals(0, queue.decoderAllocatedBytes); Assert.equals(0, context.allocations);
+		context.active = true; Assert.equals(0, queue.advance()); Assert.equals(0, queue.decoderAllocatedBytes);
+		Assert.equals(36, queue.waitingDecoderCount); context.active = false;
+		for (source in backend.openedSources) Assert.equals(33, source.readBytes);
+		var blocker = queue.decoderBudget.tryReserve(queue.maxDecoderBytes);
+		for (i in 0...5) { Assert.equals(0, queue.advance()); Assert.equals(0, queue.lastDecoderStarts); }
+		Assert.equals(0, backend.bitmapLoads); Assert.equals(0, context.allocations);
+		for (i in [1, 17, 35]) stream.release("burst" + i);
+		queue.advance(); Assert.equals(33, queue.waitingDecoderCount);
+		for (i in [1, 17, 35]) { Assert.equals(1, backend.openedSources[i].closed); Assert.equals(33, backend.openedSources[i].readBytes); }
+		blocker.release();
+		function drain():Void {
+			for (i in 0...1000) {
+				Assert.isTrue(queue.advance() <= 32); Assert.isTrue(queue.lastDecoderStarts <= 1);
+				Assert.isTrue(queue.decoderAllocatedBytes <= queue.maxDecoderBytes);
+				if (i == 11) Assert.isTrue(stream.residentCount > 0); // Waiting entries cannot starve the active decoder.
+				if (stream.residentCount == 33) break;
+			}
+			Assert.equals(33, stream.residentCount); Assert.equals(0, stream.loadingCount);
+			Assert.equals(0, queue.decoderAllocatedBytes); Assert.equals(0, queue.waitingDecoderCount); Assert.equals(0, backend.bitmapLoads);
+			for (i in 0...36) if (i != 1 && i != 17 && i != 35) {
+				var entry = stream.getEntry("burst" + i);
+				Assert.equals("png-rows", entry.loadPath); Assert.isNull(entry.fallbackReason); Assert.isNull(entry.texture.data.pixels);
+				Assert.isTrue(entry.texture.data.rowSource.valid);
+			}
+		}
+		drain(); context.generation++; queue.advance(); Assert.equals(0, stream.residentCount); drain();
+		stream.dispose(); queue.advance(); Assert.equals(0, queue.pendingBytes); Assert.equals(0, queue.residentBytes);
+		Assert.equals(0, queue.decoderAllocatedBytes); for (source in backend.openedSources) Assert.equals(1, source.closed);
+		queue.dispose(); assets.dispose();
+	}
+	public function testGenerationLossDuringDecodePreservesWaitingPngJobs():Void {
+		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
+		var context = new UploadContext(), queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 4096, 16, 65536, 147535);
+		var backend = new UploadBackend(support.PngFixture.encode(8, 10)), assets = new AssetManager(backend);
+		var options = new TextureStreamOptions(); options.uploadQueue = queue; options.pngRowUploads = true;
+		var stream = new TextureStream(assets, options);
+		for (id in ["first", "waiting"]) { stream.addPath(id, "test.png"); stream.request(id); }
+		queue.advance(); queue.advance(); Assert.equals(1, queue.waitingDecoderCount); Assert.equals(0, stream.residentCount);
+		context.generation++; queue.advance(); Assert.equals(1, backend.openedSources[0].closed);
+		for (i in 0...40) queue.advance();
+		Assert.equals(2, stream.residentCount); Assert.equals(0, stream.loadingCount); Assert.equals(0, backend.bitmapLoads);
+		Assert.equals(3, backend.opens); Assert.equals(0, queue.decoderAllocatedBytes); Assert.equals(0, queue.pendingBytes);
+		Assert.equals(640, queue.residentBytes); stream.dispose(); queue.advance(); queue.dispose(); assets.dispose();
+	}
+	public function testDeferredPngStartupFallbackAndCancellationAreDistinct():Void {
+		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
+		var original = support.PngFixture.encode(8, 10);
+		for (kind in ["unsupported", "corrupt", "late-unsupported"]) {
+			var out = new haxe.io.BytesOutput(); out.write(original.sub(0, 33));
+			if (kind != "late-unsupported") out.write(support.PngFixture.chunk(kind == "corrupt" ? "tEXt" : "tRNS", Bytes.alloc(6)));
+			if (kind == "late-unsupported") {
+				out.write(original.sub(33, original.length - 45)); out.write(support.PngFixture.chunk("tRNS", Bytes.alloc(6)));
+				out.write(original.sub(original.length - 12, 12));
+			} else out.write(original.sub(33, original.length - 33));
+			var bytes = out.getBytes(); if (kind == "corrupt") bytes.set(47, bytes.get(47) ^ 1);
+			var context = new UploadContext(), queue = new TextureUploadQueue(function() return context);
+			var backend = new UploadBackend(bytes); backend.allowBitmap = true;
+			var assets = new AssetManager(backend), options = new TextureStreamOptions(); options.uploadQueue = queue; options.pngRowUploads = true;
+			var stream = new TextureStream(assets, options); stream.addPath("png", "test.png"); stream.request("png");
+			Assert.equals(0, backend.bitmapLoads); Assert.equals(0, queue.decoderAllocatedBytes);
+			for (i in 0...4) queue.advance();
+			if (kind == "unsupported") {
+				Assert.equals(1, backend.bitmapLoads); Assert.equals(1, stream.residentCount); Assert.equals(0, context.allocations);
+				Assert.notNull(stream.getEntry("png").fallbackReason);
+			} else { Assert.equals(0, backend.bitmapLoads); Assert.equals(0, stream.residentCount); Assert.notNull(stream.getEntry("png").lastError); }
+			Assert.equals(0, queue.decoderAllocatedBytes); Assert.equals(0, stream.loadingCount);
+			stream.dispose(); queue.dispose(); assets.dispose();
+		}
+		var context = new UploadContext(), queue = new TextureUploadQueue(function() return context), errors = 0;
+		var input = new support.PngFixture.PngSource(original);
+		var ticket = queue.enqueuePng(input, null, null, function(_) errors++);
+		input.onRead = function(offset) { if (offset == 0) ticket.cancel(); };
+		queue.advance(); queue.advance(); Assert.equals(0, errors); Assert.equals(1, input.closed); Assert.equals(0, context.allocations);
+		Assert.equals(0, queue.decoderAllocatedBytes); Assert.equals(0, queue.pendingBytes); queue.dispose();
+	}
 	public function testExplicitDecoderBudgetCanBeSharedAcrossQueues():Void {
 		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
 		var context = new UploadContext(), budget = new gx.textures.TextureDecoderBudget(290000);
@@ -31,13 +135,15 @@ class TextureUploadQueueTest extends Test
 		var second = new TextureUploadQueue(function() return context, null, null, 64, 64, 4096, 256, 65536, 0, budget);
 		var bytes = support.PngFixture.encode(8, 10);
 		var ticket = first.enqueuePng(new support.PngFixture.PngSource(bytes), null, null, null);
+		Assert.equals(0, budget.reservedBytes); first.advance();
 		Assert.equals(290000, first.maxDecoderBytes); Assert.equals(first.decoderAllocatedBytes, second.decoderAllocatedBytes);
-		var rejected = new support.PngFixture.PngSource(bytes);
-		Assert.raises(function() second.enqueuePng(rejected, null, null, null)); Assert.equals(1, rejected.closed);
-		ticket.cancel(); second.enqueuePng(new support.PngFixture.PngSource(bytes), null, null, null);
+		var waiting = new support.PngFixture.PngSource(bytes);
+		second.enqueuePng(waiting, null, null, null); second.advance();
+		Assert.equals(33, waiting.readBytes); Assert.equals(0, waiting.closed); Assert.equals(1, second.waitingDecoderCount);
+		ticket.cancel(); second.advance();
 		first.dispose(); Assert.isTrue(budget.reservedBytes > 0); second.dispose(); Assert.equals(0, budget.reservedBytes);
 		var reentrant = new TextureUploadQueue(function() return context), input = new support.PngFixture.PngSource(bytes);
-		input.onRead = function(offset) { if (offset == 33) reentrant.dispose(); };
+		input.onRead = function(offset) { if (offset == 0) reentrant.dispose(); };
 		Assert.raises(function() reentrant.enqueuePng(input, null, null, null));
 		Assert.equals(1, input.closed); Assert.equals(0, reentrant.decoderAllocatedBytes);
 	}
@@ -48,18 +154,21 @@ class TextureUploadQueueTest extends Test
 		var context = new UploadContext(), queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 4096, 10, 65536, 290000);
 		var source = new support.PngFixture.PngSource(bytes), completed = 0, errors = 0;
 		var ticket = queue.enqueuePng(source, null, function(_) completed++, function(_) errors++);
-		Assert.isTrue(queue.decoderAllocatedBytes > 0 && queue.decoderAllocatedBytes <= queue.maxDecoderBytes);
-		var rejected = new support.PngFixture.PngSource(bytes);
-		// One decoder fits, two do not. Admission does not create a second upload queue.
-		Assert.raises(function() queue.enqueuePng(rejected, null, null, null)); Assert.equals(1, rejected.closed);
+		Assert.equals(0, queue.decoderAllocatedBytes);
+		var waiting = new support.PngFixture.PngSource(bytes);
+		// One decoder fits, two do not. The second remains in this same queue without a codec.
+		var waitingTicket = queue.enqueuePng(waiting, null, null, null);
 		Assert.equals(0, queue.advance());
+		Assert.isTrue(queue.decoderAllocatedBytes > 0 && queue.decoderAllocatedBytes <= queue.maxDecoderBytes);
+		Assert.equals(1, queue.waitingDecoderCount); Assert.equals(33, waiting.readBytes);
+		waitingTicket.cancel(); Assert.equals(1, waiting.closed);
 		for (y in 0...10) {
 			Assert.equals(32, queue.advance());
 			for (i in 0...32) Assert.equals(expected.get(y * 32 + i), context.submitted[y].get(i));
 			if (y < 9) Assert.isNull(ticket.texture);
 		}
 		Assert.equals(1, completed); Assert.equals(0, errors); Assert.equals(0, queue.decoderAllocatedBytes);
-		Assert.equals(bytes.length, ticket.encodedBytesRead); Assert.equals(1, source.closed);
+		Assert.equals(bytes.length + 33, ticket.encodedBytesRead); Assert.equals(1, source.closed);
 		Assert.isNull(ticket.texture.data.pixels); Assert.isTrue(ticket.texture.data.uploadOnly);
 		Assert.isFalse(ticket.texture.data.premultipliedAlpha);
 		var resident = ticket.texture;
@@ -418,6 +527,7 @@ private class RowSource implements IAssetByteSource
 	public var closed:Int = 0;
 	public var payloadBytes:Int = 0;
 	public var failRows:Bool = false;
+	public var readBytes:Int = 0;
 	public var length(get, never):Int;
 	function get_length():Int return source.length;
 	public var streaming(get, never):Bool;
@@ -427,6 +537,7 @@ private class RowSource implements IAssetByteSource
 	{
 		if (offset >= 268) { payloadBytes += count; if (failRows) throw "source read failed"; }
 		source.readAt(offset, target, targetOffset, count);
+		readBytes += count;
 	}
 	public function close():Void { if (!closedFlag) closed++; closedFlag = true; source.close(); }
 }
@@ -464,9 +575,11 @@ private class UploadBackend implements IAssetBackend implements IAssetByteSource
 	public var allowBitmap:Bool = false;
 	public var deferOpen:Bool = false;
 	public var pendingOpen:IAssetByteSource->Void;
+	public var openedSources:Array<RowSource> = [];
 	public function new(?bytes:Bytes) this.bytes = bytes;
 	public function openByteSource(path:String, complete:IAssetByteSource->Void, error:Dynamic->Void):Void {
-		opens++; if (deferOpen) pendingOpen = complete; else complete(new RowSource(bytes));
+		opens++; if (deferOpen) pendingOpen = complete;
+		else { var source = new RowSource(bytes); openedSources.push(source); complete(source); }
 	}
 	public function loadBytes(path:String, complete:Bytes->Void, error:Dynamic->Void):Void error("unexpected whole byte load");
 	public function loadBitmapData(path:String, complete:BitmapData->Void, error:Dynamic->Void):Void {

@@ -297,8 +297,10 @@ For optional native RGB8/RGBA8 PNG row decoding, set `TextureStreamOptions.pngRo
 and use `addPath` with a runtime or shared upload queue. Other PNG features retain whole-image
 compatibility with an explicit `fallbackReason`; selected loads report `loadPath == "png-rows"`.
 Stream-owned PNG backings expose batching reload recipes sharing the original decoder budget;
-they wait without file IO when that budget is busy. The option remains off by default while initial
-decode-admission pacing and workload latency are being addressed. Read the
+reloads wait without file IO when that budget is busy. Original requests perform a 33-byte header
+probe, then wait in the existing queue; advancement starts one decoder per step by default
+(`TextureUploadQueue.maxDecoderStartsPerStep`). The option remains off by default pending background
+decode and workload latency measurements. Read the
 [support and memory contract](../../docs/png-row-streaming.md) before enabling
 it. Ordinary eager texture factories and GXE's default PNG policy are unchanged.
 
