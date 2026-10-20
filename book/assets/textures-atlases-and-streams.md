@@ -259,8 +259,9 @@ source-backed textures report `isCompressed()` correctly. `TextureStream` suppli
 reload recipe for RGBA8 and compressed streams, allowing explicit staged arrays without retaining
 CPU pixels/blocks or adding a GPU-copy
 dependency. Direct `TextureUploadQueue.enqueueKtx2` users may supply the optional `reopen` callback;
-without a recipe, GPU-only sources remain ineligible. There is no sparse residency, incremental PNG decoder integration,
-or background I/O yet. Raw offline mips are selected individually; compressed eager loads retain the compressed mip
+without a recipe, GPU-only sources remain ineligible. PNG row decoding and bounded batching reloads
+are available through the opt-in path below. There is no sparse residency or background I/O yet.
+Raw offline mips are selected individually; compressed eager loads retain the compressed mip
 chain. Indexed levels must preserve their logical aspect ratio (odd dimensions can violate that).
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
 GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.
@@ -295,8 +296,10 @@ predicted slightly ahead of time.
 For optional native RGB8/RGBA8 PNG row decoding, set `TextureStreamOptions.pngRowUploads = true`
 and use `addPath` with a runtime or shared upload queue. Other PNG features retain whole-image
 compatibility with an explicit `fallbackReason`; selected loads report `loadPath == "png-rows"`.
-The option is off by default: these GPU-only PNG backings do not yet expose batching reload
-recipes. Read the [support and memory contract](../../docs/png-row-streaming.md) before enabling
+Stream-owned PNG backings expose batching reload recipes sharing the original decoder budget;
+they wait without file IO when that budget is busy. The option remains off by default while initial
+decode-admission pacing and workload latency are being addressed. Read the
+[support and memory contract](../../docs/png-row-streaming.md) before enabling
 it. Ordinary eager texture factories and GXE's default PNG policy are unchanged.
 
 ## TextureStream And TileMaps

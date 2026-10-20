@@ -6,9 +6,10 @@ can select this path with `TextureStreamOptions.pngRowUploads = true`, in additi
 `chunkedUploads` option. It uses the runtime's queue or an explicit shared `uploadQueue`.
 
 This is **opt-in**, not a change to ordinary image loading or GXE's default asset policy.
-Completed PNG row uploads are GPU-only and currently have **no array-promotion row recipe**.
-Do not enable the option globally to claim better batching. Decoder-backed batching reloads need
-their own scratch admission/accounting before default selection can be considered.
+Completed stream-owned PNG row uploads are GPU-only and expose a **bounded array-promotion row
+recipe**. GXE's existing discovery/admission/preparation path consumes it without a PNG-specific
+scheduler. Keeping the loading option opt-in separates this correctness milestone from a default
+loading-policy rollout; background decode and real-workload latency/burst validation remain open.
 
 ## Codec and format contract
 
@@ -68,10 +69,37 @@ decoder input/state immediately; GPU storage is retired at the existing safe que
 Completion releases the reservation before callbacks. One complete RGBA row must fit both upload
 and staging limits. Read counts never exceed the 8 KiB input window.
 
+`TextureDecoderBudget` is a backend-neutral owned-reservation primitive. The queue exposes its
+`decoderBudget`; an optional last constructor argument lets explicit queues share that same
+allowance (its `limit` supplies `maxDecoderBytes`). Original PNG jobs reserve before allocating
+codec buffers, then size their reservation after reading IHDR. Stream-generated reload recipes
+reuse this **same budget**, not another allowance per texture or array. A direct `PngRowDecoder`
+caller may also pass an explicit budget as its last constructor argument.
+
+`PngTextureRowSource.open()` creates a sequential reader, but opens no file until its exact frozen
+decoder reservation fits. `ready == false` with no error means waiting for memory or asynchronous
+input, not a failed GPU generation. Metadata, layout and CRC validation reuse `PngRowDecoder`;
+changed dimensions/encoding, corrupt data or source revocation fail preparation. Each array plan
+keeps its reader across byte/deadline yields, closes it after the layer's final acknowledged
+upload, and releases it on cancellation or failure. Original storage remains usable throughout.
+
+`ITextureRowReaderMemory` optionally reports active codec reservations, and GL memory inspection
+exposes their sum as `TextureMemoryStats.decoderReservedBytes`, **separately** from the shared
+64 KiB array upload strip (`stagingCpuBytes`). The same reservation is visible in the source
+queue's decoder budget: these are two views of one lease, not additive memory pools. The counters
+include conservative native-state allowances, not measured heap allocations. Independent queues
+only share a cap when explicitly given the same budget.
+
+Initial queue admission still returns a capability miss if decoder memory is busy, permitting the
+stream's documented whole-image fallback. **Reload readers** instead wait without opening files.
+Pacing initial decode admission under burst loads is required before changing default PNG policy.
+
 GPU allocation/upload/finalization use the existing queue, never a second scheduler. Publication
 is atomic; errors preserve the stream's previous resident texture or placeholder. Eviction and
 context-generation loss are recovered by the owning stream reopening the PNG. Direct queue callers
 must provide their own `onLost` recovery, just as for direct cooked-source uploads.
+Direct `enqueuePng` callers must also supply its optional `reopen` callback to enable row-backed
+batching; without one, the GPU-only result cannot be promoted by this source-based path.
 
 Decoding and reads are currently **synchronous on queue advancement**. Byte-bounded uploads do not
 bound decoder time, file latency or driver time. This does not claim hitch-free loading; background
@@ -83,7 +111,9 @@ work and deadlines for decode operations remain separate work.
   tests. Filters, RGB/RGBA, alpha, 1-byte/17-byte/8-KiB IDAT splits, tiny/wide rows, a 32×8192
   image, exact bytes, invalid ranges, CRC/Adler/truncation/expansion/trailing data, metadata caps,
   unsupported features, shared decoder/upload admission, cancellation, late delivery, atomic
-  failure, eviction and context recovery. **250,854 checks** pass on both Neko and C++.
+  failure, eviction and context recovery, plus row recipes, shared budgets, metadata reentrancy,
+  async late delivery, changed layout and a deadline yield that keeps one reader and row position.
+  **251,686 checks** pass on both Neko and C++.
 - `haxe test-runtime.hxml`: existing browser regression suite plus explicit PNG capability-miss
   tests; this is **not browser PNG row decoding**.
 - Existing native `strip_upload` and `streamed_textures` GPU regression scenarios also pass.
@@ -101,7 +131,7 @@ at `4929cc68`, as in the texture workload review. No installed or upstream Lime 
 
 ## Next
 
-Add memory-accounted, sequential decoder-backed batching reloads before broader/default adoption.
-Then isolate blocking file/decode work where useful and profile real frame boundaries. Broader PNG
+Memory-accounted batching reloads are implemented. Next pace initial decoder admission under bursts,
+isolate blocking file/decode work where useful and profile real frame boundaries. Broader PNG
 coverage requires explicit pixel/integrity tests; do not expand the capability gate merely by
 accepting another IHDR value. Vulkan remains last.

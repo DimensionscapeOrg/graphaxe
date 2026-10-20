@@ -51,8 +51,10 @@ class PngRowDecoder implements ITextureRowReader {
 	var closed:Bool = false;
 	var failure:Dynamic;
 	var seenPalette:Bool = false;
+	var reservation:TextureDecoderBudget.TextureDecoderReservation;
 
-	public function new(input:IAssetByteSource, ?options:TextureOptions, maxScratchBytes:Int = 1048576, metadataBytes:Int = 65536) {
+	public function new(input:IAssetByteSource, ?options:TextureOptions, maxScratchBytes:Int = 1048576, metadataBytes:Int = 65536,
+		?budget:TextureDecoderBudget) {
 		this.input = input;
 		metadataLimit = metadataBytes;
 		try {
@@ -60,6 +62,10 @@ class PngRowDecoder implements ITextureRowReader {
 			if (input == null || !input.streaming) throw new PngRowUnsupported("PNG input cannot stream.");
 			if (maxScratchBytes < INFLATER_RESERVATION + 2 * INPUT_BYTES + 15)
 				throw new PngRowUnsupported("PNG decoder has no scratch reservation available.");
+			if (budget != null) {
+				reservation = budget.tryReserve(INFLATER_RESERVATION + 2 * INPUT_BYTES + 15);
+				if (reservation == null) throw new PngRowUnsupported("PNG decoder budget is busy.");
+			}
 			if (metadataBytes < 45) throw new ArgumentError("PNG metadata budget is too small.");
 			header = Bytes.alloc(13);
 			read(header, 0, 8);
@@ -82,9 +88,11 @@ class PngRowDecoder implements ITextureRowReader {
 			resolved.premultipliedAlpha = false;
 			spec = new TextureUploadSpec(width, height, resolved);
 			// Two input windows allow a final short buffer without exposing stale bytes to execute().
-			var reservation = INFLATER_RESERVATION + 2 * INPUT_BYTES + 15 + 2.0 * width * channels;
-			if (reservation > maxScratchBytes) throw new PngRowUnsupported("PNG row decoder exceeds its scratch reservation.");
-			scratchBytes = Std.int(reservation);
+			var required = INFLATER_RESERVATION + 2 * INPUT_BYTES + 15 + 2.0 * width * channels;
+			if (required > maxScratchBytes) throw new PngRowUnsupported("PNG row decoder exceeds its scratch reservation.");
+			scratchBytes = Std.int(required);
+			if (this.reservation != null && !this.reservation.resize(scratchBytes))
+				throw new PngRowUnsupported("PNG row decoder exceeds the shared decoder budget.");
 			window = Bytes.alloc(INPUT_BYTES);
 			scanline = Bytes.alloc(width * channels + 1);
 			previous = Bytes.alloc(width * channels);
@@ -228,6 +236,7 @@ class PngRowDecoder implements ITextureRowReader {
 		closed = true;
 		if (inflater != null) { inflater.close(); inflater = null; }
 		window = null; compressed = null; scanline = null; previous = null; header = null;
+		if (reservation != null) { reservation.release(); reservation = null; }
 		if (input != null) { var old = input; input = null; old.close(); }
 	}
 }

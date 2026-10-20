@@ -13,7 +13,7 @@ class TextureStreamOptions
 {
 	/** Prefer source-backed RGBA8 KTX2 strip uploads when runtime/source/backend support them. */
 	public var chunkedUploads:Bool = true;
-	/** Opt-in native PNG row decode. Off until decoder-backed batching recipes are supported.
+	/** Opt-in native PNG row decode with memory-accounted batching reload recipes.
 	 * Unsupported PNG features/options/providers use the ordinary image loader with a fallback reason.
 	 */
 	public var pngRowUploads:Bool = false;

@@ -23,12 +23,13 @@ class TextureUploadQueue
 	public var metadataBytes(default, null):Int;
 	/** Aggregate PNG decoder reservations, separate from the shared upload buffer. */
 	public var maxDecoderBytes(default, null):Int;
-	public var peakDecoderBytes(default, null):Int = 0;
+	/** Shared with reload recipes. Can also be supplied to multiple explicit queues. */
+	public var decoderBudget(default, null):TextureDecoderBudget;
+	public var peakDecoderBytes(get, never):Int;
+	private function get_peakDecoderBytes():Int return decoderBudget.peakReservedBytes;
 	public var decoderAllocatedBytes(get, never):Int;
 	private function get_decoderAllocatedBytes():Int {
-		var total = 0;
-		for (ticket in entries) if (ticket.png != null) total += ticket.png.scratchBytes;
-		return total;
+		return decoderBudget.reservedBytes;
 	}
 	/** Reserved by pending jobs, including storage not allocated yet. */
 	public var pendingBytes(default, null):Int = 0;
@@ -50,27 +51,31 @@ class TextureUploadQueue
 
 	public function new(contextProvider:Void->ITextureUploadContext, ?renderActive:Void->Bool, ?activate:Void->Void,
 			stagingBytes:Int = 262144, uploadBytesPerStep:Int = 262144, maxResidentBytes:Int = 134217728,
-			maxEntries:Int = 256, metadataBytes:Int = 65536, maxDecoderBytes:Int = 1048576)
+			maxEntries:Int = 256, metadataBytes:Int = 65536, maxDecoderBytes:Int = 1048576, ?decoderBudget:TextureDecoderBudget)
 	{
 		if (contextProvider == null || stagingBytes < 4 || uploadBytesPerStep < 4 || maxResidentBytes < 4
 			|| maxEntries <= 0 || metadataBytes < 104 || maxDecoderBytes < 0) throw new ArgumentError("Invalid texture upload queue limits.");
 		this.contextProvider = contextProvider; this.renderActive = renderActive; this.activate = activate;
 		this.stagingBytes = stagingBytes; this.uploadBytesPerStep = uploadBytesPerStep;
 		this.maxResidentBytes = maxResidentBytes; this.maxEntries = maxEntries; this.metadataBytes = metadataBytes;
-		this.maxDecoderBytes = maxDecoderBytes;
+		this.decoderBudget = decoderBudget != null ? decoderBudget : new TextureDecoderBudget(maxDecoderBytes);
+		this.maxDecoderBytes = this.decoderBudget.limit;
 	}
 
 	/**
 	 * Takes ownership of input on every path. Native RGB8/RGBA8 PNG rows, with chunk CRC/zlib
 	 * validation before publication. Capability misses throw PngRowUnsupported; corruption fails
 	 * the job, never silently retries a permissive decoder. Does not change eager Texture APIs.
+	 * Optional reopen enables bounded array reloads using this queue's shared decoder allowance.
 	 */
 	public function enqueuePng(source:IAssetByteSource, options:TextureOptions,
-			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, ?onLost:Void->Void):TextureUploadTicket {
+			onComplete:TextureUploadTicket->Void, onError:Dynamic->Void, ?onLost:Void->Void,
+			?reopen:(IAssetByteSource->Void, Dynamic->Void)->Void):TextureUploadTicket {
 		var decoder:PngRowDecoder = null;
 		try {
 			if (disposed || entries.length >= maxEntries) throw new StateError("Texture upload queue is closed or full.");
-			decoder = new PngRowDecoder(source, options, maxDecoderBytes - decoderAllocatedBytes, metadataBytes);
+			decoder = new PngRowDecoder(source, options, maxDecoderBytes, metadataBytes, decoderBudget);
+			if (disposed || entries.length >= maxEntries) throw new StateError("Texture upload queue was closed or filled during PNG preparation.");
 			var spec = decoder.spec;
 			if (spec.rowBytes > Math.min(stagingBytes, uploadBytesPerStep))
 				throw new gx.textures.PngRowDecoder.PngRowUnsupported("One PNG row exceeds the staging/upload budget.");
@@ -78,8 +83,9 @@ class TextureUploadQueue
 				throw new StateError("PNG upload reservation exceeds the shared GPU budget.");
 			var ticket = new TextureUploadTicket(null, null, 0, spec, onComplete, onError, onLost);
 			ticket.png = decoder;
+			if (reopen != null) ticket.rowSource = new PngTextureRowSource(spec, decoder.scratchBytes, decoderBudget, reopen,
+				function() return ticket.ready && !ticket.cancelled, metadataBytes);
 			entries.push(ticket); pendingBytes += spec.byteLength;
-			peakDecoderBytes = Std.int(Math.max(peakDecoderBytes, decoderAllocatedBytes));
 			return ticket;
 		} catch (error:Dynamic) {
 			if (decoder != null) decoder.close(); else if (source != null) source.close();

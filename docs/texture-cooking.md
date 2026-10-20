@@ -161,10 +161,10 @@ recovery and compaction; see the engine's workload validation review for measure
 
 ## Remaining work
 
-1. Extend the [opt-in native PNG row path](png-row-streaming.md) with bounded decoder-backed
-   batching reload recipes before considering default selection. Preserve existing batching and
-   the [bounded-RAM invariants](texture-streaming-design.md). Separately schedule blocking
-   reads/decoding off the render thread when supported; the current row path remains synchronous.
+1. The [opt-in native PNG row path](png-row-streaming.md) now has memory-accounted batching
+   reload recipes. Pace initial decode admission under bursts, schedule blocking reads/decoding
+   off the render thread where useful and profile before considering default selection. Preserve
+   the [bounded-RAM invariants](texture-streaming-design.md); current decoding remains synchronous.
 2. Optional compatible GPU-copy acceleration for reloadable compressed backings, if measurements
    justify it. Bounded source reload is implemented; GPU-copy-only sources without a reload recipe
    remain excluded. Do not fabricate CPU levels, perform full readbacks, or decompress for admission.

@@ -17,6 +17,10 @@ class TextureArrayPreparation {
 	public var byteLength(default,null):Float;
 	public var minimumRowBytes(default,null):Int=4;
 	public var complete(get,never):Bool;
+	/** Currently owned codec reservation, separate from the shared transfer buffer. */
+	public var decoderReservedBytes(get,never):Int;
+	private function get_decoderReservedBytes():Int return Std.isOfType(reader,ITextureRowReaderMemory)
+		? (cast reader:ITextureRowReaderMemory).decoderReservedBytes : 0;
 	private var snapshots:Array<TexturePayloadSnapshot>=[];
 	private var width:Int;
 	private var height:Int;

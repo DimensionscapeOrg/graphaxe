@@ -7,13 +7,13 @@ import haxe.io.BytesOutput;
 
 /** Independent filtered scanlines and chunk framing; no production decoder helpers. */
 class PngFixture {
-	public static function pixels(width:Int, height:Int, channels:Int = 4):Bytes {
+	public static function pixels(width:Int, height:Int, channels:Int = 4, phase:Int = 0):Bytes {
 		var bytes = Bytes.alloc(width * height * channels);
-		for (i in 0...bytes.length) bytes.set(i, (i * 71 + (i >> 2) * 19 + 37) & 255);
+		for (i in 0...bytes.length) bytes.set(i, (i * 71 + (i >> 2) * 19 + 37 + phase * 43) & 255);
 		return bytes;
 	}
-	public static function encode(width:Int, height:Int, channels:Int = 4, split:Int = 8192, ?raw:Bytes):Bytes {
-		var source = pixels(width, height, channels), stride = width * channels;
+	public static function encode(width:Int, height:Int, channels:Int = 4, split:Int = 8192, ?raw:Bytes, phase:Int = 0):Bytes {
+		var source = pixels(width, height, channels, phase), stride = width * channels;
 		var filtered = Bytes.alloc((stride + 1) * height);
 		for (y in 0...height) {
 			var filter = y % 5; filtered.set(y * (stride + 1), filter);
@@ -67,6 +67,7 @@ class PngSource implements IAssetByteSource {
 	public var largestRead:Int = 0;
 	public var readBytes:Int = 0;
 	public var failReads:Bool = false;
+	public var onRead:Int->Void;
 	public var length(get, never):Int;
 	function get_length():Int return bytes.length;
 	public var streaming(get, never):Bool;
@@ -76,6 +77,7 @@ class PngSource implements IAssetByteSource {
 		if (closed != 0 || failReads || offset < 0 || count > bytes.length - offset) throw "PNG test source read failed";
 		largestRead = Std.int(Math.max(largestRead, count)); readBytes += count;
 		destination.blit(at, bytes, offset, count);
+		if (onRead != null) onRead(offset);
 	}
 	public function close():Void { if (closed == 0) closed++; }
 }

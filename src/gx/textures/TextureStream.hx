@@ -858,7 +858,7 @@ class TextureStream extends EventDispatcher
 						if (loadingCount > 0) loadingCount--;
 					}
 					ensureEntryTarget(entry);
-				});
+				}, function(ready, failed) assetManager.openByteSource(source.path, ready, failed));
 			} catch (error:Dynamic) {
 				if (Std.isOfType(error, gx.textures.PngRowDecoder.PngRowUnsupported)) {
 					fallback(Std.string(error)); loadPathSource(source, onComplete, onError, isCurrent, true);

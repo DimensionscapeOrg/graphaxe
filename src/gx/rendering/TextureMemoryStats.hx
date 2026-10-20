@@ -16,5 +16,9 @@ class TextureMemoryStats {
 	public var generation:Int=0;
 	/** Known context-owned CPU row-reload scratch, separate from all GPU totals. Not total heap use. */
 	public var stagingCpuBytes:Float=0;
+	/** Active staged-array decoder allowances. May also appear in the source owner's shared budget.
+	 * Includes native-state estimates, not measured CPU allocations; do not add twice across owners.
+	 */
+	public var decoderReservedBytes:Float=0;
 	public function new() {}
 }

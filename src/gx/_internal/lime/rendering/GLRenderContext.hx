@@ -3789,7 +3789,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#end
 	}
 	public function getTextureMemoryStats():gx.rendering.TextureMemoryStats {
-		var result=textureMemory.snapshot();result.stagingCpuBytes=arrayReloadBuffer!=null ? arrayReloadBuffer.length : 0;return result;
+		var result=textureMemory.snapshot();result.stagingCpuBytes=arrayReloadBuffer!=null ? arrayReloadBuffer.length : 0;
+		for(handle in textureArrayHandles) if(handle.preparation!=null) result.decoderReservedBytes+=handle.preparation.decoderReservedBytes;
+		return result;
 	}
 	public function getTextureGeneration():Int return contextGeneration;
 	public function getTextureDataMemoryBytes(data:TextureData):Float {
