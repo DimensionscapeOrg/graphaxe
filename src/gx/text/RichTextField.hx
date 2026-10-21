@@ -304,7 +304,7 @@ class RichTextField extends TextField {
 			_renderer.contentSmoothing = _textureSmoothing;
 		}
 		if (_tilemapTextRenderer != null) {
-			_tilemapTextRenderer.setTextureSmoothing(_textureSmoothing);
+			_tilemapTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
 			if (_tilemapTextRenderer.textureSmoothingRequiresRedraw || (_extensions != null && _extensions.hasDecorations)) {
 				_textVisualDirty = true;
 				__scheduleVisualUpdate();
@@ -4117,7 +4117,7 @@ class RichTextField extends TextField {
 		addChild(_tilemapTextRenderer);
 		_tilemapTextRenderer.setPasswordMask(false, _passwordChar);
 		_tilemapTextRenderer.setEmbeddedFontRenderMode(_embeddedFontRenderMode);
-		_tilemapTextRenderer.setTextureSmoothing(_textureSmoothing);
+		_tilemapTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
 
 		defaultTextFormat = RichTextFormat.defaultTextFormat.clone();
 		_caret = new Caret(function():Void {

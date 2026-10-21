@@ -24,6 +24,18 @@ import utest.Test;
 @:access(gx.text._internal.GraphaxeTextMeshRenderer)
 @:access(gx.display.MeshBatch)
 class TextPresentationTest extends Test {
+    public function testVectorGlyphsSampleBilinearUnlessSmoothingIsSet():Void {
+        // Nearest sampling of a glyph quad at a fractional device position splits glyph rows.
+        var field=new TextField(200,40,'folder passed',new TextFormat('_sans',14,0xFFFFFF,Align.LEFT,Align.TOP));
+        Assert.equals(TextureSmoothing.NONE,field.textureSmoothing);
+        Assert.equals(TextureSmoothing.BILINEAR,field.__vectorTextureSmoothing());
+        field.textureSmoothing=TextureSmoothing.NONE;
+        Assert.equals(TextureSmoothing.NONE,field.__vectorTextureSmoothing());
+        field.textureSmoothing=TextureSmoothing.TRILINEAR;
+        Assert.equals(TextureSmoothing.TRILINEAR,field.__vectorTextureSmoothing());
+        field.dispose();
+    }
+
     public function testRangeColorPreservesOtherPacketsAndAlpha():Void {
         var first=Texture.fromColor(8,8,0xFFFFFF,1), second=Texture.fromColor(8,8,0xFFFFFF,1);
         var renderer=new GraphaxeTextMeshRenderer();

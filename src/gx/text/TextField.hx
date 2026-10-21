@@ -65,6 +65,8 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private var _textBounds:Rectangle;
 	@:allow(gx.text.RichTextField)
 	private var _textureSmoothing:TextureSmoothing = TextureSmoothing.NONE;
+	/** Whether `textureSmoothing` was set; until then vector glyphs sample bilinearly (see __vectorTextureSmoothing). */
+	private var _textureSmoothingExplicit:Bool = false;
 	private var _needsSoftKeyboard:Bool = false;
 	private var _plainDisplayAsPassword:Bool = false;
 	private var _plainMaxChars:Int = 0;
@@ -584,7 +586,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		_richProxy.wordWrap = _options.wordWrap;
 		_richProxy.border = _showBorder;
 		_richProxy.antiAliasType = _antiAliasType;
-		_richProxy.textureSmoothing = _textureSmoothing;
+		if (_textureSmoothingExplicit) _richProxy.textureSmoothing = _textureSmoothing;
 		_richProxy.embeddedFontRenderMode = _embeddedFontRenderMode;
 		_richProxy.needsSoftKeyboard = _needsSoftKeyboard;
 		_richProxy.tabEnabled = _tabEnabled;
@@ -636,7 +638,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		_ensureSharedTextRenderer();
 		_useSharedTextRenderer();
 		_sharedTextRenderer.setEmbeddedFontRenderMode(_embeddedFontRenderMode);
-		_sharedTextRenderer.setTextureSmoothing(_textureSmoothing);
+		_sharedTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
 		_sharedTextRenderer.pixelSnapping = _pixelSnapping;
 		_sharedTextEngine.setShapingSettings(__getSharedTextShapingSettings());
 		var richFormat:RichTextFormat = TextBackendTools.toRichTextFormat(_renderFormat);
@@ -1029,6 +1031,18 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		return value;
 	}
 
+	/**
+		Sampling for vector glyph pages (rasterized outlines, not bitmap fonts). Unless set
+		explicitly, this is BILINEAR: glyphs are already antialiased, bilinear is exact at
+		pixel-aligned positions, and nearest sampling of a glyph quad at a fractional device
+		position rounds its rows inconsistently (a split "f", a clipped "p"). Bitmap fonts keep
+		`textureSmoothing` (NONE by default) for crisp pixel art.
+	**/
+	@:noCompletion private inline function __vectorTextureSmoothing():TextureSmoothing
+	{
+		return _textureSmoothingExplicit ? _textureSmoothing : TextureSmoothing.BILINEAR;
+	}
+
 	function get_textureSmoothing():TextureSmoothing
 	{
 		return _textureSmoothing;
@@ -1037,7 +1051,9 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	function set_textureSmoothing(value:TextureSmoothing):TextureSmoothing
 	{
 		var resolvedValue:TextureSmoothing = TextureSmoothing.resolve(value);
-		if (_textureSmoothing == resolvedValue) return _textureSmoothing;
+		var wasExplicit:Bool = _textureSmoothingExplicit;
+		_textureSmoothingExplicit = true;
+		if (_textureSmoothing == resolvedValue && wasExplicit) return _textureSmoothing;
 		_textureSmoothing = resolvedValue;
 		__onTextureSmoothingChanged();
 		return _textureSmoothing;
@@ -1327,10 +1343,10 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		}
 		if (_sharedTextRenderer != null)
 		{
-			_sharedTextRenderer.setTextureSmoothing(_textureSmoothing);
+			_sharedTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
 			if (_sharedTextRenderer.textureSmoothingRequiresRedraw) recompose();
 		}
-		if (_richProxy != null) _richProxy.textureSmoothing = _textureSmoothing;
+		if (_richProxy != null && _textureSmoothingExplicit) _richProxy.textureSmoothing = _textureSmoothing;
 		__setRenderDirty();
 	}
 }
