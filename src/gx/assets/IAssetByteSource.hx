@@ -4,7 +4,8 @@ import haxe.io.Bytes;
 
 /**
  * An owned, seekable encoded asset. Reads fill caller-owned buffers without allocating a copy.
- * Sources are not shared between jobs or threads. The caller must close them on every path.
+ * Sources are not shared between jobs or threads. IWorkerAssetByteSource explicitly permits
+ * exclusive transfer to a worker, not concurrent access. Close on every ownership path.
  */
 interface IAssetByteSource
 {

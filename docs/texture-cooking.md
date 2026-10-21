@@ -162,9 +162,10 @@ recovery and compaction; see the engine's workload validation review for measure
 ## Remaining work
 
 1. The [opt-in native PNG row path](png-row-streaming.md) now has memory-accounted batching
-   reload recipes and paced initial decoder admission (one startup per step by default). Schedule
-   blocking reads/decoding off the render thread where useful and profile before default selection. Preserve
-   the [bounded-RAM invariants](texture-streaming-design.md); current decoding remains synchronous.
+   reload recipes, paced admission and an optional bounded native worker executor for PNG reads/decode.
+   GXE's real-frame comparison shows lower owner work but longer completion under its one-worker
+   configuration. Opening/header probes remain synchronous. Broader workload/device/cold-IO
+   measurements and default selection remain open; preserve the [bounded-RAM invariants](texture-streaming-design.md).
 2. Optional compatible GPU-copy acceleration for reloadable compressed backings, if measurements
    justify it. Bounded source reload is implemented; GPU-copy-only sources without a reload recipe
    remain excluded. Do not fabricate CPU levels, perform full readbacks, or decompress for admission.

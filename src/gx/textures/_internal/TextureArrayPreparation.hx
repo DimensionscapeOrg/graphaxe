@@ -92,7 +92,11 @@ class TextureArrayPreparation {
 			if(!ready){if(activeReader.error!=null)throw activeReader.error;return null;}
 			if(deadline!=null && gx.utils.TimeTools.nowSeconds()>=deadline)return null;
 			count=Std.int(Math.min(count,Math.floor(staging.length/spec.rowBytes)));
-			reader.readRows(row,count,staging);reloadBuffer=staging;bytes=staging;offset=0;
+			if(Std.isOfType(reader,IAsyncTextureRowReader)) {
+				count=(cast reader:IAsyncTextureRowReader).tryReadRows(row,count,staging);
+				if(count==0)return null;
+			} else reader.readRows(row,count,staging);
+			reloadBuffer=staging;bytes=staging;offset=0;
 			if(disposed || !snapshot.matches())throw new gx.errors.StateError("Array source changed during reload.");
 		}
 		return {layer:layer,level:levels[layer],data:sources[layer],revision:revisions[layer],

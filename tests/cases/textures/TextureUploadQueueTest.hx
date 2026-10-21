@@ -24,6 +24,67 @@ import utest.Test;
 
 class TextureUploadQueueTest extends Test
 {
+	#if ((cpp || neko) && !macro)
+	static function pollUntil(done:Void->Bool):Void {
+		var deadline = Sys.time() + 5;
+		while (!done()) { if (Sys.time() >= deadline) throw "Background upload test timed out"; Sys.sleep(.001); }
+	}
+	public function testBackgroundQueuePixelParityAndOwnerThreadPublication():Void {
+		var executor = new gx.textures.TextureWorkExecutor(), context = new UploadContext(), completed = false, errors:Array<Dynamic> = [];
+		var queue = new TextureUploadQueue(function() return context, null, null, 64, 64, 8192, 16, 65536, 1048576, null, 1, executor);
+		var bytes = support.PngFixture.encode(8, 17), source = new cases.textures.BackgroundPngTest.WorkerPngSource(bytes);
+		var owner = sys.thread.Thread.current(), wrongThread = false;
+		var ticket = queue.enqueuePng(source, null, function(_) { completed = true; wrongThread = sys.thread.Thread.current() != owner; }, errors.push);
+		Assert.isTrue(ticket.backgroundDecode); Assert.isFalse(ticket.sourcePrepared); Assert.equals(1, source.ownerReads());
+		pollUntil(function() { queue.advance(); return completed || errors.length > 0; });
+		Assert.equals(0, errors.length); Assert.isTrue(completed); Assert.isFalse(wrongThread);
+		Assert.equals(0, context.threadViolations); Assert.isTrue(ticket.ready); Assert.isTrue(ticket.sourcePrepared);
+		Assert.equals(bytes.length + 33., ticket.encodedBytesRead); Assert.equals(1, source.ownerReads());
+		Assert.equals(1, source.closedCount()); Assert.equals(0, queue.decoderAllocatedBytes);
+		var expected = support.PngFixture.pixels(8, 17), at = 0;
+		for (strip in context.submitted) for (i in 0...strip.length) Assert.equals(expected.get(at++), strip.get(i));
+		Assert.equals(expected.length, at); queue.dispose(); executor.shutdown();
+	}
+	public function testBackgroundCancellationAndGenerationLossDoNotWaitForIO():Void {
+		var executor = new gx.textures.TextureWorkExecutor(), context = new UploadContext(), completed = 0, errors = 0, lost = 0;
+		var queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 8192, 16, 65536, 147567, null, 1, executor, 32);
+		var bytes = support.PngFixture.encode(8, 8), source = new cases.textures.BackgroundPngTest.WorkerPngSource(bytes); source.blockAt = 41;
+		var ticket = queue.enqueuePng(source, null, function(_) completed++, function(_) errors++, function() lost++);
+		pollUntil(function() { queue.advance(); return ticket.sourcePrepared; });
+		queue.advance(); Assert.isTrue(source.entered.wait(3));
+		// The worker is blocked inside a real read. These owner calls must still return, without
+		// closing that input or giving its bytes to another decoder prematurely.
+		queue.advance(); context.generation++; queue.advance();
+		Assert.isTrue(ticket.cancelled); Assert.equals(1, lost); Assert.equals(0, errors); Assert.equals(0, completed);
+		Assert.equals(147567, queue.decoderAllocatedBytes); Assert.equals(0, source.closedCount());
+		queue.dispose(); Assert.equals(147567, queue.decoderAllocatedBytes);
+		source.release.release(); pollUntil(function() return queue.decoderAllocatedBytes == 0);
+		Assert.equals(1, source.closedCount()); Assert.equals(0, source.concurrentCloses()); executor.shutdown();
+	}
+	public function testBackgroundBurstSharesBudgetAndExplicitSelection():Void {
+		var executor = new gx.textures.TextureWorkExecutor(2, 2), context = new UploadContext(), completed = 0, errors:Array<Dynamic> = [];
+		var queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 32768, 64, 65536, 147567, null, 1, executor, 32);
+		var bytes = support.PngFixture.encode(8, 10), tickets:Array<gx.textures.TextureUploadQueue.TextureUploadTicket> = [];
+		for (i in 0...36) tickets.push(queue.enqueuePng(new cases.textures.BackgroundPngTest.WorkerPngSource(bytes), null, function(_) completed++, errors.push));
+		Assert.equals(36, queue.waitingDecoderCount);
+		pollUntil(function() {
+			queue.advance();
+			Assert.isTrue(queue.decoderAllocatedBytes <= 147567); Assert.isTrue(queue.lastUploadedBytes <= 32);
+			Assert.isTrue(queue.lastDecoderStarts <= 1); return completed == 36 || errors.length > 0;
+		});
+		Assert.equals(0, errors.length); Assert.equals(36, completed); Assert.equals(0, queue.decoderAllocatedBytes);
+		Assert.equals(0, context.threadViolations); for (ticket in tickets) Assert.isTrue(ticket.backgroundDecode);
+		queue.dispose();
+		// Ordinary providers do not acquire a worker promise just because they are streaming.
+		queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 4096, 16, 65536, 147567, null, 1, executor);
+		var ticket = queue.enqueuePng(new support.PngFixture.PngSource(bytes), null, function(_) {}, errors.push);
+		Assert.isFalse(ticket.backgroundDecode); ticket.cancel(); queue.dispose();
+		// An explicitly tiny allowance still supports the existing synchronous decoder.
+		queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 4096, 16, 65536, 147535, null, 1, executor);
+		ticket = queue.enqueuePng(new cases.textures.BackgroundPngTest.WorkerPngSource(bytes), null, function(_) {}, errors.push);
+		Assert.isFalse(ticket.backgroundDecode); ticket.cancel(); queue.dispose(); executor.shutdown();
+	}
+	#end
 	public function testPngStartupQuotaIsIndependentOfMemoryAndUploadLimits():Void {
 		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }
 		for (limit in [1, 3]) {
@@ -484,6 +545,15 @@ class TextureUploadQueueTest extends Test
 
 private class UploadContext implements ITextureUploadContext
 {
+	public var threadViolations:Int = 0;
+	#if ((cpp || neko) && !macro)
+	var owner = sys.thread.Thread.current();
+	#end
+	public function checkThread():Void {
+		#if ((cpp || neko) && !macro)
+		if (sys.thread.Thread.current() != owner) threadViolations++;
+		#end
+	}
 	public var generation:Int = 1;
 	public var allocations:Int = 0;
 	public var cancelled:Int = 0;
@@ -497,6 +567,7 @@ private class UploadContext implements ITextureUploadContext
 	public function supportsTextureUpload(spec:TextureUploadSpec):Bool return !spec.isCompressed || compressedSupport;
 	public function getTextureGeneration():Int return generation;
 	public function beginTextureUpload(spec:TextureUploadSpec):ITextureUploadSession {
+		checkThread();
 		if (!supportsTextureUpload(spec)) throw "unsupported upload";
 		allocations++; return new UploadSession(this, spec);
 	}
@@ -511,11 +582,13 @@ private class UploadSession implements ITextureUploadSession
 	function get_uploadedRows():Int return rows;
 	public function new(owner:UploadContext, spec:TextureUploadSpec) { this.owner = owner; this.spec = spec; generation = owner.generation; }
 	public function uploadRows(bytes:Bytes, offset:Int, count:Int):Void {
+		owner.checkThread();
 		if (owner.failUpload) throw "upload failure";
 		owner.submitted.push(bytes.sub(offset, count * spec.rowBytes)); rows += count;
 	}
 	public function finish():Texture
 	{
+		owner.checkThread();
 		closed = true; var options = spec.options(); var data = new TextureData(spec.width, spec.height, null, options.premultipliedAlpha, null, options);
 		data.uploadOnly = true; data.uploadSpec = spec; return new Texture(data);
 	}

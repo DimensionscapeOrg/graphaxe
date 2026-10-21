@@ -260,7 +260,8 @@ reload recipe for RGBA8 and compressed streams, allowing explicit staged arrays 
 CPU pixels/blocks or adding a GPU-copy
 dependency. Direct `TextureUploadQueue.enqueueKtx2` users may supply the optional `reopen` callback;
 without a recipe, GPU-only sources remain ineligible. PNG row decoding and bounded batching reloads
-are available through the opt-in path below. There is no sparse residency or background I/O yet.
+are available through the opt-in path below. Optional native PNG worker execution is also available;
+KTX2 reads remain synchronous and there is no sparse residency.
 Raw offline mips are selected individually; compressed eager loads retain the compressed mip
 chain. Indexed levels must preserve their logical aspect ratio (odd dimensions can violate that).
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
@@ -299,8 +300,12 @@ compatibility with an explicit `fallbackReason`; selected loads report `loadPath
 Stream-owned PNG backings expose batching reload recipes sharing the original decoder budget;
 reloads wait without file IO when that budget is busy. Original requests perform a 33-byte header
 probe, then wait in the existing queue; advancement starts one decoder per step by default
-(`TextureUploadQueue.maxDecoderStartsPerStep`). The option remains off by default pending background
-decode and workload latency measurements. Read the
+(`TextureUploadQueue.maxDecoderStartsPerStep`). Explicit queues can borrow an `ITextureWorkExecutor`
+to move native file reads/PNG decode off the owner thread, using one additional budgeted strip per
+active reader. GPU operations/publication stay on the owner. `TextureWorkExecutor` provides a bounded
+standard-pool adapter; ordinary custom sources need the exclusive-transfer `IWorkerAssetByteSource`
+capability. Opening/header probes are still synchronous. The option remains off by default; lower
+owner work can trade against total completion time. Read the
 [support and memory contract](../../docs/png-row-streaming.md) before enabling
 it. Ordinary eager texture factories and GXE's default PNG policy are unchanged.
 

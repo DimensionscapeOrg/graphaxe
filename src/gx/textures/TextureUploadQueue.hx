@@ -9,6 +9,7 @@ import gx.rendering.ITextureUploadSession;
 import gx.rendering.TextureUploadSpec;
 import haxe.io.Bytes;
 import gx.textures._internal.PngHeader;
+import gx.textures._internal.BackgroundPngRowReader;
 
 /**
  * Explicit shared source/upload owner. One reusable strip buffer, aggregate byte limits and
@@ -44,7 +45,7 @@ class TextureUploadQueue
 	public var waitingDecoderCount(get, never):Int;
 	private function get_waitingDecoderCount():Int {
 		var count = 0;
-		for (ticket in entries) if (ticket.pngInfo != null && ticket.png == null && !ticket.ready && !ticket.cancelled) count++;
+		for (ticket in entries) if (ticket.pngInfo != null && ticket.png == null && ticket.backgroundPng == null && !ticket.ready && !ticket.cancelled) count++;
 		return count;
 	}
 	public var peakStagingBytes(default, null):Int = 0;
@@ -58,14 +59,16 @@ class TextureUploadQueue
 	private var cursor:Int = 0;
 	private var disposed:Bool = false;
 	private var stepping:Bool = false;
+	private var pngExecutor:ITextureWorkExecutor;
+	private var workerStripBytes:Int;
 
 	public function new(contextProvider:Void->ITextureUploadContext, ?renderActive:Void->Bool, ?activate:Void->Void,
 			stagingBytes:Int = 262144, uploadBytesPerStep:Int = 262144, maxResidentBytes:Int = 134217728,
 			maxEntries:Int = 256, metadataBytes:Int = 65536, maxDecoderBytes:Int = 1048576, ?decoderBudget:TextureDecoderBudget,
-			maxDecoderStartsPerStep:Int = 1)
+			maxDecoderStartsPerStep:Int = 1, ?pngExecutor:ITextureWorkExecutor, workerStripBytes:Int = 65536)
 	{
 		if (contextProvider == null || stagingBytes < 4 || uploadBytesPerStep < 4 || maxResidentBytes < 4
-			|| maxEntries <= 0 || metadataBytes < 104 || maxDecoderBytes < 0 || maxDecoderStartsPerStep < 1)
+			|| maxEntries <= 0 || metadataBytes < 104 || maxDecoderBytes < 0 || maxDecoderStartsPerStep < 1 || workerStripBytes < 4)
 			throw new ArgumentError("Invalid texture upload queue limits.");
 		this.contextProvider = contextProvider; this.renderActive = renderActive; this.activate = activate;
 		this.stagingBytes = stagingBytes; this.uploadBytesPerStep = uploadBytesPerStep;
@@ -73,6 +76,7 @@ class TextureUploadQueue
 		this.decoderBudget = decoderBudget != null ? decoderBudget : new TextureDecoderBudget(maxDecoderBytes);
 		this.maxDecoderBytes = this.decoderBudget.limit;
 		this.maxDecoderStartsPerStep = maxDecoderStartsPerStep;
+		this.pngExecutor = pngExecutor; this.workerStripBytes = workerStripBytes;
 	}
 
 	/**
@@ -100,8 +104,14 @@ class TextureUploadQueue
 				throw new StateError("PNG upload reservation exceeds the shared GPU budget.");
 			var ticket = new TextureUploadTicket(input, null, 0, spec, onComplete, onError, onLost);
 			ticket.pngInfo = description; ticket.pngInput = input;
+			// Worker output and owner upload strips are independent bounded buffers. A small
+			// per-frame upload must not force one native job per row; consumption may be partial.
+			var strip = Std.int(Math.min(spec.byteLength, workerStripBytes));
+			strip -= strip % spec.rowBytes;
+			if (TextureWorkExecutor.supported && pngExecutor != null && input.workerSafe && strip >= spec.rowBytes
+				&& description.scratchBytes <= maxDecoderBytes - strip) ticket.workerStripBytes = strip;
 			if (reopen != null) ticket.rowSource = new PngTextureRowSource(spec, description.scratchBytes, decoderBudget, reopen,
-				function() return ticket.ready && !ticket.cancelled, metadataBytes);
+				function() return ticket.ready && !ticket.cancelled, metadataBytes, pngExecutor, workerStripBytes);
 			entries.push(ticket); pendingBytes += spec.byteLength;
 			return ticket;
 		} catch (error:Dynamic) {
@@ -216,24 +226,40 @@ class TextureUploadQueue
 			var ticket = entries[cursor++];
 			if (ticket.ready || ticket.cancelled) continue;
 			// Waiting entries do not consume the work quota or starve an already active decoder.
-			if (context != null && ticket.pngInfo != null && ticket.png == null && (lastDecoderStarts >= maxDecoderStartsPerStep
-				|| ticket.pngInfo.scratchBytes > decoderBudget.availableBytes)) continue;
+			if (context != null && ticket.pngInfo != null && ticket.png == null && ticket.backgroundPng == null
+				&& (lastDecoderStarts >= maxDecoderStartsPerStep
+				|| ticket.pngInfo.scratchBytes + ticket.workerStripBytes > decoderBudget.availableBytes)) continue;
 			work--;
 			var completed = false, lost = false;
 			try
 			{
 				if (context == null) throw new StateError("Strip upload capability is unavailable.");
-				if (ticket.pngInfo != null && ticket.png == null) {
-					ticket.decoderReservation = decoderBudget.tryReserve(ticket.pngInfo.scratchBytes);
+				if (ticket.pngInfo != null && ticket.png == null && ticket.backgroundPng == null) {
+					ticket.decoderReservation = decoderBudget.tryReserve(ticket.pngInfo.scratchBytes + ticket.workerStripBytes);
 					if (ticket.decoderReservation == null) continue;
 					lastDecoderStarts++;
-					// The job owns the full frozen reservation before any provider/codec work.
-					var opened = new PngRowDecoder(ticket.source, ticket.spec.options(), ticket.pngInfo.scratchBytes, metadataBytes);
-					if (ticket.cancelled) { opened.close(); continue; }
-					ticket.png = opened; ticket.source = null;
-					if (opened.spec.width != ticket.spec.width || opened.spec.height != ticket.spec.height
-						|| opened.scratchBytes != ticket.pngInfo.scratchBytes)
-						throw new StateError("PNG layout changed while awaiting decoder admission.");
+					if (ticket.workerStripBytes > 0) {
+						// Transfer exclusive input and reservation before scheduling any CPU work.
+						var source = ticket.source, lease = ticket.decoderReservation;
+						ticket.source = null; ticket.decoderReservation = null;
+						ticket.backgroundPng = new BackgroundPngRowReader(source, ticket.spec, ticket.pngInfo.scratchBytes,
+							metadataBytes, lease, pngExecutor, ticket.workerStripBytes);
+					} else {
+						// The job owns the full frozen reservation before any provider/codec work.
+						var opened = new PngRowDecoder(ticket.source, ticket.spec.options(), ticket.pngInfo.scratchBytes, metadataBytes);
+						if (ticket.cancelled) { opened.close(); continue; }
+						ticket.png = opened; ticket.source = null;
+						if (opened.spec.width != ticket.spec.width || opened.spec.height != ticket.spec.height
+							|| opened.scratchBytes != ticket.pngInfo.scratchBytes)
+							throw new StateError("PNG layout changed while awaiting decoder admission.");
+						ticket.sourcePrepared = true;
+					}
+				}
+				if (ticket.backgroundPng != null && !ticket.sourcePrepared) {
+					if (!ticket.backgroundPng.ready) {
+						if (ticket.backgroundPng.error != null) throw ticket.backgroundPng.error;
+						continue;
+					}
 					ticket.sourcePrepared = true;
 				}
 				if (ticket.session == null)
@@ -253,7 +279,11 @@ class TextureUploadQueue
 					Math.floor(Math.min(stagingBytes, uploadBytesPerStep - lastUploadedBytes) / stride)));
 				if (rows <= 0) continue;
 				if (buffer == null) { buffer = Bytes.alloc(stagingBytes); peakStagingBytes = stagingBytes; }
-				if (ticket.png != null) ticket.png.readRows(ticket.session.uploadedRows, rows, buffer);
+				if (ticket.backgroundPng != null) {
+					rows = ticket.backgroundPng.tryReadRows(ticket.session.uploadedRows, rows, buffer);
+					if (rows == 0) continue;
+				}
+				else if (ticket.png != null) ticket.png.readRows(ticket.session.uploadedRows, rows, buffer);
 				else ticket.reader.readRows(ticket.level, ticket.session.uploadedRows, rows, buffer);
 				ticket.session.uploadRows(buffer, 0, rows);
 				lastUploadedBytes += rows * stride; uploadedBytes += rows * stride;
@@ -305,7 +335,8 @@ class TextureUploadQueue
 	}
 }
 
-/** Queue-owned GPU lease. cancel closes input immediately and defers GPU retirement to a safe step. */
+/** Queue-owned GPU lease. cancel revokes publication immediately and defers GPU retirement to a
+ * safe step. Active worker input/reservations close after that worker's current read completes. */
 @:allow(gx.textures.TextureUploadQueue)
 class TextureUploadTicket
 {
@@ -318,6 +349,12 @@ class TextureUploadTicket
 	private var source:IAssetByteSource;
 	private var reader:Ktx2Reader;
 	private var png:PngRowDecoder;
+	private var backgroundPng:BackgroundPngRowReader;
+	private var workerStripBytes:Int = 0;
+	/** Selected CPU execution path. False also covers custom non-transferable sources or a budget
+	 * that cannot hold a decoder plus one worker strip. GPU work always remains on the owner. */
+	public var backgroundDecode(get, never):Bool;
+	private function get_backgroundDecode():Bool return workerStripBytes > 0;
 	private var pngInfo:PngHeader;
 	private var pngInput:PngUploadInput;
 	private var decoderReservation:TextureDecoderBudget.TextureDecoderReservation;
@@ -340,6 +377,7 @@ class TextureUploadTicket
 		this.onComplete = onComplete; this.onError = onError; this.onLost = onLost;
 	}
 	private function closeSource():Void {
+		if (backgroundPng != null) { backgroundPng.close(); backgroundPng = null; }
 		if (png != null) { png.close(); png = null; }
 		if (decoderReservation != null) { decoderReservation.release(); decoderReservation = null; }
 		pngInfo = null;
@@ -352,7 +390,19 @@ class TextureUploadTicket
  * Closed wrappers retain only counters, never the underlying file or complete encoded image.
  */
 private class PngUploadInput implements IAssetByteSource {
-	public var readBytes(default, null):Float = 0;
+	public var readBytes(get, never):Float;
+	public var workerSafe(default, null):Bool;
+	var metered:Float = 0;
+	#if (target.threaded && !macro)
+	var mutex = new sys.thread.Mutex();
+	#end
+	function get_readBytes():Float {
+		#if (target.threaded && !macro)
+		mutex.acquire(); var value = metered; mutex.release(); return value;
+		#else
+		return metered;
+		#end
+	}
 	public var length(get, never):Int;
 	public var streaming(get, never):Bool;
 	var source:IAssetByteSource;
@@ -360,10 +410,18 @@ private class PngUploadInput implements IAssetByteSource {
 	var streamed:Bool;
 	function get_length():Int return size;
 	function get_streaming():Bool return streamed;
-	public function new(source:IAssetByteSource) { this.source = source; size = source.length; streamed = source.streaming; }
+	public function new(source:IAssetByteSource) {
+		this.source = source; size = source.length; streamed = source.streaming;
+		workerSafe = Std.isOfType(source, gx.assets.IWorkerAssetByteSource);
+	}
 	public function readAt(offset:Int, destination:Bytes, at:Int, count:Int):Void {
 		if (source == null) throw new StateError("PNG input is closed.");
-		source.readAt(offset, destination, at, count); readBytes += count;
+		source.readAt(offset, destination, at, count);
+		#if (target.threaded && !macro)
+		mutex.acquire(); metered += count; mutex.release();
+		#else
+		metered += count;
+		#end
 	}
 	public function close():Void { if (source != null) { var old = source; source = null; old.close(); } }
 }

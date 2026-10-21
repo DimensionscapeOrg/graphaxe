@@ -1,14 +1,14 @@
 package gx.assets._internal;
 
 #if sys
-import gx.assets.IAssetByteSource;
+import gx.assets.IWorkerAssetByteSource;
 import gx.errors.AssetError;
 import haxe.io.Bytes;
 import sys.io.FileInput;
 
 /** Independent file descriptor; no whole-file buffer. */
 @:dox(hide)
-class FileAssetSource implements IAssetByteSource
+class FileAssetSource implements IWorkerAssetByteSource
 {
 	private var input:FileInput;
 	private var size:Int;
