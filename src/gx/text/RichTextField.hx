@@ -299,6 +299,14 @@ class RichTextField extends TextField {
 		__scheduleVisualUpdate();
 	}
 
+	override function __onGridFitTypeChanged():Void {
+		if (_tilemapTextRenderer != null && _tilemapTextRenderer.setGridFitType(_gridFitType)) {
+			_textVisualDirty = true;
+			__scheduleVisualUpdate();
+			__setRenderDirty();
+		}
+	}
+
 	override function __onTextureSmoothingChanged():Void {
 		if (_renderer != null) {
 			_renderer.contentSmoothing = _textureSmoothing;
@@ -2732,6 +2740,14 @@ class RichTextField extends TextField {
 		return __isTextInteractionFocused() && !_deferImmediateVisualFlush;
 	}
 
+	// Glyphs follow where the field lands on the device (TilemapTextRenderer.setDevicePlacement).
+	override private function __onRenderTransform(world:Null<gx.math.Matrix>):Void {
+		if (_tilemapTextRenderer != null && _tilemapTextRenderer.setDevicePlacement(world)) {
+			_textVisualDirty = true;
+			__flushVisualUpdate();
+		}
+	}
+
 	private inline function __flushVisualUpdate():Void {
 		__debugVisualFlushCount++;
 		__cancelVisualUpdate();
@@ -4126,9 +4142,11 @@ class RichTextField extends TextField {
 		#end
 		_tilemapTextRenderer.interactive = false;
 		addChild(_tilemapTextRenderer);
+		__observesRenderTransform = true;
 		_tilemapTextRenderer.setPasswordMask(false, _passwordChar);
 		_tilemapTextRenderer.setEmbeddedFontRenderMode(_embeddedFontRenderMode);
 		_tilemapTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
+		_tilemapTextRenderer.setGridFitType(_gridFitType);
 
 		defaultTextFormat = RichTextFormat.defaultTextFormat.clone();
 		_caret = new Caret(function():Void {

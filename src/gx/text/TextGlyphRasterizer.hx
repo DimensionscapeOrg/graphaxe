@@ -67,7 +67,9 @@ final class TextGlyphRasterizer {
 		#if (js && html5)
 		return Html5GlyphRasterizer.rasterize(font, glyph, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, shapingSettings);
 		#else
-		var image:Image = _renderNativeGlyph(font, glyph, size, shapingSettings);
+		// a phase shifts the outline by part of a pixel, for a glyph drawn at a whole pixel
+		var subpixelX:Float = xPhaseBucketCount > 1 ? xPhaseBucket / xPhaseBucketCount : 0.0;
+		var image:Image = _renderNativeGlyph(font, glyph, size, shapingSettings, subpixelX);
 		_applyNativeGlyphMaskAdjustments(image, shapingSettings);
 		return _createNativeRasterizedGlyph(image);
 		#end
@@ -99,10 +101,10 @@ final class TextGlyphRasterizer {
 		return runtime != null ? runtime.antialiasMode : AntialiasMode.OFF;
 	}
 
-	private static function _renderNativeGlyph(font:Font, glyph:Glyph, size:Int, ?shapingSettings:TextShapingSettings):Image {
+	private static function _renderNativeGlyph(font:Font, glyph:Glyph, size:Int, ?shapingSettings:TextShapingSettings, subpixelX:Float = 0.0):Image {
 		var limeFont:LimeFont = @:privateAccess font._font;
 		var resolvedShapingSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-		return limeFont.renderGlyphWithLoadFlags(glyph, size, Font.TEXT_DPI, resolvedShapingSettings.resolveNativeGlyphLoadFlags());
+		return limeFont.renderGlyphWithLoadFlags(glyph, size, Font.TEXT_DPI, resolvedShapingSettings.resolveNativeGlyphLoadFlags(), subpixelX);
 	}
 
 	private static function _applyNativeGlyphMaskAdjustments(image:Image, ?shapingSettings:TextShapingSettings):Void {

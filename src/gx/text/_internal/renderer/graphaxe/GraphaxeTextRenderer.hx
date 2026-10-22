@@ -242,6 +242,15 @@ final class GraphaxeTextRenderer {
 	private var _embeddedMsdfMaterial:SDFMaterial;
 	private var _embeddedMsdfRenderingActive:Bool = false;
 	private var _pixelSnapping:Bool = false;
+	// Where the text lands on the device (setDevicePlacement): whether the view maps to device pixels
+	// by translation alone, and the fractional device-pixel position of its origin.
+	private var _deviceAligned:Bool = true;
+	private var _deviceOriginX:Float = 0.0;
+	private var _deviceOriginY:Float = 0.0;
+	private var _devicePlacementKey:String = "1|0|0|1|1";
+	private var _gridFitType:gx.text.GridFitType = gx.text.GridFitType.PIXEL;
+	private var _deviceScaleX:Float = 1.0;
+	private var _deviceScaleY:Float = 1.0;
 	private var _textureSmoothing:TextureSmoothing;
 	private var _passwordChar:String;
 	private var _passwordGlyphCache:StringMap<GraphaxePasswordGlyphCacheEntry>;
@@ -366,6 +375,62 @@ final class GraphaxeTextRenderer {
 		for (image in _textImages) image.color = color;
 		for (quad in _underlineQuads) quad.color = color;
 		for (i in 0..._paintColors.length) _paintColors[i] = color;
+	}
+
+	/**
+		Where this renderer's view lands on the device, as its field is drawn. When `aligned` (the view maps
+		to device pixels by translation alone), glyphs are placed on whole device pixels and sampled 1:1, so
+		each rasterized glyph appears exactly as rasterized; otherwise they are sampled smoothly. `originX`
+		and `originY` are the view origin in stage units. Returns whether the placement changed, in which
+		case the caller draws the layout again.
+	**/
+	public function setDevicePlacement(aligned:Bool, originX:Float, originY:Float):Bool {
+		var scaleX:Float = _getCoordinateSnapScaleX(), scaleY:Float = _getCoordinateSnapScaleY();
+		#if (!(js && html5) || graphaxe_native_text_placement)
+		// native glyphs are rasterized at a pixel ratio of 1: at any other device scale they are resampled
+		if (Math.abs(scaleX - 1.0) > 0.0001 || Math.abs(scaleY - 1.0) > 0.0001) aligned = false;
+		#end
+		var fractionX:Float = aligned ? _devicePixelFraction(originX * scaleX) : 0.0;
+		var fractionY:Float = aligned ? _devicePixelFraction(originY * scaleY) : 0.0;
+		// changes are judged to 1/64 pixel, so that rounding noise is not a move; placement uses the exact fraction
+		var key:String = (aligned ? "1|" : "0|") + Math.round(fractionX * 64.0) % 64 + "|" + Math.round(fractionY * 64.0) % 64 + "|" + scaleX + "|" + scaleY;
+		if (key == _devicePlacementKey) {
+			return false;
+		}
+
+		_devicePlacementKey = key;
+		_deviceAligned = aligned;
+		_deviceOriginX = fractionX;
+		_deviceOriginY = fractionY;
+		_deviceScaleX = scaleX;
+		_deviceScaleY = scaleY;
+		_geometryRevision++;
+		_invalidateLineGeometry();
+		_paintCacheValid = false;
+		return true;
+	}
+
+	/** How glyphs are fitted to the pixel grid while device-aligned. Returns whether the layout must be drawn again. */
+	public function setGridFitType(value:gx.text.GridFitType):Bool {
+		if (value == _gridFitType) {
+			return false;
+		}
+
+		_gridFitType = value;
+		_geometryRevision++;
+		_invalidateLineGeometry();
+		_paintCacheValid = false;
+		return true;
+	}
+
+	/** Whether glyphs are drawn on whole device pixels and sampled 1:1: device-aligned, and grid-fitted. */
+	private inline function _placesOnDevicePixels():Bool {
+		return _deviceAligned && _gridFitType != gx.text.GridFitType.NONE;
+	}
+
+	/** The fractional part of a device-pixel position. */
+	private static inline function _devicePixelFraction(value:Float):Float {
+		return value - Math.ffloor(value);
 	}
 
 	public function setPasswordMask(enabled:Bool, passwordChar:String):Void {
@@ -1261,10 +1326,6 @@ final class GraphaxeTextRenderer {
 		return _getHtml5GlyphPhaseBucketCount(shapingSettings) > 1;
 	}
 
-	private inline function _resolveHtml5GlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
-		return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
-	}
-
 	private inline function _getHtml5GlyphPhaseBucket(logicalBaselineX:Float, pixelRatio:Float, phaseCount:Int):Int {
 		var resolvedPixelRatio:Float = pixelRatio < 1.0 || Math.isNaN(pixelRatio) ? 1.0 : pixelRatio;
 		if (phaseCount <= 1) {
@@ -1279,6 +1340,12 @@ final class GraphaxeTextRenderer {
 		}
 
 		return bucket;
+	}
+	#end
+
+	#if (js && html5 && !graphaxe_native_text_placement)
+	private inline function _resolveHtml5GlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
+		return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
 	}
 
 	private function _getGlyphTileInfoForPosition(font:Font, glyph:Glyph, size:Int, logicalBaselineX:Float,
@@ -1295,8 +1362,29 @@ final class GraphaxeTextRenderer {
 		return font.getGlyphTileInfo(glyph, size, pixelRatio, phaseBucket, phaseCount, shapingSettings);
 	}
 	#else
+	/** Horizontal phases a native glyph is rasterized at with GridFitType.SUBPIXEL. */
+	private static inline var NATIVE_SUBPIXEL_PHASES:Int = 4;
+
+	/** Phases per pixel: SUBPIXEL places glyphs to a quarter pixel, PIXEL to whole pixels. */
+	private inline function _nativeGlyphPhases():Int {
+		return _gridFitType == gx.text.GridFitType.SUBPIXEL ? NATIVE_SUBPIXEL_PHASES : 1;
+	}
+
+	/** A glyph's device x, in 1/_nativeGlyphPhases() pixel steps. */
+	private inline function _nativeGlyphDeviceStep(logicalBaselineX:Float):Int {
+		return Math.round((_deviceOriginX + logicalBaselineX * _deviceScaleX) * _nativeGlyphPhases());
+	}
+
+	// On device pixels, a glyph is drawn at the whole pixel at or left of its position, from a raster
+	// shifted by the rest (its phase), so it is placed to half a phase step and sampled 1:1. With one
+	// phase (PIXEL) that is the nearest whole pixel and an unshifted raster.
 	private inline function _resolveHtml5GlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
-		return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
+		if (!_placesOnDevicePixels()) {
+			return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
+		}
+
+		var wholePixel:Int = Math.floor(_nativeGlyphDeviceStep(logicalBaselineX) / _nativeGlyphPhases());
+		return (wholePixel - _deviceOriginX) / _deviceScaleX;
 	}
 
 	private function _getGlyphTileInfoForPosition(font:Font, glyph:Glyph, size:Int, logicalBaselineX:Float,
@@ -1307,7 +1395,14 @@ final class GraphaxeTextRenderer {
 				return msdfGlyphInfo;
 			}
 		}
-		return font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, shapingSettings);
+		if (!_placesOnDevicePixels()) {
+			return font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, shapingSettings);
+		}
+
+		var phases:Int = _nativeGlyphPhases();
+		var step:Int = _nativeGlyphDeviceStep(logicalBaselineX);
+		var phase:Int = step - Math.floor(step / phases) * phases;
+		return font.getGlyphTileInfo(glyph, size, 1.0, phase, phases, shapingSettings);
 	}
 	#end
 
@@ -1628,9 +1723,14 @@ final class GraphaxeTextRenderer {
 		if (_embeddedMsdfRenderingActive) {
 			return TextureSmoothing.BILINEAR;
 		}
-		#if (js && html5)
+		#if (js && html5 && !graphaxe_native_text_placement)
 		if (_textureSmoothing == TextureSmoothing.NONE
 			&& Math.abs(_getHtml5GlyphPixelRatio() - _getHtml5GlyphEffectivePixelRatio()) > HTML5_SCALE_EPSILON) {
+			return TextureSmoothing.BILINEAR;
+		}
+		#else
+		// 1:1 sampling is exact only when the glyphs sit on whole device pixels at the device scale
+		if (_textureSmoothing == TextureSmoothing.NONE && !_placesOnDevicePixels()) {
 			return TextureSmoothing.BILINEAR;
 		}
 		#end
@@ -1665,6 +1765,11 @@ final class GraphaxeTextRenderer {
 	}
 
 	private inline function _snapGlyphCoordinateX(value:Float, ?shapingSettings:TextShapingSettings):Float {
+		#if (!(js && html5) || graphaxe_native_text_placement)
+		if (_placesOnDevicePixels()) {
+			return (Math.round(_deviceOriginX + value * _deviceScaleX) - _deviceOriginX) / _deviceScaleX;
+		}
+		#end
 		if (!_shouldSnapGlyphPlacementX(shapingSettings)) {
 			return value;
 		}
@@ -1673,6 +1778,11 @@ final class GraphaxeTextRenderer {
 	}
 
 	private inline function _snapGlyphCoordinateY(value:Float, ?shapingSettings:TextShapingSettings):Float {
+		#if (!(js && html5) || graphaxe_native_text_placement)
+		if (_placesOnDevicePixels()) {
+			return (Math.round(_deviceOriginY + value * _deviceScaleY) - _deviceOriginY) / _deviceScaleY;
+		}
+		#end
 		if (!_shouldSnapGlyphPlacement(shapingSettings)) {
 			return value;
 		}

@@ -1,0 +1,12 @@
+# Native text placement tests: the native branch selected with graphaxe_native_text_placement, run in headless Chrome (Node 22+).
+-cp src
+-cp tests
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D html5
+-D graphaxe_native_text_placement
+-main TextPlacementTestMain
+-js bin/test/text-placement-tests.js
+--cmd node tests/run-browser.js bin/test/text-placement-tests.js

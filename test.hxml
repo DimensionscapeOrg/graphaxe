@@ -1,5 +1,7 @@
 # All unit tests: the build tools on the interpreter, then the runtime in headless Chrome.
-# Run either half alone with test-tools.hxml or test-runtime.hxml.
+# Run either half alone with test-tools.hxml or test-runtime.hxml; test-text-placement.hxml covers native text placement.
 test-tools.hxml
 --next
 test-runtime.hxml
+--next
+test-text-placement.hxml
