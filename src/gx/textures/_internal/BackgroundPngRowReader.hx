@@ -17,6 +17,8 @@ import haxe.io.Bytes;
  */
 class BackgroundPngRowReader implements IAsyncTextureRowReader implements ITextureRowReaderMemory {
 	public var ready(get, never):Bool;
+	/** Frozen metadata/layout validation succeeded, even if prefetched pixels subsequently fail. */
+	public var prepared(get, never):Bool;
 	public var error(get, never):Dynamic;
 	public var decoderReservedBytes(get, never):Int;
 	var executor:ITextureWorkExecutor;
@@ -60,6 +62,7 @@ class BackgroundPngRowReader implements IAsyncTextureRowReader implements ITextu
 	}
 	function get_decoderReservedBytes():Int return reservation != null ? reservation.bytes : 0;
 	function get_error():Dynamic { lock(); var value = failure; unlock(); return value; }
+	function get_prepared():Bool { lock(); var value = initialized; unlock(); return value; }
 	function get_ready():Bool {
 		lock();
 		if (closed || failure != null) { unlock(); return false; }
@@ -112,7 +115,12 @@ class BackgroundPngRowReader implements IAsyncTextureRowReader implements ITextu
 					|| actual.premultipliedAlpha != spec.premultipliedAlpha || decoder.scratchBytes != decoderBytes)
 					throw new StateError("PNG layout changed before background preparation.");
 				strip = Bytes.alloc(capacity);
-			} else decoder.readRows(row, count, strip);
+				// Make metadata readiness visible while the same task fills the first bounded strip.
+				// The owner can allocate GPU storage without another frame/job round trip to start IO.
+				lock(); initialized = true; cancelled = closed; unlock();
+				row = 0; count = Std.int(Math.min(spec.rowCount, Math.floor(capacity / spec.rowBytes)));
+			}
+			if (!cancelled) decoder.readRows(row, count, strip);
 		} catch (error:Dynamic) problem = error;
 		lock();
 		if (problem != null) { failure = problem; closed = true; }
@@ -121,7 +129,6 @@ class BackgroundPngRowReader implements IAsyncTextureRowReader implements ITextu
 			unlock(); var closeError = cleanup(); lock();
 			if (failure == null) failure = closeError;
 		}
-		else if (row < 0) initialized = true;
 		else { available = count; consumed = 0; }
 		running = false;
 		unlock();

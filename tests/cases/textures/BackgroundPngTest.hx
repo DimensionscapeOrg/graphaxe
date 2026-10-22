@@ -25,12 +25,13 @@ class BackgroundPngTest extends Test {
 			for (channels in [3, 4]) for (phase in 0...5) {
 				var encoded = PngFixture.encode(13, 19, channels, 17, null, phase), probe = new PngRowDecoder(new PngSource(encoded));
 				var spec = probe.spec, core = probe.scratchBytes, stripBytes = spec.rowBytes * 3; probe.close();
-				var input = new WorkerPngSource(encoded), budget = new TextureDecoderBudget(core + stripBytes);
+				var input = new WorkerPngSource(encoded), budget = new TextureDecoderBudget(core + stripBytes); input.blockAt = 41;
 				var reader = new BackgroundPngRowReader(input, spec, core, 65536, budget.tryReserve(core + stripBytes), executor, stripBytes);
 				until(function() return reader.ready || reader.error != null); Assert.isNull(reader.error);
 				Assert.equals(core + stripBytes, reader.decoderReservedBytes);
 				var scratch = Bytes.alloc(stripBytes), expected = PngFixture.pixels(13, 19, channels, phase), row = 0;
 				Assert.equals(0, reader.tryReadRows(0, 3, scratch));
+				Assert.isTrue(input.entered.wait(3)); input.release.release();
 				while (row < spec.height) {
 					// Request three, then consume one: pending request size need not remain identical.
 					var copied = 0;

@@ -169,6 +169,12 @@ can be consumed partially, and the next strip is prefetched only when the previo
 copied out. A busy executor or budget yields, never causes whole-image fallback. There is at most
 one in-flight task/strip per reader, not an unbounded decoded-row queue.
 
+The initial worker task validates metadata and begins filling that first strip immediately.
+Metadata readiness is visible while it runs, so the owner can overlap GPU allocation with decode
+instead of waiting another frame to request pixels. A later first-strip failure retains its
+post-metadata stage even if it occurs before the first owner poll; it cannot accidentally select
+whole-image compatibility. The existing memory, byte, startup and publication limits are unchanged.
+
 `TextureUploadTicket.backgroundDecode` reports the selected CPU path. A non-transferable source,
 unsupported target, or allowance too small for the configured worker strip keeps the existing
 synchronous path explicitly visible through this property. A shut-down executor fails admitted
@@ -191,7 +197,7 @@ single-strip prefetch, bounded executor admission, concurrent reservations, queu
 blocked-read cancellation, shutdown, corrupt final data, changed layout, late input, shared-budget
 reloads and array yields. Queue tests cover render-thread callbacks/GPU operations, generation
 loss during blocked IO, 36-request bursts and visible synchronous selection. The current native
-suite passes **267,000 checks** on Neko and C++; browser and tool regressions also pass.
+suite passed **267,000 checks** on Neko and C++ at this milestone; browser and tool regressions also passed.
 
 ## Validation (2026-10-15)
 
@@ -227,6 +233,9 @@ Memory-accounted reloads, paced admission and optional background decode are imp
 warm-cache comparison reduced owner queue p95 time from about 1.3 ms to 0.06–0.07 ms, but increased
 total completion from about 59–61 ms to 103 ms with one worker/64 KiB strips. See GXE's workload
 validation report for the full scope and tradeoffs. Opening/header latency, broader devices,
-cold IO, driver/GPU timing and default policy selection remain open. Broader PNG
+cold IO, driver/GPU timing and default policy selection remain open. The 2026-10-18 worker/strip
+tuning follow-up in GXE compares 1/2/4 workers and 64/128/256 KiB strips, with warm files and
+explicit simulated payload-read latency. It recommends explicit workload settings, not a global
+policy change: default strip/worker counts and eager loading remain unchanged. Broader PNG
 coverage requires explicit pixel/integrity tests; do not expand the capability gate merely by
 accepting another IHDR value. Vulkan remains last.

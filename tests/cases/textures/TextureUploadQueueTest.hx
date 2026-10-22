@@ -84,6 +84,28 @@ class TextureUploadQueueTest extends Test
 		ticket = queue.enqueuePng(new cases.textures.BackgroundPngTest.WorkerPngSource(bytes), null, function(_) {}, errors.push);
 		Assert.isFalse(ticket.backgroundDecode); ticket.cancel(); queue.dispose(); executor.shutdown();
 	}
+	public function testPrefetchedCapabilityErrorKeepsItsDecodeStage():Void {
+		var executor = new gx.textures.TextureWorkExecutor();
+		for (afterData in [false, true]) {
+			var context = new UploadContext(), errors:Array<Dynamic> = [], completed = false;
+			var queue = new TextureUploadQueue(function() return context, null, null, 256, 256, 8192, 16, 65536, 1048576, null, 1, executor);
+			var png = support.PngFixture.encode(8, 1), at = afterData ? png.length - 12 : 33, combined = new haxe.io.BytesBuffer();
+			combined.addBytes(png, 0, at);
+			combined.add(support.PngFixture.chunk("tRNS", Bytes.ofHex("000100020003")));
+			combined.addBytes(png, at, png.length - at);
+			var input = new cases.textures.BackgroundPngTest.WorkerPngSource(combined.getBytes());
+			var ticket = queue.enqueuePng(input, null, function(_) completed = true, errors.push);
+			queue.advance();
+			// Finish the native job before the owner polls again: the final strip can fail
+			// before ready is ever observed, but must not be mistaken for a startup miss.
+			pollUntil(function() return input.closedCount() == 1 && executor.pending == 0);
+			queue.advance(); Assert.equals(1, errors.length); Assert.isFalse(completed);
+			Assert.isTrue(Std.isOfType(errors[0], gx.textures.PngRowDecoder.PngRowUnsupported));
+			Assert.equals(afterData, ticket.sourcePrepared); Assert.equals(0, context.allocations);
+			Assert.equals(0, queue.decoderAllocatedBytes); queue.dispose();
+		}
+		executor.shutdown();
+	}
 	#end
 	public function testPngStartupQuotaIsIndependentOfMemoryAndUploadLimits():Void {
 		if (!gx.textures.PngRowDecoder.supported) { Assert.isFalse(gx.textures.PngRowDecoder.supported); return; }

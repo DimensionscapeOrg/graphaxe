@@ -256,11 +256,13 @@ class TextureUploadQueue
 					}
 				}
 				if (ticket.backgroundPng != null && !ticket.sourcePrepared) {
-					if (!ticket.backgroundPng.ready) {
-						if (ticket.backgroundPng.error != null) throw ticket.backgroundPng.error;
-						continue;
-					}
-					ticket.sourcePrepared = true;
+					var ready = ticket.backgroundPng.ready, error = ticket.backgroundPng.error;
+					// A prefetched-strip error may precede the owner's first readiness poll. Only
+					// metadata-stage capability misses may fall back, never post-IDAT decode errors.
+					// Read the frozen stage AFTER observing failure: init may finish between polls.
+					ticket.sourcePrepared = ticket.backgroundPng.prepared;
+					if (error != null) throw error;
+					if (!ready) continue;
 				}
 				if (ticket.session == null)
 				{
