@@ -3252,7 +3252,9 @@ class RichTextField extends TextField {
 	private function set_defaultTextFormat(value:RichTextFormat):RichTextFormat {
 		var baseFormat:RichTextFormat = _defaultTextformat == null ? RichTextFormat.defaultTextFormat.cloneResolved() : _defaultTextformat;
 		var resolvedValue:RichTextFormat = value == null ? RichTextFormat.defaultTextFormat.cloneResolved() : RichTextFormat.merge(baseFormat, value);
-		if (RichTextFormat.equals(baseFormat, resolvedValue) && baseFormat.__fontCacheKey == resolvedValue.__fontCacheKey)
+		// The constructor's first assignment may equal the global default, but must
+		// still materialize the field's own format before native stage setup uses it.
+		if (_defaultTextformat != null && RichTextFormat.equals(baseFormat, resolvedValue) && baseFormat.__fontCacheKey == resolvedValue.__fontCacheKey)
 			return get_defaultTextFormat();
 		_defaultTextformat = resolvedValue;
 		__clearHtmlParseCache();
@@ -4666,6 +4668,7 @@ class RichTextField extends TextField {
 		if (_isSetup) {
 			return;
 		}
+		if (_defaultTextformat == null) defaultTextFormat = RichTextFormat.defaultTextFormat;
 
 		_isSetup = true;
 		_textEngine.onArrowKeyWithModifier.remove(this_onArrowKeyWithModifier);
@@ -4923,6 +4926,13 @@ class RichTextField extends TextField {
 			return -1;
 		}
 		return charIndex;
+	}
+
+	/** Returns the nearest insertion position, including points outside the glyph bounds.
+	 * Document controls use the same hit testing as native text selection. */
+	public function getCaretIndexAtPoint(x:Float, y:Float):Int {
+		__syncLayoutViewport();
+		return _getNearestCharIndexAtLocalPoint(x, y);
 	}
 
 	/** Returns the first character index of the paragraph containing `charIndex`. */

@@ -19,6 +19,7 @@ validation, and theme support.
 
 - [Controls And Themes](./controls-and-themes.md)
 - [Reusable Controls And Data-Driven UI](./reusable-controls-and-data-driven-ui.md)
+- [Virtualized Rich Documents](./document-view.md)
 
 ## Read Next
 
