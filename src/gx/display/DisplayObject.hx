@@ -1091,6 +1091,20 @@ class DisplayObject extends EventDispatcher
 
 	@:allow(gx.display.DisplayObjectContainer)
 	@:allow(gx.display.Sprite)
+	/**
+		Set by objects that need their world transform each time they are drawn (text that places its
+		glyphs on device pixels): the Painter then calls __onRenderTransform before drawing their children.
+	**/
+	@:allow(gx.rendering.Painter)
+	private var __observesRenderTransform:Bool = false;
+
+	/**
+		The world transform this object is being drawn with, before its children are drawn; null when it
+		is drawn through a 3D projection. Called only when __observesRenderTransform is set.
+	**/
+	@:allow(gx.rendering.Painter)
+	private function __onRenderTransform(world:Null<Matrix>):Void {}
+
 	@:allow(gx.display.TileMap)
 	@:allow(gx.display.TileMapView)
 	@:allow(gx.video.Video)

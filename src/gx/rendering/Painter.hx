@@ -687,6 +687,7 @@ class Painter
 		{
 			object.__copyConcatenatedMatrix(parentTransform, world);
 		}
+		if (object.__observesRenderTransform) object.__onRenderTransform(activeProjection == null ? world : null);
 
 		var worldAlpha = parentAlpha * object.alpha;
 		if (projection == null && renderKind == DisplayObject.KIND_CONTAINER)
