@@ -2,6 +2,7 @@ package cases.text;
 
 import gx.text.RichTextField;
 import gx.text.TextFieldType;
+import gx.ui.Label;
 import utest.Assert;
 import utest.Test;
 
@@ -68,5 +69,28 @@ class TextFieldSizingTest extends Test {
 		Assert.isTrue(field.scrollH <= mask.maxScrollH, 'scrollH ${field.scrollH}, the mask needs ${mask.maxScrollH}');
 		mask.dispose();
 		field.dispose();
+	}
+
+	public function testWrappingLabelStaysInsideItsWidth():Void {
+		var text = "Loaded 128 levels from C:/Games/A Long Journey/content/levels/index.json (compressed, checked against the manifest)";
+		var line = new Label("Using");
+		line.draw();
+		var label = new Label(text);
+		label.wordWrap = true;
+		label.width = 200;
+		label.draw();
+		Assert.equals(200.0, label.textField.width);
+		Assert.isTrue(label.textField.height > line.textField.height * 2, 'wrapped to ${label.textField.height}, one line is ${line.textField.height}');
+		Assert.equals(label.textField.height, label.getActualHeight());
+		line.dispose();
+		label.dispose();
+	}
+
+	public function testLabelWithoutWordWrapKeepsOneLine():Void {
+		var label = new Label("A label that is a good deal wider than the width it is given");
+		label.width = 120;
+		label.draw();
+		Assert.isTrue(label.textField.width > 120, "the text still measures one line");
+		label.dispose();
 	}
 }

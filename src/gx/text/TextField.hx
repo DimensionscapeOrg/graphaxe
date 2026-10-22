@@ -67,6 +67,11 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private var _textureSmoothing:TextureSmoothing = TextureSmoothing.NONE;
 	/** Whether `textureSmoothing` was set; until then vector glyphs sample bilinearly (see __vectorTextureSmoothing). */
 	private var _textureSmoothingExplicit:Bool = false;
+	/** Auto-size the height only, wrapping inside the width that was set (a wrapping Label's field). */
+	@:allow(gx.ui.Label)
+	private var __fixedWidthAutoSize:Bool = false;
+	/** TextLayout's horizontal gutter. */
+	private static inline var FIXED_WIDTH_GUTTER:Float = 2.0;
 	private var _needsSoftKeyboard:Bool = false;
 	private var _plainDisplayAsPassword:Bool = false;
 	private var _plainMaxChars:Int = 0;
@@ -649,6 +654,9 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		}
 		var composeWidth:Float = isHorizontalAutoSize ? 100000.0 : _hitArea.width;
 		var composeHeight:Float = isVerticalAutoSize ? 100000.0 : _hitArea.height;
+		// A wrapping Label's field spans its whole width without Flash's gutter, so its text sits
+		// where an auto-width label's does (that one drops the gutter by measuring to the text).
+		if (__fixedWidthAutoSize) composeWidth += FIXED_WIDTH_GUTTER * 2.0;
 
 		// Auto-sized fields often start at width 0. Use the temporary compose viewport
 		// while laying out and drawing so renderer-side culling does not clip the label
@@ -688,7 +696,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		}
 		else
 		{
-			_sharedTextRenderer.x = _snapSharedRendererCoordinate(0.0);
+			_sharedTextRenderer.x = _snapSharedRendererCoordinate(__fixedWidthAutoSize ? -FIXED_WIDTH_GUTTER : 0.0);
 		}
 
 		if (isVerticalAutoSize)
@@ -1219,7 +1227,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 
 	private function get_isHorizontalAutoSize():Bool
 	{
-		return _options.autoSize != TextFieldAutoSize.NONE;
+		return _options.autoSize != TextFieldAutoSize.NONE && !__fixedWidthAutoSize;
 	}
 
 	private function get_isVerticalAutoSize():Bool

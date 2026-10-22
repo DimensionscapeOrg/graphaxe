@@ -18,10 +18,17 @@ class Label extends Control
 	public var textField(default, null):TextField;
 	/** Shared text format. */
 	public var textFormat(get, set):TextFormat;
+	/**
+	 * Whether the text wraps inside an explicit width, the label then growing in height to fit it.
+	 * Without it (the default), a label with an explicit width but no explicit height still sizes
+	 * its text to one line.
+	 */
+	public var wordWrap(get, set):Bool;
 
 	private var autoSizeValue:TextFieldAutoSize = TextFieldAutoSize.LEFT;
 	private var textFormatValue:TextFormat = new TextFormat();
 	private var textValue:String = "";
+	private var wordWrapValue:Bool = false;
 
 	/**
 	 * Creates a label.
@@ -61,6 +68,9 @@ class Label extends Control
 
 		var explicitWidth:Null<Float> = getExplicitWidth();
 		var explicitHeight:Null<Float> = getExplicitHeight();
+		var wrapsInWidth:Bool = wordWrapValue && explicitWidth != null && explicitHeight == null;
+		if (wrapsInWidth) textField.wordWrap = true;
+		textField.__fixedWidthAutoSize = wrapsInWidth;
 		if (explicitWidth == null && explicitHeight == null) {
 			textField.autoSize = autoSizeValue;
 			// Auto-sized fields already measure both axes during real text/style changes.
@@ -107,6 +117,19 @@ class Label extends Control
 		autoSizeValue = resolvedValue;
 		invalidate();
 		return autoSizeValue;
+	}
+
+	private function get_wordWrap():Bool
+	{
+		return wordWrapValue;
+	}
+
+	private function set_wordWrap(value:Bool):Bool
+	{
+		if (wordWrapValue == value) return wordWrapValue;
+		wordWrapValue = value;
+		invalidate();
+		return wordWrapValue;
 	}
 
 	private function get_text():String
