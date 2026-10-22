@@ -886,6 +886,14 @@ class RichTextField extends TextField {
 		return currentX;
 	}
 
+	private function __getPasswordLineWidth(line:LineBox):Float {
+		return line == null ? 0.0 : __getPasswordLineVisualEndX(line) - line.x;
+	}
+
+	private inline function __syncDrawnLineWidth():Void {
+		_textLayout.drawnLineWidth = __usesPasswordGeometry() ? __getPasswordLineWidth : null;
+	}
+
 	private function __getPasswordCaretXAtCharIndex(line:LineBox, charIndex:Int):Float {
 		if (line == null) {
 			return 0.0;
@@ -3253,6 +3261,7 @@ class RichTextField extends TextField {
 		if (_displayAsPassword != value) {
 			_displayAsPassword = value;
 			_tilemapTextRenderer.setPasswordMask(_displayAsPassword, _passwordChar);
+			__syncDrawnLineWidth();
 			_textEngine.caretDirty = true;
 			_textVisualDirty = true;
 			__scheduleVisualUpdate();
@@ -3567,7 +3576,8 @@ class RichTextField extends TextField {
 
 	override private function get_textWidth():Float {
 		__ensureLayout();
-		return _textLayout.textWidth;
+		// a password field measures the mask characters it draws, not the hidden text
+		return _textLayout.getDrawnTextWidth();
 	}
 
 	override private function get_type():TextFieldType {
@@ -4105,6 +4115,7 @@ class RichTextField extends TextField {
 		_textEngine.isTextCompositionActive = __isTextCompositionActive;
 		_textEngine.setShapingSettings(__getEffectiveShapingSettings());
 		_textLayout = new TextLayout(_textEngine, width, height, 1.0, true, true, __getEffectiveLayoutAntiAliasType(), false);
+		__syncDrawnLineWidth();
 		_extensions = __extensionsEnabled ? _defaultExtensions : null;
 		_decorationContext = null;
 		_passwordChar = "*";

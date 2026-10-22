@@ -30,6 +30,12 @@ final class TextLayout {
 	private var viewportScrollV:Int;
 	private var viewportAutoScrollToCaret:Bool;
 
+	/**
+	 * A line's width as drawn, when that differs from its laid-out width: a password field draws
+	 * one mask character per character. Horizontal scrolling stops at the widest drawn line.
+	 */
+	public var drawnLineWidth:Null<LineBox->Float> = null;
+
 	// Reference to the span tree from TextEngine
 	private var spanTree:TextSpanTree;
 	private var textEngine:TextEngine;
@@ -2324,8 +2330,25 @@ final class TextLayout {
 			return 0;
 		}
 
-		var overflowWidth:Float = textWidth - _getContentWidth();
+		var overflowWidth:Float = getDrawnTextWidth() - _getContentWidth();
 		return overflowWidth > 0.0 ? Std.int(Math.ceil(overflowWidth)) : 0;
+	}
+
+	/** The widest line as drawn (see `drawnLineWidth`); `textWidth` when lines are drawn as laid out. */
+	public function getDrawnTextWidth():Float {
+		if (drawnLineWidth == null) {
+			return textWidth;
+		}
+
+		var widest:Float = 0.0;
+		for (line in lineBoxes) {
+			var lineWidth:Float = drawnLineWidth(line);
+			if (lineWidth > widest) {
+				widest = lineWidth;
+			}
+		}
+
+		return widest;
 	}
 
 	private function _resolveBottomVisibleLineIndex(firstVisibleLineIndex:Int):Int {

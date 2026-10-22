@@ -1818,7 +1818,9 @@ final class GraphaxeTextRenderer {
 					}
 				}
 
-				var underlineStartX:Float = currentX + (passwordAdvance * firstVisibleCharOffset);
+				// start drawing at the first visible character, not at the run's scrolled-off start
+				currentX += passwordAdvance * firstVisibleCharOffset;
+				var underlineStartX:Float = currentX;
 				var reachedHorizontalEnd:Bool = false;
 				for (localCharIndex in firstVisibleCharOffset...runVisibleLength) {
 					var globalCharIndex:Int = currentIndex + localCharIndex;
@@ -1929,6 +1931,7 @@ final class GraphaxeTextRenderer {
 					}
 				}
 
+				currentX += passwordAdvance * firstVisibleCharOffset;
 				var reachedHorizontalEnd:Bool = false;
 				for (localCharIndex in firstVisibleCharOffset...runVisibleLength) {
 					var globalCharIndex:Int = currentIndex + localCharIndex;
