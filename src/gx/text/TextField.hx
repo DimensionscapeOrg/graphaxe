@@ -914,6 +914,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		if (value == null) value = "";
 		if (get_text() == value) return value;
 		_text = value;
+		if (_richProxy != null) _richProxy.text = value;
 		recompose(true);
 		return value;
 	}

@@ -11,6 +11,7 @@ import gx.events.EnterFrameEvent;
 import gx.events.MouseEvent;
 import gx.utils.CursorStyle;
 import gx.text.RichTextFormat;
+import gx.text._internal.ui.LinkContextMenu;
 import gx.text.RichTextField;
 import gx.text.events.TextEvent;
 import gx.ui.document.DocumentModel;
@@ -48,10 +49,18 @@ class DocumentView extends ScrollContainer {
 	var pressY = 0.0;
 	var dragged = false;
 	var pressed:DocumentPosition;
+	var selectionUnit = 1;
+	var selectionStart:DocumentPosition;
+	var selectionEnd:DocumentPosition;
+	var previousClickStart:DocumentPosition;
+	var previousClickEnd:DocumentPosition;
+	var previousTapCount = 0;
+	var selectionClickCount = 0;
 	var listeningStage:gx.display.Stage;
 	var hovering = false;
 	var hoverX = 0.0;
 	var hoverY = 0.0;
+	var linkMenu:LinkContextMenu;
 
 	public function new(?document:DocumentModel) {
 		super(false);
@@ -66,6 +75,8 @@ class DocumentView extends ScrollContainer {
 		addEventListener(MouseEvent.MOUSE_MOVE, onHover);
 		addEventListener(MouseEvent.MOUSE_OVER, onHover);
 		addEventListener(MouseEvent.MOUSE_OUT, onHoverOut);
+		addEventListener(MouseEvent.RIGHT_CLICK, onContextMenu);
+
 		applyCurrentTheme();
 	}
 	function get_activeRendererCount():Int { var n = 0; for (_ in active) n++; return n; }
@@ -199,7 +210,17 @@ class DocumentView extends ScrollContainer {
 		pointerId = p.id;
 		pointerX = pressX = p.globalX; pointerY = pressY = p.globalY;
 		dragged = false; pressed = pos;
-		setSelection(event.shiftKey ? document.anchor : pos, pos);
+		var word = document.selectionRange(pos, false);
+		var continues = p.tapCount > 1 && p.tapCount == previousTapCount + 1 && previousClickStart != null
+			&& DocumentModel.compare(word.start, previousClickStart) == 0 && DocumentModel.compare(word.end, previousClickEnd) == 0;
+		selectionClickCount = continues ? selectionClickCount + 1 : 1;
+		previousTapCount = p.tapCount; previousClickStart = word.start; previousClickEnd = word.end;
+		selectionUnit = event.shiftKey ? 1 : Std.int(Math.min(3, selectionClickCount));
+		if (selectionUnit > 1) {
+			var range = selectionUnit == 2 ? word : document.selectionRange(pos, true);
+			selectionStart = range.start; selectionEnd = range.end;
+			setSelection(selectionStart, selectionEnd);
+		} else setSelection(event.shiftKey ? document.anchor : pos, pos);
 		if (stage != null) {
 			stage.focus = this;
 			listeningStage = stage;
@@ -212,11 +233,17 @@ class DocumentView extends ScrollContainer {
 		if (p == null || pointerId < 0) return;
 		pointerX = p.globalX; pointerY = p.globalY;
 		if (Math.abs(pointerX - pressX) + Math.abs(pointerY - pressY) > 4) dragged = true;
-		if (dragged) setSelection(document.anchor, positionAt(pointerX, pointerY));
+		if (dragged) extendSelection(positionAt(pointerX, pointerY));
 		if (p.phase == PointerPhase.ENDED || p.phase == PointerPhase.CANCELLED) {
-			if (!dragged && p.phase == PointerPhase.ENDED) activateLink(pointerX, pointerY);
+			if (!dragged && selectionUnit == 1 && p.phase == PointerPhase.ENDED) activateLink(pointerX, pointerY);
 			finishDrag();
 		}
+	}
+	function extendSelection(position:DocumentPosition):Void {
+		if (selectionUnit == 1) { setSelection(document.anchor, position); return; }
+		var range = document.selectionRange(position, selectionUnit == 3);
+		if (DocumentModel.compare(range.start, selectionStart) < 0) setSelection(selectionEnd, range.start);
+		else setSelection(selectionStart, range.end);
 	}
 	function onDragFrame(event:EnterFrameEvent):Void {
 		var point = globalToLocal(pointerX, pointerY);
@@ -225,7 +252,7 @@ class DocumentView extends ScrollContainer {
 		followTail = false;
 		verticalScrollPosition = verticalScrollPosition + Math.max(-1000, Math.min(1000, delta * 8)) * Math.min(event.passedTime, 0.05);
 		dragged = true;
-		setSelection(document.anchor, positionAt(pointerX, pointerY));
+		extendSelection(positionAt(pointerX, pointerY));
 	}
 	function activateLink(x:Float, y:Float):Void {
 		var pos = positionAt(x, y);
@@ -245,6 +272,35 @@ class DocumentView extends ScrollContainer {
 		if (index < 0) return null;
 		var format = r.field.getTextFormat(index, index + 1);
 		return format.url == null || format.url == "" ? null : format;
+	}
+	override private function hasDefaultContextMenu():Bool return true;
+	override private function onContextMenu(event:MouseEvent):Void {
+		onLinkRightClick(event);
+		event.stopPropagation();
+	}
+	function onLinkRightClick(event:MouseEvent):Void {
+		if (!enabled || !contextMenuEnabled || stage == null) return;
+		var format = linkAt(event.globalX, event.globalY);
+		if (format == null) {
+			var selected = document.selectedText();
+			var copy = new gx.text.events.LinkContextMenuEvent.LinkContextMenuItem("copy", "Copy", () -> Clipboard.text = document.selectedText());
+			copy.enabled = selected.length > 0;
+			var selectAll = new gx.text.events.LinkContextMenuEvent.LinkContextMenuItem("selectAll", "Select All", () -> { document.selectAll(); updateSelection(); });
+			selectAll.enabled = document.blocks.length > 0;
+			gx.ui.ContextMenu.showFor(this, event.globalX, event.globalY, [copy, selectAll],
+				() -> stage != null && enabled && document.selectedText() == selected);
+			return;
+		}
+		var pos = positionAt(event.globalX, event.globalY), block = document.blocks[pos.block];
+		var field = active.get(pos.block).field;
+		var point = field.globalToLocal(event.globalX, event.globalY);
+		var captured = format.clone();
+		if (linkMenu == null) linkMenu = new LinkContextMenu();
+		linkMenu.showLink(this, event.globalX, event.globalY, captured, field.getLinkTextAtPoint(point.x, point.y), () -> {
+				if (StringTools.startsWith(captured.url, "event:")) dispatchEvent(new TextEvent(TextEvent.LINK, captured.url.substr(6)));
+				else lime.system.System.openURL(captured.url, captured.target == null ? "_blank" : captured.target);
+			}, () -> stage != null && pos.block < document.blocks.length && document.blocks[pos.block] == block);
+		event.stopPropagation();
 	}
 	/** Visible hyperlink hit targets in stage coordinates, for inspection/accessibility adapters. */
 	public function getVisibleLinks():Array<{url:String, text:String, x:Float, y:Float, width:Float, height:Float}> {
@@ -284,10 +340,14 @@ class DocumentView extends ScrollContainer {
 		}
 		if (hovering) updateCursorAt(hoverX, hoverY);
 	}
-	function onRemoved(_:Event):Void { hovering = false; cursor = CursorStyle.INHERIT; finishDrag(); }
+	function onRemoved(_:Event):Void {
+		if (linkMenu != null) linkMenu.hide();
+		hovering = false; cursor = CursorStyle.INHERIT; finishDrag();
+	}
 	public override function dispose():Void {
 		disposed = true;
 		finishDrag();
+		if (linkMenu != null) linkMenu.hide();
 		document.changed = () -> {};
 		for (r in pool) r.dispose();
 		pool = [];
@@ -298,6 +358,8 @@ class DocumentView extends ScrollContainer {
 		removeEventListener(MouseEvent.MOUSE_MOVE, onHover);
 		removeEventListener(MouseEvent.MOUSE_OVER, onHover);
 		removeEventListener(MouseEvent.MOUSE_OUT, onHoverOut);
+		removeEventListener(MouseEvent.RIGHT_CLICK, onContextMenu);
+
 		super.dispose();
 	}
 }

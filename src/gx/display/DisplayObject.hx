@@ -139,6 +139,11 @@ class DisplayObject extends EventDispatcher
 	public var stage(get, never):Stage;
 	/** Whether the object participates in rendering and input hit testing. */
 	public var interactive:Bool = true;
+	/** Optional context menu. Descendants inherit the nearest attached menu. */
+	public var contextMenu(get, set):gx.ui.ContextMenu;
+	private var _contextMenu:gx.ui.ContextMenu;
+	/** Suppress context menus without changing text selection or pointer interaction. */
+	public var contextMenuEnabled:Bool = true;
 	/** Local transformation matrix. */
 	public var transformationMatrix(get, set):Matrix;
 	/** Whether the object is visible. */
@@ -200,6 +205,28 @@ class DisplayObject extends EventDispatcher
 		super();
 	}
 
+	private function get_contextMenu():gx.ui.ContextMenu return _contextMenu;
+	private function set_contextMenu(value:gx.ui.ContextMenu):gx.ui.ContextMenu {
+		if (_contextMenu == value) return value;
+		gx.ui.ContextMenu.dismissFor(this);
+		_contextMenu = value;
+		// Generic display objects only need a listener when a menu is attached.
+		if (!hasDefaultContextMenu()) {
+			if (value != null) addEventListener(gx.events.MouseEvent.RIGHT_CLICK, onContextMenu);
+			else removeEventListener(gx.events.MouseEvent.RIGHT_CLICK, onContextMenu);
+		}
+		return value;
+	}
+	private function hasDefaultContextMenu():Bool return false;
+	/** Text controls override this to supply selection-aware built-in actions. */
+	private function onContextMenu(event:gx.events.MouseEvent):Void {
+		var target:DisplayObject = Std.isOfType(event.target, DisplayObject) ? cast event.target : this;
+		if (gx.ui.ContextMenu.ownerFor(target) != null) {
+			gx.ui.ContextMenu.showFor(target, event.globalX, event.globalY, [], () -> stage != null);
+			event.stopPropagation();
+		}
+	}
+
 	/**
 	 * Releases event listeners and attached render helpers owned by the display object.
 	 *
@@ -207,6 +234,7 @@ class DisplayObject extends EventDispatcher
 	 */
 	public function dispose():Void
 	{
+		gx.ui.ContextMenu.dismissFor(this);
 		disposeFlattenedSnapshot();
 
 		if (_filter != null)

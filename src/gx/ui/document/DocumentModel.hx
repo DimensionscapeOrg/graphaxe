@@ -42,6 +42,34 @@ class DocumentModel {
 	public static function compare(a:DocumentPosition, b:DocumentPosition):Int
 		return a.block == b.block ? a.offset - b.offset : a.block - b.block;
 	public function select(a:DocumentPosition, b:DocumentPosition):Void { anchor = clamp(a); focus = clamp(b); }
+	/** Word or logical-line range; continuation fragments do not introduce selection boundaries. */
+	public function selectionRange(position:DocumentPosition, line:Bool):{start:DocumentPosition, end:DocumentPosition} {
+		var p = clamp(position);
+		if (blocks.length == 0) return {start:p, end:p};
+		var text = blocks[p.block].text;
+		var index = Std.int(Math.max(0, Math.min(text.length - 1, p.offset)));
+		var range = gx.text._internal.TextSelection.range(text, index, line);
+		var start:DocumentPosition = {block:p.block, offset:range.start};
+		var end:DocumentPosition = {block:p.block, offset:range.end};
+		if (gx.text._internal.TextSelection.isNewline(text.charAt(index))) return {start:start, end:end};
+		var delimiter = gx.text._internal.TextSelection.isDelimiter(text.charAt(index), line);
+		while (start.offset == 0 && start.block > 0 && blocks[start.block - 1].separator == "" && blocks[start.block - 1].objectFactory == null) {
+			text = blocks[start.block - 1].text;
+			if (text.length > 0 && (gx.text._internal.TextSelection.isNewline(text.charAt(text.length - 1))
+				|| gx.text._internal.TextSelection.isDelimiter(text.charAt(text.length - 1), line) != delimiter)) break;
+			range = gx.text._internal.TextSelection.range(text, text.length - 1, line);
+			start = {block:start.block - 1, offset:range.start};
+		}
+		while (end.offset == blocks[end.block].text.length && end.block + 1 < blocks.length && blocks[end.block].separator == ""
+			&& blocks[end.block + 1].objectFactory == null) {
+			text = blocks[end.block + 1].text;
+			if (text.length > 0 && (gx.text._internal.TextSelection.isNewline(text.charAt(0))
+				|| gx.text._internal.TextSelection.isDelimiter(text.charAt(0), line) != delimiter)) break;
+			range = gx.text._internal.TextSelection.range(text, 0, line);
+			end = {block:end.block + 1, offset:range.end};
+		}
+		return {start:start, end:end};
+	}
 	public function selectAll():Void {
 		anchor = {block:0, offset:0};
 		focus = blocks.length == 0 ? anchor : {block:blocks.length - 1, offset:blocks[blocks.length - 1].text.length};

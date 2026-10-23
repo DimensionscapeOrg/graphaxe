@@ -54,12 +54,32 @@ painting to RichTextField. It retains the pointer ID until release, cancellation
 from the stage. Clicking an `event:` link dispatches `TextEvent.LINK`; other links follow the
 existing RichTextField browser-opening behavior. A selection drag never activates a link.
 Links use the existing pointer/hand cursor; ordinary text uses the text cursor.
+Right-click a URL for Open Link and Copy Link Address, or an `event:` action for Open
+and Copy Link Text. These use Lime's native popup menu where supported and the existing
+text menu overlay elsewhere. Opening a menu preserves the document selection; a callback
+is ignored if its block was replaced or removed while the menu was open.
+
+Applications can listen for the bubbling `LinkContextMenuEvent.LINK_CONTEXT_MENU` on
+either a rich textfield or an ancestor of a document. The event provides `url`, `linkText`,
+and mutable `items` (`LinkContextMenuItem` callbacks). Replace the list to supply file
+navigation actions, append items, or call `preventDefault()` to supply your own presentation.
+Graphaxe does not interpret menu labels or URL payloads as executable commands.
 `getVisibleLinks()` exposes visible link targets to inspection/accessibility adapters.
 
 `followTail` starts enabled. Scrolling away releases it; returning to the bottom enables
 it again. `scrollToEnd()` explicitly resumes following appended text.
 
 ## Other display objects
+
+Selectable documents provide Copy and Select All in their right-click menu.
+Use the shared [context menu API](context-menus.md) to add actions, edit the menu
+before it opens, or disable menus independently of selection.
+
+Double-click selects a word; triple-click selects the logical line up to its newline
+or paragraph boundary. Dragging after either gesture extends by whole words or lines.
+Continuation fragments do not break these ranges, including when their renderers
+are outside the viewport. Selection scans only the chosen range, without joining
+the document history into one string.
 
 An optional `DocumentBlock.objectFactory` supplies an inline object instead of text. Its
 measured height contributes to the document. The block's text is its copyable alternative.

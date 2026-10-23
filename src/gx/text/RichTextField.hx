@@ -59,6 +59,7 @@ import lime.text.Glyph;
 import lime.text.Font as LimeFont;
 import lime.ui.KeyCode;
 import gx.text._internal.ui.TextContextMenuOverlay;
+import gx.text._internal.ui.LinkContextMenu;
 import gx.text._internal.ui.TextContextMenuOverlay.TextContextMenuAction;
 import gx.text.EmbeddedFontRenderMode;
 
@@ -95,13 +96,12 @@ class RichTextField extends TextField {
 	private static var __cursorOwner:RichTextField;
 	private static var __textInputOwner:RichTextField;
 	private static var _defaultExtensions:Null<TextFieldExtensions>;
-	private static var __contextMenuOwner:Null<RichTextField>;
-	private static var __contextMenuOverlay:Null<TextContextMenuOverlay>;
 
 	private var _tilemapTextRenderer:TilemapTextRenderer;
 	private var _textEngine:TextEngine;
 	private var _textLayout:TextLayout;
 	private var _defaultTextformat:RichTextFormat;
+	private var _linkContextMenu:LinkContextMenu;
 	private var _extensions:Null<TextFieldExtensions>;
 	private var _decorationContext:Null<TextDecorationContext>;
 	private var _type:TextFieldType;
@@ -672,45 +672,12 @@ class RichTextField extends TextField {
 		return Math.round(value * 20.0) / 20.0;
 	}
 
-	private static function __ensureContextMenuOverlay():TextContextMenuOverlay {
-		if (__contextMenuOverlay == null) {
-			__contextMenuOverlay = new TextContextMenuOverlay();
-			__contextMenuOverlay.addEventListener(TextContextMenuOverlay.ACTION, __contextMenuOverlay_onAction);
-			__contextMenuOverlay.addEventListener(Event.CLOSE, __contextMenuOverlay_onClose);
-		}
-
-		return __contextMenuOverlay;
-	}
-
-	private static function __contextMenuOverlay_onAction(event:Event):Void {
-		var actionId:String = Std.string(event.data);
-		var actionOwner:RichTextField = __contextMenuOwner;
-		__contextMenuOwner = null;
-		if (actionId == null || actionOwner == null || actionOwner.stage == null) {
-			return;
-		}
-
-		actionOwner.stage.focus = actionOwner;
-		actionOwner.__handleDesktopTextContextMenuAction(actionId);
-	}
-
-	private static function __contextMenuOverlay_onClose(event:Event):Void {
-		__contextMenuOwner = null;
-	}
-
 	private static inline function __hasTextContextMenu():Bool {
-		return __contextMenuOverlay != null && __contextMenuOverlay.isShowing();
+		return gx.ui.ContextMenu.isShowing;
 	}
 
 	private static function __hideTextContextMenu(owner:Null<RichTextField> = null):Void {
-		if (owner != null && __contextMenuOwner != owner) {
-			return;
-		}
-
-		__contextMenuOwner = null;
-		if (__contextMenuOverlay != null) {
-			__contextMenuOverlay.hide();
-		}
+		if (owner != null) gx.ui.ContextMenu.dismissFor(owner); else gx.ui.ContextMenu.dismiss();
 	}
 
 	private inline function __hasStageWindow():Bool {
@@ -1945,62 +1912,8 @@ class RichTextField extends TextField {
 		#end
 	}
 
-	private static inline function __isSelectionDelimiter(value:String, lineSelection:Bool):Bool {
-		if (value == null || value.length == 0) {
-			return true;
-		}
-
-		if (value == TextInlineAttachment.OBJECT_REPLACEMENT_CHAR) {
-			return true;
-		}
-
-		if (lineSelection) {
-			return value == "\n";
-		}
-
-		return switch (value) {
-			case " ", ".", ",", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", "<", ">", "/", "\\", "|", "-", "=", "+", "*", "&", "^", "%",
-				"$", "#", "@", "~", "`", "'", "\"", "\n", "\r", "\t":
-				true;
-			default:
-				false;
-		}
-	}
-
-	private static inline function __isSingleSlotSelectionChar(value:String):Bool {
-		return value == "\n" || value == "\r";
-	}
-
 	private function __getIdentifierRangeAtIndex(charIndex:Int, lineSelection:Bool):{ start:Int, end:Int } {
-		var value:String = _textEngine.getText();
-		if (value == null || value.length == 0) {
-			return { start: 0, end: 0 };
-		}
-
-		var resolvedIndex:Int = charIndex;
-		if (resolvedIndex < 0) {
-			resolvedIndex = 0;
-		} else if (resolvedIndex >= value.length) {
-			resolvedIndex = value.length - 1;
-		}
-
-		var resolvedValue:String = value.charAt(resolvedIndex);
-		if (__isSingleSlotSelectionChar(resolvedValue)) {
-			return { start: resolvedIndex, end: resolvedIndex + 1 };
-		}
-
-		var delimiter:Bool = __isSelectionDelimiter(resolvedValue, lineSelection);
-		var start:Int = resolvedIndex;
-		while (start > 0 && __isSelectionDelimiter(value.charAt(start - 1), lineSelection) == delimiter) {
-			start--;
-		}
-
-		var end:Int = resolvedIndex + 1;
-		while (end < value.length && __isSelectionDelimiter(value.charAt(end), lineSelection) == delimiter) {
-			end++;
-		}
-
-		return { start: start, end: end };
+		return gx.text._internal.TextSelection.range(_textEngine.getText(), charIndex, lineSelection);
 	}
 
 	private inline function __beginIdentifierSelection(charIndex:Int, lineSelection:Bool):Void {
@@ -2580,25 +2493,33 @@ class RichTextField extends TextField {
 	private function __buildDesktopContextMenuActions():Array<TextContextMenuAction> {
 		var actions = new Array<TextContextMenuAction>();
 		actions.push(new TextContextMenuAction("copy", "Copy", __canCopySelection()));
-		actions.push(new TextContextMenuAction("cut", "Cut", __canCutSelection()));
-		actions.push(new TextContextMenuAction("paste", "Paste", __canPasteClipboard()));
-		actions.push(new TextContextMenuAction("delete", "Delete", __canDeleteSelection()));
+		if (_type == INPUT) {
+			actions.push(new TextContextMenuAction("cut", "Cut", __canCutSelection()));
+			actions.push(new TextContextMenuAction("paste", "Paste", __canPasteClipboard()));
+			actions.push(new TextContextMenuAction("delete", "Delete", __canDeleteSelection()));
+		}
 		actions.push(new TextContextMenuAction("selectAll", "Select All", __canSelectAllText(), true));
 		return actions;
 	}
 
 	private function __showDesktopTextContextMenu(stageX:Float, stageY:Float):Void {
-		if (stage == null) {
+		if (stage == null || !gx.ui.ContextMenu.enabledFor(this)) {
 			return;
 		}
 
 		var actions:Array<TextContextMenuAction> = __buildDesktopContextMenuActions();
-		if (actions.length == 0) {
-			return;
-		}
-
-		__contextMenuOwner = this;
-		__ensureContextMenuOverlay().show(stage, stageX, stageY, actions);
+		var snapshot = _rawText;
+		var point = _getLocalGlobalPosition(stageX, stageY, _scratchSecondaryLocalPoint);
+		var originalItems = [for (action in actions) {
+			var item = new gx.text.events.LinkContextMenuEvent.LinkContextMenuItem(action.id, action.label, () -> __handleDesktopTextContextMenuAction(action.id));
+			item.enabled = action.enabled; item.separatorBefore = action.separatorBefore; item;
+		}];
+		var contextEvent = new gx.text.events.TextContextMenuEvent(_getNearestCharIndexAtLocalPoint(point.x, point.y), originalItems.copy());
+		dispatchEvent(contextEvent);
+		if (contextEvent.defaultPrevented) return;
+		if (_linkContextMenu == null) _linkContextMenu = new LinkContextMenu();
+		gx.ui.ContextMenu.showFor(this, stageX, stageY, contextEvent.items,
+			() -> stage != null && __isEffectivelyVisibleForPointer() && _rawText == snapshot, _linkContextMenu);
 	}
 
 	private function __handleDesktopTextContextMenuAction(actionId:String):Void {
@@ -2795,15 +2716,17 @@ class RichTextField extends TextField {
 
 	private function __attachGraphaxeMouseInteractionListeners():Void {
 		removeEventListener(KeyboardEvent.KEY_DOWN, this_onKeyDown);
+		removeEventListener(MouseEvent.RIGHT_CLICK, onContextMenu);
 		removeEventListener(MouseEvent.MOUSE_DOWN, this_onMouseDown);
-		removeEventListener(MouseEvent.RIGHT_CLICK, this_onRightClick);
+
 		removeEventListener(MouseEvent.MOUSE_OVER, this_onMouseMove);
 		removeEventListener(MouseEvent.MOUSE_MOVE, this_onMouseMove);
 		removeEventListener(MouseEvent.MOUSE_OUT, this_onMouseOut);
 		removeEventListener(MouseEvent.MOUSE_WHEEL, this_onMouseWheel);
 		addEventListener(KeyboardEvent.KEY_DOWN, this_onKeyDown);
+		addEventListener(MouseEvent.RIGHT_CLICK, onContextMenu);
 		addEventListener(MouseEvent.MOUSE_DOWN, this_onMouseDown);
-		addEventListener(MouseEvent.RIGHT_CLICK, this_onRightClick);
+
 		addEventListener(MouseEvent.MOUSE_OVER, this_onMouseMove);
 		addEventListener(MouseEvent.MOUSE_MOVE, this_onMouseMove);
 		addEventListener(MouseEvent.MOUSE_OUT, this_onMouseOut);
@@ -2818,8 +2741,9 @@ class RichTextField extends TextField {
 
 	private function __detachGraphaxeMouseInteractionListeners():Void {
 		removeEventListener(KeyboardEvent.KEY_DOWN, this_onKeyDown);
+		removeEventListener(MouseEvent.RIGHT_CLICK, onContextMenu);
 		removeEventListener(MouseEvent.MOUSE_DOWN, this_onMouseDown);
-		removeEventListener(MouseEvent.RIGHT_CLICK, this_onRightClick);
+
 		removeEventListener(MouseEvent.MOUSE_OVER, this_onMouseMove);
 		removeEventListener(MouseEvent.MOUSE_MOVE, this_onMouseMove);
 		removeEventListener(MouseEvent.MOUSE_OUT, this_onMouseOut);
@@ -3040,12 +2964,12 @@ class RichTextField extends TextField {
 		return value;
 	}
 
-	override  private function set_height(value:Float):Float{		
+	override  private function set_height(value:Float):Float{
 		__layoutHeight = value;
 		__applyDisplayFieldGeometry(__thisWidth, value);
 		_textLayout.setFieldHeight(value);
 		__setRenderDirty();
-		
+
 		return value;
 	}
 
@@ -4467,7 +4391,14 @@ class RichTextField extends TextField {
 		}
 	}
 
+	override private function hasDefaultContextMenu():Bool return true;
+	override private function onContextMenu(event:MouseEvent):Void {
+		this_onRightClick(event);
+		event.stopPropagation();
+	}
+
 	private function this_onRightClick(event:Event):Void {
+		if (!gx.ui.ContextMenu.enabledFor(this)) return;
 		if (!__acceptsPointerInteraction() || !__isEffectivelyVisibleForPointer() || stage == null) {
 			return;
 		}
@@ -4480,8 +4411,20 @@ class RichTextField extends TextField {
 		var globalX:Float = mouseEvent.globalX;
 		var globalY:Float = mouseEvent.globalY;
 		__updateHoverState(globalX, globalY);
+		var linkPoint = _getLocalGlobalPosition(globalX, globalY, _scratchSecondaryLocalPoint);
+		var link = __getHtmlLinkFormatAtLocalPoint(linkPoint.x, linkPoint.y);
+		if (_isHoveringWindow && link != null) {
+			var snapshot = _rawText;
+			var captured = link.clone();
+			if (_linkContextMenu == null) _linkContextMenu = new LinkContextMenu();
+			_linkContextMenu.showLink(this, globalX, globalY, captured, getLinkTextAtPoint(linkPoint.x, linkPoint.y), () -> __activateHtmlLinkFormat(captured),
+				() -> stage != null && __isEffectivelyVisibleForPointer() && _rawText == snapshot);
+			return;
+		}
+
 
 		#if (js && html5)
+		if (gx.ui.ContextMenu.ownerFor(this) == null) {
 		if (_isHoveringWindow && __supportsUserTextInteraction()) {
 			stage.focus = this;
 			if (_type == INPUT && __textInputOwner == this) {
@@ -4491,9 +4434,10 @@ class RichTextField extends TextField {
 			__syncTextInputRect();
 		}
 		return;
+		}
 		#end
 
-		if (!__supportsDesktopTextContextMenu() || !_isHoveringWindow) {
+		if ((!__supportsDesktopTextContextMenu() && !(gx.ui.ContextMenu.ownerFor(this) != null && __supportsUserTextInteraction())) || !_isHoveringWindow) {
 			return;
 		}
 
@@ -4686,6 +4630,7 @@ class RichTextField extends TextField {
 	}
 
 	private function _teardown():Void {
+		if (_linkContextMenu != null) _linkContextMenu.hide();
 		if (!_isSetup) {
 			return;
 		}
@@ -4853,7 +4798,7 @@ class RichTextField extends TextField {
 		if (__isHtml5DomTextBridgeActive()) {
 			__deactivateHtml5DomTextBridge();
 		}
-		if (__contextMenuOwner == this) {
+		if (gx.ui.ContextMenu.isShowing) {
 			_textEngine.caretDirty = true;
 			_textVisualDirty = true;
 			_caret.hide();
@@ -4933,6 +4878,18 @@ class RichTextField extends TextField {
 	public function getCaretIndexAtPoint(x:Float, y:Float):Int {
 		__syncLayoutViewport();
 		return _getNearestCharIndexAtLocalPoint(x, y);
+	}
+
+	/** The contiguous hyperlink label at a point, including adjacent formatting runs. */
+	public function getLinkTextAtPoint(x:Float, y:Float):String {
+		var index = getCharIndexAtPoint(x, y);
+		if (index < 0) return "";
+		var url = getTextFormat(index, index + 1).url;
+		if (url == null || url == "") return "";
+		var begin = index, end = index + 1;
+		while (begin > 0 && getTextFormat(begin - 1, begin).url == url) begin--;
+		while (end < length && getTextFormat(end, end + 1).url == url) end++;
+		return text.substring(begin, end);
 	}
 
 	/** Returns the first character index of the paragraph containing `charIndex`. */

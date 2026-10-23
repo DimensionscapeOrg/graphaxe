@@ -30,6 +30,7 @@
   - [Controls And Themes](ui/controls-and-themes.md)
   - [Reusable Controls And Data-Driven UI](ui/reusable-controls-and-data-driven-ui.md)
   - [Virtualized Rich Documents](ui/document-view.md)
+  - [Context Menus](ui/context-menus.md)
 - [Rendering](rendering/README.md)
   - [Batching](rendering/batching.md)
   - [Materials, Shaders, And Filters](rendering/materials-shaders-and-filters.md)

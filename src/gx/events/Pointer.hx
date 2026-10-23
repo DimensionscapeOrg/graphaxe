@@ -40,6 +40,8 @@ class Pointer
 	public var target(get, set):DisplayObject;
 	/** Timestamp in seconds relative to the active pointer processor. */
 	public var timestamp(get, set):Float;
+	/** Consecutive presses within the pointer processor's multi-tap time and distance. Available on BEGAN. */
+	public var tapCount(get, never):Int;
 	/** Reported contact width, when available. */
 	public var width(default, null):Float;
 
@@ -320,6 +322,7 @@ class Pointer
 	{
 		return tapCountValue;
 	}
+	private inline function get_tapCount():Int return tapCountValue;
 
 	@:allow(gx.events.PointerProcessor)
 	private inline function __setTapCount(value:Int):Int

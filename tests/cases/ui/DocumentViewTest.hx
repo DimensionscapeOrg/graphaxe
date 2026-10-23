@@ -8,10 +8,122 @@ import gx.text.RichTextField;
 import gx.display.Stage;
 import gx.display.Quad;
 import gx.ui.document.DocumentBlock;
+import gx.text._internal.ui.LinkContextMenu;
+import gx.text._internal.ui.TextContextMenuOverlay;
+import gx.events.Event;
+import gx.events.MouseEvent;
+import gx.events.Pointer;
+import gx.text.events.LinkContextMenuEvent;
+import gx.text.events.LinkContextMenuEvent.LinkContextMenuItem;
 import utest.Assert;
 import utest.Test;
 
 class DocumentViewTest extends Test {
+	@:access(gx.text.RichTextField)
+	public function testEditableContextMenuCustomizationEvent():Void {
+		var stage = new Stage(700, 400), field = new RichTextField();
+		field.type = gx.text.TextFieldType.INPUT;
+		field.text = "hello world";
+		field.width = 300; field.height = 80;
+		stage.addChild(field);
+		var received = false;
+		field.addEventListener(gx.text.events.TextContextMenuEvent.TEXT_CONTEXT_MENU, event -> {
+			received = true;
+			Assert.equals(5, event.items.length);
+			Assert.equals("copy", event.items[0].id);
+			Assert.isTrue(event.charIndex >= 0 && event.charIndex <= field.length);
+			event.preventDefault();
+		});
+		field.__showDesktopTextContextMenu(15, 12);
+		Assert.isTrue(received);
+		Assert.isFalse(RichTextField.__hasTextContextMenu());
+		field.dispose();
+	}
+	@:access(gx.text.RichTextField)
+	@:access(gx.events.Pointer)
+	@:access(gx.text._internal.ui.LinkContextMenu)
+	public function testStandaloneRichTextFieldRightClickPreservesSelection():Void {
+		var stage = new Stage(700, 400), field = new RichTextField(), opened = 0;
+		field.htmlText = '<a href="event:file">Open file</a>';
+		stage.addChild(field);
+		field.setSelection(0, 4);
+		field.addEventListener(gx.text.events.TextEvent.LINK, event -> { Assert.equals("file", event.text); opened++; });
+		var bounds = field.getCharBoundaries(1), pointer = new Pointer(1);
+		pointer.currentGlobalX = bounds.x + bounds.width / 2;
+		pointer.currentGlobalY = bounds.y + bounds.height / 2;
+		field.dispatchEvent(new MouseEvent(MouseEvent.RIGHT_CLICK, pointer));
+		Assert.equals(0, opened);
+		Assert.equals(0, field.selectionBeginIndex); Assert.equals(4, field.selectionEndIndex);
+		Assert.notNull(field._linkContextMenu);
+		field._linkContextMenu.overlay.dispatchEvent(new Event(TextContextMenuOverlay.ACTION, false, "open"));
+		Assert.equals(1, opened);
+		stage.removeChild(field);
+		Assert.isNull(field._linkContextMenu.overlay);
+		field.dispose(); stage.dispose();
+	}
+	@:access(gx.ui.DocumentView)
+	@:access(gx.events.Pointer)
+	@:access(gx.text._internal.ui.LinkContextMenu)
+	public function testDocumentRightClickExtensibleMenuPreservesSelection():Void {
+		var stage = new Stage(700, 400), view = new DocumentView();
+		view.setSize(700, 400);
+		view.document.appendHtml('<a href="event:source">source.hx</a>', new RichTextFormat("_sans", 14));
+		stage.addChild(view); view.validate();
+		view.setSelection({block:0, offset:1}, {block:0, offset:5});
+		var selected = view.document.selectedText(), opened = 0;
+		view.addEventListener(LinkContextMenuEvent.LINK_CONTEXT_MENU, event -> {
+			Assert.equals("event:source", event.url);
+			event.items = [new LinkContextMenuItem("reveal", "Show in File Explorer", () -> opened++)];
+		});
+		var link = view.getVisibleLinks()[0], pointer = new Pointer(1);
+		pointer.currentGlobalX = link.x + link.width / 2;
+		pointer.currentGlobalY = link.y + link.height / 2;
+		view.dispatchEvent(new MouseEvent(MouseEvent.RIGHT_CLICK, pointer));
+		Assert.equals(selected, view.document.selectedText());
+		Assert.equals(0, opened);
+		Assert.notNull(view.linkMenu.overlay);
+		view.linkMenu.overlay.dispatchEvent(new Event(TextContextMenuOverlay.ACTION, false, "reveal"));
+		Assert.equals(1, opened);
+		view.document.clear();
+		view.linkMenu.overlay.dispatchEvent(new Event(TextContextMenuOverlay.ACTION, false, "reveal"));
+		Assert.equals(1, opened);
+		stage.dispose();
+	}
+	@:access(gx.text._internal.ui.LinkContextMenu)
+	public function testLinkContextMenuActionsAndStaleOwner():Void {
+		var opened = 0, copied = "";
+		var format = new RichTextFormat("_sans", 14);
+		format.url = "https://example.invalid/page?q=1&x=2";
+		var actions = LinkContextMenu.actions(format, "Example", () -> opened++, value -> copied = value);
+		Assert.equals("Open Link", actions[0].label);
+		Assert.equals("Copy Link Address", actions[1].label);
+		Assert.equals(0, opened);
+		actions[1].run(); Assert.equals(format.url, copied);
+		actions[0].run(); Assert.equals(1, opened);
+		format.url = "event:diff-17";
+		actions = LinkContextMenu.actions(format, "Diff", () -> opened++, value -> copied = value);
+		Assert.equals("Open", actions[0].label);
+		Assert.equals("Copy Link Text", actions[1].label);
+		actions[1].run(); Assert.equals("Diff", copied);
+		var stage = new Stage(700, 400), menu = new LinkContextMenu(), valid = true;
+		menu.show(stage, 100, 100, actions, () -> valid);
+		menu.overlay.dispatchEvent(new Event(TextContextMenuOverlay.ACTION, false, "open"));
+		Assert.equals(2, opened);
+		valid = false;
+		menu.overlay.dispatchEvent(new Event(TextContextMenuOverlay.ACTION, false, "open"));
+		Assert.equals(2, opened);
+		menu.hide(); Assert.isNull(menu.overlay);
+		stage.dispose();
+	}
+	public function testLinkLabelSpansFormattingWithoutCopyingNeighboringText():Void {
+		var field = new RichTextField();
+		field.htmlText = '<a href="event:details">Open <b>details</b></a> outside';
+		var bounds = field.getCharBoundaries(1);
+		Assert.equals("Open details", field.getLinkTextAtPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+		bounds = field.getCharBoundaries(field.text.length - 1);
+		Assert.equals("", field.getLinkTextAtPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+		field.dispose();
+	}
 	@:access(gx.text.RichTextField)
 	public function testBareRichTextFieldUsesDefaultBeforeAndOnStage():Void {
 		var field = new RichTextField();
