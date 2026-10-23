@@ -2672,6 +2672,9 @@ class RichTextField extends TextField {
 	private inline function __flushVisualUpdate():Void {
 		__debugVisualFlushCount++;
 		__cancelVisualUpdate();
+		// Caret navigation can scroll the viewport without changing the text.
+		// Resolve that before choosing between a glyph redraw and a caret-only update.
+		__syncLayoutViewport();
 
 		var forceCaretUpdate:Bool = false;
 		if (_layoutDirty || _textVisualDirty) {
