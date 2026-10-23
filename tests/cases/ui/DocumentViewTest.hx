@@ -163,6 +163,34 @@ class DocumentViewTest extends Test {
 		Assert.floatEquals(12, index.total());
 		Assert.equals(1, index.at(3));
 	}
+	public function testSpliceExpandsAndCollapsesInPlace():Void {
+		var format = new RichTextFormat("_sans", 14);
+		var model = new DocumentModel();
+		for (i in 0...5) model.appendText('row $i', format);
+		var scratch = new DocumentModel();
+		scratch.appendText([for (i in 0...300) 'output line $i'].join("\n"), format);
+		Assert.isTrue(scratch.blocks.length > 1);
+		var view = new DocumentView(model);
+		view.setSize(500, 300);
+		view.validate();
+		model.select({block:3, offset:1}, {block:4, offset:2});
+		model.splice(2, 0, scratch.blocks);
+		Assert.equals(5 + scratch.blocks.length, model.blocks.length);
+		Assert.equals("row 1", model.blocks[1].text);
+		Assert.equals("row 2", model.blocks[2 + scratch.blocks.length].text);
+		Assert.equals("row 3", model.blocks[model.anchor.block].text);
+		Assert.equals(2, model.focus.offset);
+		Assert.equals(model.blocks.length, model.heights.length);
+		view.validate();
+		var expanded = model.heights.total();
+		model.splice(2, scratch.blocks.length);
+		Assert.equals(5, model.blocks.length);
+		Assert.equals("row 3", model.blocks[3].text);
+		view.validate();
+		Assert.isTrue(model.heights.total() < expanded);
+		Assert.raises(() -> model.splice(0, 1, [new DocumentBlock([for (_ in 0...2000) "x"].join(""), format)]));
+		view.dispose();
+	}
 	public function testHugeParagraphRetainsTextStylesLinksAndCrossFragmentSelection():Void {
 		var model = new DocumentModel();
 		var text = [for (_ in 0...10000) "abc & def "].join("");

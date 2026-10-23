@@ -39,7 +39,12 @@ scale with the viewport, not history length. This is not a disk-backed, unlimite
 store. Batch bulk changes with `beginUpdate` / `endUpdate` to avoid repeated validation.
 
 Configure a block's style before appending it. To replace content, truncate the tail and
-append replacement blocks in a batch. Each model currently has one view notification callback.
+append replacement blocks in a batch. To change content in the middle, such as expanding or
+collapsing a section, `splice(index, count, blocks)` replaces a range in place: the view
+remeasures the new blocks, and selection positions after the range move with it. A splice
+rebuilds the height index in O(n). Inserted blocks have the same length limit as appended
+ones, so build long text on a scratch model with `appendText` or `appendHtml` and splice in
+its blocks. Each model currently has one view notification callback.
 
 ## Selection and links
 

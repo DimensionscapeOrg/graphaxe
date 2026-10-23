@@ -29,6 +29,9 @@ class DocumentIndex {
 		values.resize(length);
 		tree.resize(length + 1);
 	}
+	/** Replace `count` heights at `index` with `inserted`, rebuilding in O(n). */
+	public function splice(index:Int, count:Int, inserted:Array<Float>):Void
+		reset(values.slice(0, index).concat(inserted).concat(values.slice(index + count)));
 	public function height(index:Int):Float return values[index];
 	public function update(index:Int, height:Float):Void {
 		var delta = height - values[index];

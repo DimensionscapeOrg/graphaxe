@@ -33,6 +33,25 @@ class DocumentModel {
 		anchor = clamp(anchor); focus = clamp(focus);
 		dirty = true; notify();
 	}
+	/**
+		Replaces `count` blocks at `index` with `inserted`, e.g. to expand or collapse a section in place.
+		The view re-measures the new blocks; positions after the range move with it. O(n) in the block count.
+	**/
+	public function splice(index:Int, count:Int, ?inserted:Array<DocumentBlock>):Void {
+		index = Std.int(Math.max(0, Math.min(index, blocks.length)));
+		count = Std.int(Math.max(0, Math.min(count, blocks.length - index)));
+		if (inserted == null) inserted = [];
+		for (block in inserted)
+			if (block.objectFactory == null && block.text.length > MAX_FRAGMENT_LENGTH)
+				throw new gx.errors.ArgumentError("Split large text into bounded fragments first, e.g. with appendText on a scratch model.");
+		blocks = blocks.slice(0, index).concat(inserted).concat(blocks.slice(index + count));
+		heights.splice(index, count, [for (block in inserted) Math.max(1, block.estimatedHeight + block.gap)]);
+		var delta = inserted.length - count;
+		function shift(p:DocumentPosition):DocumentPosition
+			return p.block >= index + count ? {block:p.block + delta, offset:p.offset} : p.block >= index ? {block:index, offset:0} : p;
+		anchor = clamp(shift(anchor)); focus = clamp(shift(focus));
+		dirty = true; notify();
+	}
 	public function clear():Void { truncate(0); }
 	public function clamp(p:DocumentPosition):DocumentPosition {
 		if (blocks.length == 0) return {block:0, offset:0};
