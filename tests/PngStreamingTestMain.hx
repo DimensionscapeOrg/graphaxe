@@ -11,6 +11,7 @@ class PngStreamingTestMain {
 		runner.addCase(new cases.textures.PngTextureRowSourceTest());
 		runner.addCase(new cases.textures.BackgroundPngTest());
 		runner.addCase(new cases.textures.TextureUploadQueueTest());
+		runner.addCase(new cases.textures.TextureRowReloadTest());
 		Report.create(runner); runner.run();
 	}
 }

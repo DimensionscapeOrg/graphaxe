@@ -795,6 +795,41 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#end
 		return data.compressed.family==PackedTextureVariantFamily.BC7 ? blockUploadBC7Supported : blockUploadASTCSupported;
 	}
+	/** Optional optimization for compatible resident compressed originals. Reload recipes remain
+	 * required; disable to profile the bounded source path. Requires the matching Lime binding.
+	 */
+	public var compressedTextureCopiesEnabled:Bool = true;
+	private var copyImageSupported:Bool = false;
+	private var textureCopyCount:Int = 0;
+	private var textureCopiedBytes:Float = 0;
+	public function getTextureCopyCount():Int return textureCopyCount;
+	public function getTextureCopiedBytes():Float return textureCopiedBytes;
+	public function supportsCompressedTextureCopy():Bool return copyImageSupported;
+	private function residentCompressedCopyHandle(data:TextureData,level:Int):TextureHandle {
+		if(!compressedTextureCopiesEnabled || !copyImageSupported || data==null || !data.isCompressed())return null;
+		if(data.borrowedPayload!=null) {
+			if(!data.borrowedPayload.matches())return null;
+			data=data.borrowedPayload.data;
+		}
+		var source=textureHandles.get(data);
+		return source!=null && source.native!=null && !source.uploadPending && source.pixelPreparation==null
+			&& source.sourceRevision==data.contentRevision && source.glTarget==GL.TEXTURE_2D
+			&& source.width==data.width && source.height==data.height && (level==0 || source.hasMipMaps) ? source : null;
+	}
+	private function residentCompressedCopy(data:TextureData,level:Int):Bool return residentCompressedCopyHandle(data,level)!=null;
+	private function copyCompressedArrayRegion(region:gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion,target:TextureHandle):Bool {
+		#if (gx_gl_copy_image && lime_cffi && !macro && (cpp || neko || hl) && !html5)
+		var sourceHandle=residentCompressedCopyHandle(region.data,region.level);if(sourceHandle==null)return false;
+		var source:GLTexture=cast sourceHandle.native,destination:GLTexture=cast target.native,rect=region.rect;
+		if(!GL.copyImageSubData(source,GL.TEXTURE_2D,region.level,0,Std.int(rect.y),0,
+			destination,GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1))return false;
+		var error=GL.getError();
+		if(error!=GL.NO_ERROR) { copyImageSupported=false; return false; }
+		textureCopyCount++;textureCopiedBytes+=region.byteLength;return true;
+		#else
+		return false;
+		#end
+	}
 	public function prepareTextureArray(family:TextureArrayFamily,maxUploadBytes:Int,?deadline:Float):gx.textures.TextureArrayPreparationStep {
 		if(isFrameActive())throw new StateError("Array preparation must occur outside rendering.");
 		if(maxUploadBytes<0)throw new ArgumentError("Array preparation budget must be non-negative.");
@@ -802,7 +837,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		ensureInitialized();
 		if(!supportsTextureArrays())throw new RenderError("Texture arrays are not supported.");
 		if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false);
-		var handle=textureArrayHandles.get(family),allocated:Float=0,uploaded=0;
+		var handle=textureArrayHandles.get(family),allocated:Float=0,uploaded=0,copied=0;
 		if(handle!=null && handle.preparation==null) {
 			var current=handle.layerSources.length==family.layerCount;
 			if(current)for(i in 0...family.layerCount) {
@@ -843,12 +878,20 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var plan=handle.preparation;
 		if(!plan.matches()) { releaseTextureArrayHandle(family);throw new StateError("Array preparation membership or pixels changed."); }
 		bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
-		if(plan.needsReloadBuffer && maxUploadBytes>=plan.minimumRowBytes && arrayReloadBuffer==null)
+		if(plan.needsReloadBuffer && !copyImageSupported && maxUploadBytes>=plan.minimumRowBytes && arrayReloadBuffer==null)
 			arrayReloadBuffer=haxe.io.Bytes.alloc(gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES);
 		var region=nextArrayPreparationRegion(plan,family,maxUploadBytes,deadline);
 		while(region!=null) {
 			var rect=region.rect;
-			if (family.isCompressedFamily()) {
+			if(region.gpuCopy==true) {
+				if(!copyCompressedArrayRegion(region,handle)) {
+					// Retry these unacknowledged rows through the bounded source path. No partial
+					// family is sampled, and failed copies never advance row/revision state.
+					copyImageSupported=false;
+					region=nextArrayPreparationRegion(plan,family,maxUploadBytes-uploaded,deadline);continue;
+				}
+				copied+=region.byteLength;
+			} else if (family.isCompressedFamily()) {
 				var view=UInt8Array.fromBytes(region.bytes,region.byteOffset,region.byteLength);
 				#if (js && html5)
 				GL.compressedTexSubImage3DWEBGL(GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,
@@ -863,16 +906,27 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 			var error=GL.getError();
 			if(error!=GL.NO_ERROR) { releaseTextureArrayHandle(family);throw new RenderError("Array preparation upload failed: "+error); }
-			plan.acknowledge(region);uploaded+=region.byteLength;textureUploadCount++;
+			plan.acknowledge(region);uploaded+=region.byteLength;if(region.gpuCopy!=true)textureUploadCount++;
 			if(plan.layerComplete(region.layer))handle.layerRevisions[region.layer]=region.revision;
 			region=nextArrayPreparationRegion(plan,family,maxUploadBytes-uploaded,deadline);
 		}
 		var complete=plan.complete;
 		if(complete){plan.dispose();handle.preparation=null;}
-		return new gx.textures.TextureArrayPreparationStep(complete,uploaded,allocated);
+		return new gx.textures.TextureArrayPreparationStep(complete,uploaded,allocated,copied);
 	}
 	private function nextArrayPreparationRegion(plan:gx.textures._internal.TextureArrayPreparation,family:TextureArrayFamily,budget:Int,deadline:Null<Float>):gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion {
-		try return plan.next(budget,arrayReloadBuffer,deadline) catch(error:Dynamic){releaseTextureArrayHandle(family);throw error;}
+		try {
+			// Copy selection does not allocate staging or open a recipe. Allocate the shared strip
+			// only if resident-copy selection declined for an actual reloadable layer.
+			var selectCopy=copyImageSupported && compressedTextureCopiesEnabled && family.isCompressedFamily() ? residentCompressedCopy : null;
+			var region=plan.next(budget,arrayReloadBuffer,deadline,selectCopy);
+			if(region==null && plan.needsReloadBuffer && arrayReloadBuffer==null && budget>=plan.minimumRowBytes
+				&& (deadline==null || TimeTools.nowSeconds()<deadline)) {
+				arrayReloadBuffer=haxe.io.Bytes.alloc(gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES);
+				region=plan.next(budget,arrayReloadBuffer,deadline,selectCopy);
+			}
+			return region;
+		} catch(error:Dynamic){releaseTextureArrayHandle(family);throw error;}
 	}
 
 	public function cancelTextureArrayLayerRefresh(data:TextureData):Void {
@@ -7328,6 +7382,13 @@ void main() {
 
 	private function resolveBlockUploadSupport():Void
 	{
+		copyImageSupported=false;
+		#if (gx_gl_copy_image && lime_cffi && !macro && (cpp || neko || hl) && !html5)
+		var copyVersion=~/^\s*(\d+)\.(\d+)/;
+		var copyCore=copyVersion.match(contextVersionSummary) && (Std.parseInt(copyVersion.matched(1))>4
+			|| (Std.parseInt(copyVersion.matched(1))==4 && Std.parseInt(copyVersion.matched(2))>=3));
+		if(copyCore || hasSupportedExtension("GL_ARB_copy_image"))try copyImageSupported=GL.supportsCopyImage() catch(_:Dynamic) {}
+		#end
 		var desktopCore42 = false;
 		immutableTextureStorageSupported = switch (detectedGLProfile)
 		{

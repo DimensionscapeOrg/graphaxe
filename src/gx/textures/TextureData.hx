@@ -36,6 +36,11 @@ class TextureData
 	@:allow(gx.textures.TextureUploadQueue)
 	@:allow(gx.textures.TextureReplica)
 	public var rowSource(default,null):ITextureRowSource;
+	/** Optional immutable borrowed payload identity, not ownership. Lets a render adapter reuse a
+	 * resident original only while the snapshot still matches; reload eligibility remains separate.
+	 */
+	@:allow(gx.textures.TextureReplica)
+	public var borrowedPayload(default,null):TexturePayloadSnapshot;
 	/** Permission for higher-level residency management. GX itself applies no policy. */
 	public var automaticBatching(default, set):Bool = true;
 	private function set_automaticBatching(value:Bool):Bool {
@@ -194,6 +199,7 @@ class TextureData
 		compressed = null;
 		uploadSpec = null;
 		rowSource = null;
+		borrowedPayload = null;
 		renderTarget = null;
 		arrayFamilyLayer = -1;
 		__textureHandle = null;

@@ -20,6 +20,42 @@ import utest.Test;
 
 @:access(gx.textures.TextureData)
 class TextureRowReloadTest extends Test {
+	public function testGpuCopyRegionsDoNotOpenAndCanFallBackWithoutAdvancing():Void {
+		var bytes=Ktx2Fixture.bc7Colors(19,17),description=spec(bytes),opens=0;
+		var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed){opens++;ready(new ReloadInput(bytes));},function()return true);
+		var texture=gpu(description,recipe),replica=new TextureReplica(texture.data),family=new TextureArrayFamily("copy-plan");family.addTexture(replica.texture);
+		Assert.isTrue(replica.texture.data.borrowedPayload==replica.snapshot);
+		var plan=new TextureArrayPreparation(family),rowBytes=description.rowBytes,copy=true;
+		Assert.isNull(plan.next(rowBytes-1,null,null,function(_,_)return true));Assert.equals(0,opens);
+		Assert.isNull(plan.next(rowBytes,null,gx.utils.TimeTools.nowSeconds()-1,function(_,_)return true));
+		var region=plan.next(rowBytes,null,null,function(_,_)return copy);
+		Assert.isTrue(region.gpuCopy);Assert.isNull(region.bytes);Assert.equals(0,opens);Assert.equals(4.,region.rect.height);
+		// A refused native copy is not acknowledged. CPU reload starts at that same row.
+		copy=false;var scratch=Bytes.alloc(rowBytes),fallback=plan.next(rowBytes,scratch,null,function(_,_)return copy);
+		Assert.equals(0.,fallback.rect.y);Assert.equals(1,opens);Assert.isTrue(fallback.gpuCopy!=true);
+		Assert.raises(function()plan.acknowledge(region));plan.acknowledge(fallback);copy=true;
+		var total=rowBytes;
+		while(!plan.complete) {
+			region=plan.next(rowBytes,null,null,function(_,_)return copy);Assert.notNull(region);
+			Assert.equals(total,Std.int(region.rect.y/4)*rowBytes);Assert.isNull(region.bytes);
+			total+=region.byteLength;plan.acknowledge(region);
+		}
+		Assert.equals(description.byteLength,total);Assert.equals(1,opens);Assert.equals(17.,region.rect.bottom);
+		plan.dispose();family.dispose();replica.dispose();Assert.isFalse(texture.data.disposed);texture.dispose();
+	}
+	public function testCopiedMipRowsAndSourceRevocationStayValidated():Void {
+		var texture=Texture.fromKtx2Bytes(Ktx2Fixture.bc7Colors(16,16,5)),replica=new TextureReplica(texture.data),family=new TextureArrayFamily("copy-mips");
+		family.addTexture(replica.texture);var plan=new TextureArrayPreparation(family),levels:Array<Int>=[],total=0;
+		while(!plan.complete){var region=plan.next(64,null,null,function(_,_)return true);levels.push(region.level);total+=region.byteLength;plan.acknowledge(region);}
+		Assert.equals(368,total);Assert.equals(4,levels[levels.length-1]);Assert.isTrue(replica.snapshot.matches());
+		plan.dispose();family.dispose();replica.dispose();texture.dispose();
+		var bytes=Ktx2Fixture.bc7Colors(16,16),description=spec(bytes),valid=true;
+		var recipe=new Ktx2TextureRowSource(description,0,function(ready,failed)throw "must not open",function()return valid);
+		texture=gpu(description,recipe);family=new TextureArrayFamily("copy-revoke");family.addTexture(texture);plan=new TextureArrayPreparation(family);
+		var region=plan.next(64,null,null,function(_,_)return true);valid=false;
+		Assert.raises(function()plan.acknowledge(region));Assert.raises(function()plan.next(64));Assert.isFalse(plan.complete);
+		plan.dispose();family.dispose();texture.dispose();
+	}
 	static function gpu(spec:TextureUploadSpec,recipe:gx.textures.ITextureRowSource):Texture {
 		var data=new TextureData(spec.width,spec.height,null,spec.premultipliedAlpha,null,spec.options());
 		data.uploadOnly=true;data.uploadSpec=spec;data.rowSource=recipe;return new Texture(data);

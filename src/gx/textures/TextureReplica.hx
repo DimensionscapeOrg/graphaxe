@@ -27,6 +27,7 @@ class TextureReplica {
 		texture=source.isCompressed() || source.uploadOnly ? new Texture(new TextureData(source.width,source.height,null,source.premultipliedAlpha,null,options,source.compressed))
 			: Texture.fromPixels(source.width,source.height,source.pixels,options);
 		if(source.uploadOnly){texture.data.uploadOnly=true;texture.data.uploadSpec=source.uploadSpec;texture.data.rowSource=source.rowSource;}
+		if(source.isCompressed())texture.data.borrowedPayload=snapshot;
 		texture.data.automaticBatching=false;
 		revision=source.contentRevision;
 	}

@@ -30,6 +30,7 @@ class TextureArrayPreparation {
 	private var layer:Int=0;
 	private var reader:ITextureRowReader;
 	private var reloadBuffer:Bytes;
+	private var copyRegion:TextureArrayPreparationRegion;
 	private var disposed=false;
 	public function new(family:TextureArrayFamily) {
 		if(family==null || family.width<=0 || family.height<=0 || family.layerCount<=0)
@@ -66,7 +67,10 @@ class TextureArrayPreparation {
 	}
 	public function layerComplete(index:Int):Bool return sources[index]==null || levels[index]>=snapshots[index].specs.length;
 	private function get_complete():Bool { for(i in 0...sources.length)if(!layerComplete(i))return false;return true; }
-	public function next(maxBytes:Int,?staging:Bytes,?deadline:Float):TextureArrayPreparationRegion {
+	/** Optional resident-copy selection supplies metadata only; borrowing/reload eligibility remains
+	 * mandatory. The adapter must submit the copy before acknowledgement, or request CPU rows again.
+	 */
+	public function next(maxBytes:Int,?staging:Bytes,?deadline:Float,?canCopy:(TextureData,Int)->Bool):TextureArrayPreparationRegion {
 		if(disposed)throw new gx.errors.StateError("Array preparation is closed.");
 		if(deadline!=null && gx.utils.TimeTools.nowSeconds()>=deadline)return null;
 		while(layer<rows.length && layerComplete(layer))layer++;
@@ -75,6 +79,13 @@ class TextureArrayPreparation {
 		if(!snapshot.matches())throw new gx.errors.StateError("Array source changed during preparation.");
 		if(maxBytes<spec.rowBytes)return null;
 		var count=Std.int(Math.min(spec.rowCount-row,Math.floor(maxBytes/spec.rowBytes)));
+		copyRegion=null;
+		if(canCopy!=null && canCopy(sources[layer],levels[layer])) {
+			copyRegion={layer:layer,level:levels[layer],data:sources[layer],revision:revisions[layer],
+				rect:new Rectangle(0,row*spec.blockHeight,spec.width,Math.min(count*spec.blockHeight,spec.height-row*spec.blockHeight)),
+				bytes:null,byteOffset:0,byteLength:count*spec.rowBytes,blockRows:count,gpuCopy:true};
+			return copyRegion;
+		}
 		var bytes=snapshot.bytes.length>0 ? snapshot.bytes[levels[layer]] : null,offset=row*spec.rowBytes;
 		if(snapshot.rowSource!=null && sources[layer].uploadOnly) {
 			if(staging==null || staging.length>RELOAD_STAGING_BYTES || staging.length<spec.rowBytes)return null;
@@ -108,22 +119,26 @@ class TextureArrayPreparation {
 		if(disposed || region==null || layer>=sources.length || layerComplete(layer)) throw new gx.errors.StateError("Invalid array preparation acknowledgement.");
 		var snapshot=snapshots[layer],spec=snapshot.specs[levels[layer]],rect=region.rect;
 		var reload=snapshot.rowSource!=null && sources[layer].uploadOnly;
+		var copy=region.gpuCopy==true;
 		if(!snapshot.matches() || region.layer!=layer || region.level!=levels[layer] || region.data!=sources[layer] || region.revision!=revisions[layer]
-			|| region.bytes!=(reload ? reloadBuffer : snapshot.bytes[levels[layer]]) || region.byteOffset!=(reload ? 0 : rows[layer]*spec.rowBytes)
+			|| (copy ? region!=copyRegion || region.bytes!=null || region.byteOffset!=0
+				: region.bytes!=(reload ? reloadBuffer : snapshot.bytes[levels[layer]]) || region.byteOffset!=(reload ? 0 : rows[layer]*spec.rowBytes))
 			|| region.blockRows<=0 || region.blockRows>spec.rowCount-rows[layer] || region.byteLength!=region.blockRows*spec.rowBytes
 			|| rect==null || rect.x!=0 || rect.y!=rows[layer]*spec.blockHeight || rect.width!=spec.width
 			|| rect.height!=Math.min(region.blockRows*spec.blockHeight,spec.height-rect.y))
 			throw new gx.errors.StateError("Invalid array preparation acknowledgement.");
 		rows[layer]+=region.blockRows;
+		copyRegion=null;
 		if(rows[layer]==snapshots[layer].specs[levels[layer]].rowCount) {
 			if(reader!=null){reader.close();reader=null;}reloadBuffer=null;
 			levels[layer]++;if(!layerComplete(layer))rows[layer]=0;
 		}
 	}
 	/** Cancels owned input, including asynchronous late delivery, never the producer recipe. */
-	public function dispose():Void {if(reader!=null)reader.close();reader=null;reloadBuffer=null;disposed=true;}
+	public function dispose():Void {if(reader!=null)reader.close();reader=null;reloadBuffer=null;copyRegion=null;disposed=true;}
 }
 typedef TextureArrayPreparationRegion = {
 	var layer:Int; var level:Int; var data:TextureData; var revision:Int; var rect:Rectangle;
 	var bytes:Bytes; var byteOffset:Int; var byteLength:Int; var blockRows:Int;
+	var ?gpuCopy:Bool;
 };
