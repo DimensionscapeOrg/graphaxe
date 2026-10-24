@@ -201,6 +201,19 @@ Watch `jugglerUs`, `movieClipUs`, and `enterFrameUs` when:
 - the frame is heavy even though draw calls look stable
 - animation logic or scene updates are getting expensive
 
+## Idle Windows: Skip Unchanged Frames
+
+By default a window draws and presents every frame, even when nothing on screen changed. For apps that are
+mostly still (tools, editors, chat clients) that is wasted work: a desktop chat window measured about a
+quarter of a CPU core while idle. Turn on `runtime.skipUnchangedFrames` and Graphaxe draws a frame only when
+the stage was invalidated, a render texture was drawn, or the window was exposed, restored, resized or
+focused; otherwise it leaves the last frame on screen. Updates, timers, tweens and input still run every
+frame, so anything that changes the display list still shows on the next frame. As a safety net a frame is
+presented at least every `runtime.unchangedFrameKeepAlive` seconds (1 by default). Call
+`runtime.requestPresent()` when something outside the display list changes what should be on screen.
+
+In the chat window above, idle CPU dropped from about 22% to under 5% of a core.
+
 ## Real Optimization Levers
 
 In this codebase, the biggest levers tend to be:

@@ -903,6 +903,10 @@ class Window extends EventDispatcher
 		nativeWindow.onRenderContextLost.add(onWindowRenderContextLost);
 		nativeWindow.onRenderContextRestored.add(onWindowRenderContextRestored);
 		nativeWindow.onResize.add(onWindowResize);
+		for (signal in [nativeWindow.onExpose, nativeWindow.onRestore, nativeWindow.onMaximize, nativeWindow.onFocusIn, nativeWindow.onActivate])
+			if (signal != null) signal.add(onWindowNeedsPresent);
+		nativeWindow.onResize.add(onWindowResizeNeedsPresent);
+		if (nativeWindow.onRenderContextRestored != null) nativeWindow.onRenderContextRestored.add(onWindowContextNeedsPresent);
 		__attachHtml5DropBridge();
 	}
 
@@ -928,6 +932,10 @@ class Window extends EventDispatcher
 		nativeWindow.onRenderContextLost.remove(onWindowRenderContextLost);
 		nativeWindow.onRenderContextRestored.remove(onWindowRenderContextRestored);
 		nativeWindow.onResize.remove(onWindowResize);
+		for (signal in [nativeWindow.onExpose, nativeWindow.onRestore, nativeWindow.onMaximize, nativeWindow.onFocusIn, nativeWindow.onActivate])
+			if (signal != null) signal.remove(onWindowNeedsPresent);
+		nativeWindow.onResize.remove(onWindowResizeNeedsPresent);
+		if (nativeWindow.onRenderContextRestored != null) nativeWindow.onRenderContextRestored.remove(onWindowContextNeedsPresent);
 		__detachHtml5DropBridge();
 	}
 
@@ -1343,6 +1351,22 @@ class Window extends EventDispatcher
 	}
 	#end
 
+	/** The window's contents may be gone or stale (exposed, restored, resized): draw the next frame. */
+	private function onWindowNeedsPresent():Void
+	{
+		if (runtime != null) runtime.requestPresent();
+	}
+
+	private function onWindowResizeNeedsPresent(_:Int, _:Int):Void
+	{
+		onWindowNeedsPresent();
+	}
+
+	private function onWindowContextNeedsPresent(_:LimeRenderContext):Void
+	{
+		onWindowNeedsPresent();
+	}
+
 	private function onWindowRender(context:LimeRenderContext):Void
 	{
 		runManagedHostCallback(function()
@@ -1359,6 +1383,12 @@ class Window extends EventDispatcher
 				if (runtime == null || runtime.faulted) return;
 				if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 				mainLoopDriver.advanceFromPresentationTick(runtime);
+				// An unchanged frame is neither drawn nor presented when the app opts in (GraphaxeRuntime.skipUnchangedFrames).
+				if (!runtime.needsFrame())
+				{
+					nativeWindow.onRender.cancel();
+					return;
+				}
 				runtime.render(createHostTransform(), config.autoClear);
 			}
 			catch (error:Dynamic)

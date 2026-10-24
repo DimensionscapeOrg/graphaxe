@@ -159,6 +159,20 @@ class GraphaxeRuntime extends EventDispatcher
 
 	/** Enables per-update timing counters in {@link lastUpdateMetrics}. */
 	public var updateMetricsEnabled:Bool = false;
+
+	/**
+	 * Skips drawing and presenting a frame when nothing changed since the last one presented: the stage was not
+	 * invalidated, no render texture was drawn and no window event asked for a frame. The window keeps showing
+	 * the last frame. Updates, timers and input still run every frame. Off by default; apps that are mostly
+	 * still (tools, editors, chat clients) turn it on so an idle window stops redrawing at the frame rate.
+	 */
+	public var skipUnchangedFrames:Bool = false;
+
+	/** With {@link skipUnchangedFrames}, a frame is still presented at least this often (seconds). */
+	public var unchangedFrameKeepAlive:Float = 1.0;
+
+	private var presentRequested:Bool = true;
+	private var lastPresentedAt:Float = 0.0;
 	/** Optional coarse work sampling, independent of detailed telemetry. Null avoids its clocks. */
 	public var workObserver(default, set):IRuntimeWorkObserver;
 	private var pendingUpdateMilliseconds:Float = 0;
@@ -459,6 +473,23 @@ class GraphaxeRuntime extends EventDispatcher
 	 * @param allowRetainedReuse If `true`, Graphaxe may reuse retained renderer state when safe.
 	 * @return Render statistics for the draw.
 	 */
+	/** Makes the next frame draw and present even if nothing changed (a window exposed, restored or resized). */
+	public function requestPresent():Void
+	{
+		presentRequested = true;
+	}
+
+	/**
+	 * Whether the coming frame has to be drawn: always, unless {@link skipUnchangedFrames} is on and nothing
+	 * changed since the last frame presented.
+	 */
+	public function needsFrame():Bool
+	{
+		if (!skipUnchangedFrames || presentRequested || renderTexturesDirtySinceLastRender || stage == null) return true;
+		if (@:privateAccess stage._renderDirty) return true;
+		return TimeTools.nowSeconds() - lastPresentedAt >= unchangedFrameKeepAlive;
+	}
+
 	public function render(?hostTransform:Matrix, ?clear:Bool, allowRetainedReuse:Bool = true):RenderStats
 	{
 		if (disposed || faulted) return new RenderStats();
@@ -468,6 +499,8 @@ class GraphaxeRuntime extends EventDispatcher
 		if(observer!=null)observer.renderStarting(pendingUpdateMilliseconds,mainLoopProfile==MainLoopProfile.UNCAPPED ? 0 : targetFrameRate);
 		pendingUpdateMilliseconds=0;
 		renderFrameIndex++;
+		presentRequested = false;
+		lastPresentedAt = TimeTools.nowSeconds();
 		mainRenderWorkActive = true;
 		try
 		{

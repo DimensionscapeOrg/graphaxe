@@ -102,8 +102,19 @@ class GraphaxeApplication extends Application
 		}
 	}
 
+	public override function onWindowExpose():Void
+	{
+		if (runtime != null) runtime.requestPresent();
+	}
+
+	public override function onWindowRestore():Void
+	{
+		if (runtime != null) runtime.requestPresent();
+	}
+
 	public override function onWindowResize(width:Int, height:Int):Void
 	{
+		if (runtime != null) runtime.requestPresent(); // the window's contents may be stale: draw the next frame
 		runManagedHostCallback(function()
 		{
 			if (runtime == null || runtime.faulted) return;
@@ -187,6 +198,7 @@ class GraphaxeApplication extends Application
 
 	public override function onRenderContextRestored(context:RenderContext):Void
 	{
+		if (runtime != null) runtime.requestPresent(); // the window's contents may be stale: draw the next frame
 		runManagedHostCallback(function()
 		{
 			if (runtime == null || runtime.faulted) return;
@@ -237,6 +249,12 @@ class GraphaxeApplication extends Application
 				updateViewport();
 				if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 				mainLoopDriver.advanceFromPresentationTick(runtime);
+				// An unchanged frame is neither drawn nor presented when the app opts in (GraphaxeRuntime.skipUnchangedFrames).
+				if (!runtime.needsFrame())
+				{
+					if (window != null) window.onRender.cancel();
+					return;
+				}
 				runtime.render(createHostTransform(), config.autoClear);
 			}
 			catch (error:Dynamic)
@@ -424,6 +442,7 @@ class GraphaxeApplication extends Application
 
 	public override function onWindowActivate():Void
 	{
+		if (runtime != null) runtime.requestPresent(); // the window's contents may be stale: draw the next frame
 		runManagedHostCallback(function()
 		{
 			if (runtimeWindow != null)
@@ -436,6 +455,7 @@ class GraphaxeApplication extends Application
 
 	public override function onWindowFocusIn():Void
 	{
+		if (runtime != null) runtime.requestPresent(); // the window's contents may be stale: draw the next frame
 		runManagedHostCallback(function()
 		{
 			if (runtimeWindow != null)
