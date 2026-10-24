@@ -41,6 +41,9 @@ the toggle. Query after context initialization. Context recreation resolves capa
   region. A rejected native copy disables the optimization for that context generation and retries
   the same unacknowledged rows from retained blocks or the bounded source recipe. An upload failure
   still retires the partial generation normally. Nothing samples an incomplete array.
+- A prepared array with no ready transfer region (sub-row allowance, pending source, or a yielded
+  deadline) does not bind its texture, change unpack alignment or drain driver errors. CPU source
+  polling and validation can still run; zero transfer bytes are not a claim of zero CPU work.
 
 The driver calls are ordered on the same GL context. No scheduling work, texture ownership or
 engine promotion policy is moved into Lime. The binding follows
@@ -56,6 +59,7 @@ checks native linear/sRGB five-level BC7 chains, NPOT edge blocks, byte quotas, 
 resident fallback without implicit upload, and controlled GL rejection/retry. GXE's
 `StreamedTextureResidencyGpuOracle.runCopies` checks GPU-only source streams through promotion,
 recovery, compaction and cancellation. Readbacks belong to these correctness tests, not production.
+`TextureArrayDeadlineGpuOracle` also checks that a sub-row allowance leaves GL unpack state unchanged.
 
 This is not a cross-driver certification or an assertion that driver calls cannot block. Byte quotas
 and deadline checks bound submitted work, not the duration of an indivisible GL operation.

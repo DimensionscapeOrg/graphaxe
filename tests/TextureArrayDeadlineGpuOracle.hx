@@ -34,6 +34,14 @@ class TextureArrayDeadlineGpuOracle {
 				check(!step.complete && step.allocatedBytes==bytes && step.uploadedBytes==0,"allocation remains its own indivisible acknowledgement");
 				step=gl.prepareTextureArray(family,65536,TimeTools.nowSeconds()-1);
 				check(!step.complete && step.allocatedBytes==0 && step.uploadedBytes==0,"expired upload deadline preserves partial storage");
+				// A sub-row allowance cannot transfer anything. It must not touch driver state
+				// while the scheduler is waiting for enough work budget.
+				var alignment:Dynamic=lime.graphics.opengl.GL.getParameter(lime.graphics.opengl.GL.UNPACK_ALIGNMENT);
+				lime.graphics.opengl.GL.pixelStorei(lime.graphics.opengl.GL.UNPACK_ALIGNMENT,8);
+				step=gl.prepareTextureArray(family,63);
+				var untouched=lime.graphics.opengl.GL.getParameter(lime.graphics.opengl.GL.UNPACK_ALIGNMENT)==8;
+				lime.graphics.opengl.GL.pixelStorei(lime.graphics.opengl.GL.UNPACK_ALIGNMENT,alignment);
+				check(!step.complete && step.uploadedBytes==0 && step.allocatedBytes==0 && untouched,"sub-row preparation yields without changing GL unpack state");
 				var uploaded=0;
 				for(i in 0...100) {
 					step=gl.prepareTextureArray(family,64,TimeTools.nowSeconds()+1);uploaded+=step.uploadedBytes;

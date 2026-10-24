@@ -877,10 +877,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 		var plan=handle.preparation;
 		if(!plan.matches()) { releaseTextureArrayHandle(family);throw new StateError("Array preparation membership or pixels changed."); }
-		bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
 		if(plan.needsReloadBuffer && !copyImageSupported && maxUploadBytes>=plan.minimumRowBytes && arrayReloadBuffer==null)
 			arrayReloadBuffer=haxe.io.Bytes.alloc(gx.textures._internal.TextureArrayPreparation.RELOAD_STAGING_BYTES);
 		var region=nextArrayPreparationRegion(plan,family,maxUploadBytes,deadline);
+		// A short allowance, pending input or expired deadline can yield no rows. Do not
+		// synchronize driver state until there is an actual transfer to submit.
+		if(region!=null) {
+			bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);drainGlErrors();
+		}
 		while(region!=null) {
 			var rect=region.rect;
 			if(region.gpuCopy==true) {
