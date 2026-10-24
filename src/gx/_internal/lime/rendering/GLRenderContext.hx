@@ -930,13 +930,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			// A driver name can be expensive. Retain it unpublished rather than starting
 			// storage after the caller's cooperative deadline has already elapsed.
 			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
+			// Error state and bindings are context-global, not durable preparation progress.
+			// Keep precheck/setup/storage/verification together: yielding after a slow error
+			// query would repeat it on every frame and can starve allocation indefinitely.
 			phase=ZONE_ARRAY_PRECHECK;Profile.begin(phase);drainGlErrors();Profile.end(phase);phase=0;
-			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
 			phase=ZONE_ARRAY_SETUP;Profile.begin(phase);
 			bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
 			configureArrayTextureSampling(family.width,family.height,family.mipMapping,false);
 			Profile.end(phase);phase=0;
-			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
 			phase=ZONE_ARRAY_STORAGE;Profile.begin(phase);
 			if(family.isCompressedFamily()) {
 				GL.texStorage3D(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount,family.compressedInternalFormat,family.width,family.height,family.layerCount);

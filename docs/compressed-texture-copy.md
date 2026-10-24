@@ -37,10 +37,12 @@ the toggle. Query after context initialization. Context recreation resolves capa
 - Allocation remains a separate preparation step. Every copied byte consumes the existing logical
   transfer quota (`uploadedBytes`); `copiedBytes` is the GPU-copy subset, not an extra allowance.
   Copy calls/bytes have separate GL counters; they do not increment CPU upload-call counters.
-- GL allocation checks the cooperative deadline after texture-name creation, error pre-checks and
-  sampler setup. If one exhausts the deadline, it retains the unpublished name and frozen plan and
+- GL allocation checks the cooperative deadline after texture-name creation. If it exhausts the
+  deadline, it retains the unpublished name and frozen plan and
   returns `allocationPending=true`, with zero allocated/transfer bytes. Retry the same family;
-  storage allocation and verification remain indivisible. Cancellation, source changes and context
+  error pre-checks, binding/sampler setup, storage allocation and verification remain indivisible.
+  Error/binding state is context-global, so yielding within this transaction could repeat a slow
+  pre-check indefinitely under concurrent rendering. Cancellation, source changes and context
   loss retire a name-only handle just like a partial generation. No pending handle is sampleable.
 - Copy selection opens no input and allocates no reload strip. Missing residency falls back per
   region. A rejected native copy disables the optimization for that context generation and retries
