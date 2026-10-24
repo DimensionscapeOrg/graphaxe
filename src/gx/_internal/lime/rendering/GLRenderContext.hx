@@ -64,6 +64,7 @@ import gx.textures.TextureData;
 import gx.textures.TextureSmoothing;
 import gx.utils.Color;
 import gx.utils.TimeTools;
+import gx.telemetry.Profile;
 import gx.video.NativeVideo;
 import gx.video.Video;
 import gx.video._internal.NativeVideoBackend;
@@ -73,6 +74,15 @@ import gx.video._internal.NativeVideoRenderSelector;
 
 class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
+	private static final ZONE_ARRAY_ALLOCATION=Profile.zone("texture.array.allocate");
+	private static final ZONE_ARRAY_VALIDATE=Profile.zone("texture.array.validate");
+	private static final ZONE_ARRAY_CREATE=Profile.zone("texture.array.create");
+	private static final ZONE_ARRAY_PRECHECK=Profile.zone("texture.array.precheck");
+	private static final ZONE_ARRAY_SETUP=Profile.zone("texture.array.setup");
+	private static final ZONE_ARRAY_STORAGE=Profile.zone("texture.array.storage");
+	private static final ZONE_ARRAY_VERIFY=Profile.zone("texture.array.verify");
+	private static final ZONE_ARRAY_ERRORS=Profile.zone("texture.array.errors");
+	private static final ZONE_ARRAY_REGISTER=Profile.zone("texture.array.register");
 	public var batchShaderObserver:gx.rendering.IBatchShaderObserver;
 	/** Successful standard-batch lazy/prepared creations; not all backend shaders. */
 	public var batchShaderCompilations(default,null):Int=0;
@@ -847,33 +857,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			if(current)return new gx.textures.TextureArrayPreparationStep(true);
 			releaseTextureArrayHandle(family);handle=null;
 		}
-		if(handle==null) {
-			var plan=new gx.textures._internal.TextureArrayPreparation(family);
-			for (data in plan.sources) if (data!=null && !supportsTextureArraySource(data))
-				throw new RenderError("Staged array source is unsupported for this format/layout/transport.");
-			if(maxUploadBytes<plan.minimumRowBytes)return new gx.textures.TextureArrayPreparationStep(false);
-			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false);
-			var nativeTexture=GL.createTexture();drainGlErrors();
-			bindTexture0(nativeTexture,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
-			configureArrayTextureSampling(family.width,family.height,family.mipMapping,false);
-			if (family.isCompressedFamily()) {
-				GL.texStorage3D(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount,family.compressedInternalFormat,family.width,family.height,family.layerCount);
-				GL.texParameteri(GL.TEXTURE_2D_ARRAY,GL.TEXTURE_MAX_LEVEL,family.compressedMipLevelCount-1);
-			} else glTexImage3DCompat(GL.TEXTURE_2D_ARRAY,0,getArrayTextureInternalFormat(),family.width,family.height,family.layerCount,0,GL.RGBA,GL.UNSIGNED_BYTE,null);
-			var error=GL.getError();
-			if (error==GL.NO_ERROR && family.isCompressedFamily()) {
-				var immutable:Dynamic=GL.getTexParameter(GL.TEXTURE_2D_ARRAY,0x912F);
-				if (immutable!=true && immutable!=1) error=GL.INVALID_OPERATION;
-			}
-			if(error!=GL.NO_ERROR) { GL.deleteTexture(nativeTexture);invalidateRenderStateCache();throw new RenderError("Array preparation allocation failed: "+error); }
-			handle=createTextureHandle(nativeTexture,family.width,family.height,family.mipMapping,false,false,GL.TEXTURE_2D_ARRAY,family.layerCount);
-			handle.preparation=plan;handle.layerSources=plan.sources.copy();
-			handle.layerRevisions=[for(_ in plan.sources)-1];textureArrayHandles.set(family,handle);
-			for(data in plan.sources)if(data!=null)data.__registerContext(this);
-			allocated=plan.byteLength;
-			textureMemory.set(handle,1,allocated);
-			// Allocation and transfer are deliberately separate scheduling units.
-			return new gx.textures.TextureArrayPreparationStep(false,0,allocated);
+		if(handle==null || handle.preparationStoragePending) {
+			Profile.begin(ZONE_ARRAY_ALLOCATION);
+			var step:gx.textures.TextureArrayPreparationStep;
+			try step=allocatePreparedTextureArray(family,maxUploadBytes,deadline,handle)
+			catch(error:Dynamic){Profile.end(ZONE_ARRAY_ALLOCATION);throw error;}
+			Profile.end(ZONE_ARRAY_ALLOCATION);return step;
 		}
 		var plan=handle.preparation;
 		if(!plan.matches()) { releaseTextureArrayHandle(family);throw new StateError("Array preparation membership or pixels changed."); }
@@ -917,6 +906,55 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var complete=plan.complete;
 		if(complete){plan.dispose();handle.preparation=null;}
 		return new gx.textures.TextureArrayPreparationStep(complete,uploaded,allocated,copied);
+	}
+	private function allocatePreparedTextureArray(family:TextureArrayFamily,maxUploadBytes:Int,deadline:Null<Float>,handle:TextureHandle):gx.textures.TextureArrayPreparationStep {
+		var phase=ZONE_ARRAY_VALIDATE;
+		Profile.begin(phase);
+		try {
+			var plan=handle!=null ? handle.preparation : new gx.textures._internal.TextureArrayPreparation(family);
+			if(handle!=null && (plan==null || !plan.matches()))throw new StateError("Array allocation membership or pixels changed.");
+			for(data in plan.sources)if(data!=null && !supportsTextureArraySource(data))
+				throw new RenderError("Staged array source is unsupported for this format/layout/transport.");
+			Profile.end(phase);phase=0;
+			if(maxUploadBytes<plan.minimumRowBytes || (deadline!=null && TimeTools.nowSeconds()>=deadline))return new gx.textures.TextureArrayPreparationStep(false,0,0,0,handle!=null);
+			if(handle==null) {
+				phase=ZONE_ARRAY_CREATE;Profile.begin(phase);
+				var nativeTexture=GL.createTexture();
+				Profile.end(phase);phase=ZONE_ARRAY_REGISTER;Profile.begin(phase);
+				if(nativeTexture==null)throw new RenderError("Array preparation could not create a texture.");
+				handle=createTextureHandle(nativeTexture,family.width,family.height,family.mipMapping,false,false,GL.TEXTURE_2D_ARRAY,family.layerCount);
+				handle.preparation=plan;handle.preparationStoragePending=true;handle.layerSources=plan.sources.copy();handle.layerRevisions=[for(_ in plan.sources)-1];
+				textureArrayHandles.set(family,handle);for(data in plan.sources)if(data!=null)data.__registerContext(this);
+				textureMemory.set(handle,1,0);Profile.end(phase);phase=0;
+			}
+			// A driver name can be expensive. Retain it unpublished rather than starting
+			// storage after the caller's cooperative deadline has already elapsed.
+			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
+			phase=ZONE_ARRAY_PRECHECK;Profile.begin(phase);drainGlErrors();Profile.end(phase);phase=0;
+			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
+			phase=ZONE_ARRAY_SETUP;Profile.begin(phase);
+			bindTexture0(cast handle.native,false,GL.TEXTURE_2D_ARRAY);GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
+			configureArrayTextureSampling(family.width,family.height,family.mipMapping,false);
+			Profile.end(phase);phase=0;
+			if(deadline!=null && TimeTools.nowSeconds()>=deadline)return new gx.textures.TextureArrayPreparationStep(false,0,0,0,true);
+			phase=ZONE_ARRAY_STORAGE;Profile.begin(phase);
+			if(family.isCompressedFamily()) {
+				GL.texStorage3D(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount,family.compressedInternalFormat,family.width,family.height,family.layerCount);
+				GL.texParameteri(GL.TEXTURE_2D_ARRAY,GL.TEXTURE_MAX_LEVEL,family.compressedMipLevelCount-1);
+			} else glTexImage3DCompat(GL.TEXTURE_2D_ARRAY,0,getArrayTextureInternalFormat(),family.width,family.height,family.layerCount,0,GL.RGBA,GL.UNSIGNED_BYTE,null);
+			Profile.end(phase);phase=ZONE_ARRAY_ERRORS;Profile.begin(phase);
+			var error=GL.getError();
+			Profile.end(phase);phase=ZONE_ARRAY_VERIFY;Profile.begin(phase);
+			if(error==GL.NO_ERROR && family.isCompressedFamily()) {
+				var immutable:Dynamic=GL.getTexParameter(GL.TEXTURE_2D_ARRAY,0x912F);
+				if(immutable!=true && immutable!=1)error=GL.INVALID_OPERATION;
+			}
+			if(error!=GL.NO_ERROR)throw new RenderError("Array preparation allocation failed: "+error);
+			Profile.end(phase);phase=ZONE_ARRAY_REGISTER;Profile.begin(phase);
+			handle.preparationStoragePending=false;textureMemory.set(handle,1,plan.byteLength);Profile.end(phase);phase=0;
+			// Allocation and transfer remain separate scheduling units.
+			return new gx.textures.TextureArrayPreparationStep(false,0,plan.byteLength);
+		} catch(error:Dynamic){if(phase!=0)Profile.end(phase);releaseTextureArrayHandle(family);invalidateRenderStateCache();throw error;}
 	}
 	private function nextArrayPreparationRegion(plan:gx.textures._internal.TextureArrayPreparation,family:TextureArrayFamily,budget:Int,deadline:Null<Float>):gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion {
 		try {

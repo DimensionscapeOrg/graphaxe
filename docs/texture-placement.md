@@ -263,6 +263,18 @@ windows withheld, preserving their earlier conservative contract. Profiles are e
 complete pressure windows; no rich metadata allocations or UV scans occur without the rich hook.
 GXE interprets these observations and chooses representations separately.
 
+## Staged allocation deadlines
+
+For whole-array staged preparation, `ITextureArrayPreparationContext.prepareTextureArray` can yield
+after native name/setup work but before storage exists. Such a `TexturePreparationStep` has
+`allocationPending=true`, zero `allocatedBytes` and zero `uploadedBytes`; it is not complete. Keep the
+caller-owned reservation and retry the same frozen family outside rendering. Successful verified
+storage is acknowledged once, separately from later row transfers. The GL adapter retains the name,
+not a ready-to-sample texture. Cancellation and context/source invalidation dispose it normally.
+Deadlines are cooperative: even texture-name creation can block, and neither this yield nor byte
+quotas impose a hard duration on an individual driver operation. No policy or preallocation pool is
+added to GX.
+
 ## In-place layer refresh
 
 `ITextureArrayRefreshContext` is a separate optional capability implemented by the GL context.

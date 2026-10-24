@@ -19,6 +19,8 @@ class TextureHandle
 	public var regionalUploadBytes:Float = 0;
 	/** Non-null only while explicit row preparation has not completed. */
 	public var preparation:gx.textures._internal.TextureArrayPreparation;
+	/** Explicit array preparation owns a texture name but has not allocated/verified storage yet. */
+	public var preparationStoragePending:Bool = false;
 	/** Single-page explicit preparation; ordinary sampling must not implicitly finish it. */
 	public var pixelPreparation:gx.textures._internal.TexturePixelPreparation;
 	/** Source-backed upload is incomplete; sampling must never implicitly complete it. */

@@ -37,6 +37,11 @@ the toggle. Query after context initialization. Context recreation resolves capa
 - Allocation remains a separate preparation step. Every copied byte consumes the existing logical
   transfer quota (`uploadedBytes`); `copiedBytes` is the GPU-copy subset, not an extra allowance.
   Copy calls/bytes have separate GL counters; they do not increment CPU upload-call counters.
+- GL allocation checks the cooperative deadline after texture-name creation, error pre-checks and
+  sampler setup. If one exhausts the deadline, it retains the unpublished name and frozen plan and
+  returns `allocationPending=true`, with zero allocated/transfer bytes. Retry the same family;
+  storage allocation and verification remain indivisible. Cancellation, source changes and context
+  loss retire a name-only handle just like a partial generation. No pending handle is sampleable.
 - Copy selection opens no input and allocates no reload strip. Missing residency falls back per
   region. A rejected native copy disables the optimization for that context generation and retries
   the same unacknowledged rows from retained blocks or the bounded source recipe. An upload failure
@@ -60,6 +65,15 @@ resident fallback without implicit upload, and controlled GL rejection/retry. GX
 `StreamedTextureResidencyGpuOracle.runCopies` checks GPU-only source streams through promotion,
 recovery, compaction and cancellation. Readbacks belong to these correctness tests, not production.
 `TextureArrayDeadlineGpuOracle` also checks that a sub-row allowance leaves GL unpack state unchanged.
+It covers name-only resume, cancellation, eager pixel invalidation, independent stale-plan rejection
+and context-generation recovery without relying on a driver call being slow enough to cross a deadline.
+
+With `-D telemetry`, existing profiler zones split `texture.array.allocate` into `validate`, `create`,
+`precheck`, `setup`, `storage`, `errors`, `verify` and `register` children. These are CPU wall scopes,
+not GPU timings; the enclosing scope includes the children. Registration may occur twice in a call
+(name ownership, then verified storage accounting). Calls compile out without telemetry. GXE's
+`TextureArrayAllocationProfile` repeats raw and compressed allocation over real render frames and
+checks zone balance on successful, yielding and throwing paths.
 
 This is not a cross-driver certification or an assertion that driver calls cannot block. Byte quotas
 and deadline checks bound submitted work, not the duration of an indivisible GL operation.
