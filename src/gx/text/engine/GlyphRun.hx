@@ -367,7 +367,9 @@ abstract GlyphRun(GlyphRunStruct) {
 			this.width += advance;
 		}
 		_rebuildRawCharBoundaryPositions();
-		_rebuildCompiledCharBoundaryPositions();
+		// Built on first use (getCompiledXAtCharOffset): only the compiled metrics model reads them, and building
+		// them decomposes the whole font, which takes seconds for a large symbol or CJK font.
+		this.compiledCharBoundaryPositions = null;
 		this.version++;
 	}
 
@@ -386,7 +388,9 @@ abstract GlyphRun(GlyphRunStruct) {
 			this.width += advance;
 		}
 		_rebuildRawCharBoundaryPositions();
-		_rebuildCompiledCharBoundaryPositions();
+		// Built on first use (getCompiledXAtCharOffset): only the compiled metrics model reads them, and building
+		// them decomposes the whole font, which takes seconds for a large symbol or CJK font.
+		this.compiledCharBoundaryPositions = null;
 		this.version++;
 	}
 

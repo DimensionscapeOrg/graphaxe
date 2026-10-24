@@ -52,8 +52,9 @@ class ListItemRenderer<T> extends Button
 	{
 		super.draw();
 
-		var theme = getCurrentTheme();
-		if (theme == null) theme = Theme.current;
+		// The theme's solid texture batches with its other skins, but only a renderer that uses a theme needs it:
+		// asking an unapplied theme builds its whole skin atlas (the default theme's takes ~150 ms) for a white pixel.
+		var theme = appliedThemeValue;
 		var solidTexture = theme != null ? theme.getSolidTexture(runtime) : Texture.sharedWhitePixel();
 		if (stateOverlay.texture != solidTexture)
 		{
