@@ -171,8 +171,27 @@ class GraphaxeRuntime extends EventDispatcher
 	/** With {@link skipUnchangedFrames}, a frame is still presented at least this often (seconds). */
 	public var unchangedFrameKeepAlive:Float = 1.0;
 
+	/**
+	 * With {@link skipUnchangedFrames}, the frame rate the application drops to while this runtime's window is idle:
+	 * no input for {@link idleFrameRateDelay} seconds and nothing animating (changes presented on back-to-back
+	 * frames). Input, an animation or {@link requestPresent} restores the full rate at once. A caret blink or a
+	 * clock that changes a few times a second keeps the idle rate. 0 (the default) never lowers it. Lime's frame
+	 * rate belongs to the application, so only the main window's runtime paces it.
+	 */
+	public var idleFrameRate:Float = 0.0;
+
+	/** Seconds without input or animation before {@link idleFrameRate} applies. */
+	public var idleFrameRateDelay:Float = 1.0;
+
 	private var presentRequested:Bool = true;
 	private var lastPresentedAt:Float = 0.0;
+	private var keepAliveFrame:Bool = false;
+	private var lastInputAt:Float = 0.0;
+	private var lastChangeAt:Float = 0.0;
+	private var lastAnimatedAt:Float = 0.0;
+	/** Called on input and present requests, so an idle-paced window returns to its full frame rate at once. */
+	@:allow(gx._internal.lime)
+	private var wakeListener:Void->Void;
 	/** Optional coarse work sampling, independent of detailed telemetry. Null avoids its clocks. */
 	public var workObserver(default, set):IRuntimeWorkObserver;
 	private var pendingUpdateMilliseconds:Float = 0;
@@ -465,18 +484,11 @@ class GraphaxeRuntime extends EventDispatcher
 		Profile.end(ZONE_UPDATE);
 	}
 
-	/**
-	 * Renders the current stage.
-	 *
-	 * @param hostTransform Optional transform applied from the host view into the render target.
-	 * @param clear Optional explicit clear flag. `null` uses {@link GraphaxeConfig.autoClear}.
-	 * @param allowRetainedReuse If `true`, Graphaxe may reuse retained renderer state when safe.
-	 * @return Render statistics for the draw.
-	 */
 	/** Makes the next frame draw and present even if nothing changed (a window exposed, restored or resized). */
 	public function requestPresent():Void
 	{
 		presentRequested = true;
+		if (wakeListener != null) wakeListener();
 	}
 
 	/**
@@ -487,9 +499,46 @@ class GraphaxeRuntime extends EventDispatcher
 	{
 		if (!skipUnchangedFrames || presentRequested || renderTexturesDirtySinceLastRender || stage == null) return true;
 		if (@:privateAccess stage._renderDirty) return true;
-		return TimeTools.nowSeconds() - lastPresentedAt >= unchangedFrameKeepAlive;
+		keepAliveFrame = TimeTools.nowSeconds() - lastPresentedAt >= unchangedFrameKeepAlive;
+		return keepAliveFrame;
 	}
 
+	/** Whether the window can run at {@link idleFrameRate}: no recent input and nothing animating. */
+	@:allow(gx._internal.lime)
+	private function idleForFramePacing():Bool
+	{
+		if (!skipUnchangedFrames || idleFrameRate <= 0.0) return false;
+		var now = TimeTools.nowSeconds();
+		return now - lastInputAt >= idleFrameRateDelay && now - lastAnimatedAt >= idleFrameRateDelay;
+	}
+
+	/** Records a presented frame: a change unless only the keep-alive asked for it. */
+	private function notePresented(now:Float):Void
+	{
+		if (!keepAliveFrame)
+		{
+			// two changes closer than one and a half idle frames apart: something is animating
+			if (idleFrameRate > 0.0 && now - lastChangeAt < Math.max(0.15, 1.5 / idleFrameRate)) lastAnimatedAt = now;
+			lastChangeAt = now;
+		}
+		keepAliveFrame = false;
+	}
+
+	@:allow(gx.runtime.Window)
+	private function noteInput():Void
+	{
+		lastInputAt = TimeTools.nowSeconds();
+		if (wakeListener != null) wakeListener();
+	}
+
+	/**
+	 * Renders the current stage.
+	 *
+	 * @param hostTransform Optional transform applied from the host view into the render target.
+	 * @param clear Optional explicit clear flag. `null` uses {@link GraphaxeConfig.autoClear}.
+	 * @param allowRetainedReuse If `true`, Graphaxe may reuse retained renderer state when safe.
+	 * @return Render statistics for the draw.
+	 */
 	public function render(?hostTransform:Matrix, ?clear:Bool, allowRetainedReuse:Bool = true):RenderStats
 	{
 		if (disposed || faulted) return new RenderStats();
@@ -501,6 +550,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderFrameIndex++;
 		presentRequested = false;
 		lastPresentedAt = TimeTools.nowSeconds();
+		notePresented(lastPresentedAt);
 		mainRenderWorkActive = true;
 		try
 		{
@@ -1382,6 +1432,7 @@ class GraphaxeRuntime extends EventDispatcher
 			cancelled:Bool = false):Void
 	{
 		if (disposed || faulted) return;
+		noteInput();
 		updateModifierState(shiftKey, ctrlKey, altKey, commandKey);
 		if (deviceType == PointerDeviceType.MOUSE)
 		{
@@ -1431,6 +1482,7 @@ class GraphaxeRuntime extends EventDispatcher
 			?ctrlKey:Null<Bool>, ?altKey:Null<Bool>, ?commandKey:Null<Bool>):Void
 	{
 		if (disposed || faulted) return;
+		noteInput();
 		var resolvedShift = shiftKey != null ? shiftKey : shiftKeyDown;
 		var resolvedCtrl = ctrlKey != null ? ctrlKey : ctrlKeyDown;
 		var resolvedAlt = altKey != null ? altKey : altKeyDown;
@@ -1896,6 +1948,7 @@ class GraphaxeRuntime extends EventDispatcher
 	public function handleKey(keyCode:Int, isDown:Bool, shiftKey:Bool = false, ctrlKey:Bool = false, altKey:Bool = false, commandKey:Bool = false):KeyboardEvent
 	{
 		if (disposed || faulted) return null;
+		noteInput();
 		updateModifierState(shiftKey, ctrlKey, altKey, commandKey);
 		pointerProcessor.setModifierState(shiftKey, ctrlKey, altKey, commandKey);
 		var keyboardEvent = new KeyboardEvent(isDown ? KeyboardEvent.KEY_DOWN : KeyboardEvent.KEY_UP, keyCode, shiftKey, ctrlKey, altKey, commandKey);

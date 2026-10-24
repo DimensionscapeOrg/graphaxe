@@ -662,6 +662,8 @@ class Window extends EventDispatcher
 		listenerSet.onKeyDown = onKeyDown;
 		listenerSet.onNativeTextInput = function(text:String):Void
 		{
+			// committed text (an IME, the emoji picker) can arrive without a key event; it is input all the same
+			if (runtime != null) runtime.noteInput();
 			if (shouldSuppressCommittedTextInput(text))
 			{
 				suppressedTextInputKeyCode = null;
@@ -683,7 +685,14 @@ class Window extends EventDispatcher
 		};
 		nativeWindow.onKeyDown.add(listenerSet.onNativeKeyDown);
 		textInputListeners.push(listenerSet);
+		if (!nativeWindow.onTextEdit.has(onWindowTextEdit)) nativeWindow.onTextEdit.add(onWindowTextEdit);
 		nativeWindow.textInputEnabled = textInputListeners.length > 0;
+	}
+
+	/** An IME composition changed: input, so an idle-paced window returns to its full frame rate. */
+	private function onWindowTextEdit(text:String, start:Int, length:Int):Void
+	{
+		if (runtime != null) runtime.noteInput();
 	}
 
 	/**
@@ -722,6 +731,7 @@ class Window extends EventDispatcher
 			}
 			if (textInputListeners.length == 0) textInputListeners = null;
 		}
+		if (textInputListeners == null) nativeWindow.onTextEdit.remove(onWindowTextEdit);
 		nativeWindow.textInputEnabled = textInputListeners != null && textInputListeners.length > 0;
 	}
 

@@ -47,6 +47,7 @@ class GraphaxeApplication extends Application
 	private var projectAssetCatalog:AssetCatalog;
 	private var activeMouseButton:Int = 0;
 	private var mouseIsDown:Bool = false;
+	private var framePacer:IdleFramePacer;
 	private var mainLoopDriver:MainLoopDriver;
 	private var managedWindowCloseHandlers:IntMap<Void->Void> = new IntMap();
 	private var managedHtml5DropAttached:Bool = false;
@@ -253,9 +254,10 @@ class GraphaxeApplication extends Application
 				if (!runtime.needsFrame())
 				{
 					if (window != null) window.onRender.cancel();
-					return;
 				}
-				runtime.render(createHostTransform(), config.autoClear);
+				else runtime.render(createHostTransform(), config.autoClear);
+				if (runtime.idleFrameRate > 0.0 && window != null && framePacer == null) framePacer = new IdleFramePacer(runtime, window);
+				if (framePacer != null) framePacer.frameDone();
 			}
 			catch (error:Dynamic)
 			{
@@ -721,6 +723,11 @@ class GraphaxeApplication extends Application
 
 	private function disposeGraphaxe():Void
 	{
+		if (framePacer != null)
+		{
+			framePacer.dispose();
+			framePacer = null;
+		}
 		detachManagedHtml5DropBridge();
 
 		if (runtimeWindow != null)

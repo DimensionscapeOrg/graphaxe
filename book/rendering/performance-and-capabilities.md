@@ -214,6 +214,17 @@ presented at least every `runtime.unchangedFrameKeepAlive` seconds (1 by default
 
 In the chat window above, idle CPU dropped from about 22% to under 5% of a core.
 
+What is left is the main loop itself: updates, timers and event polling still run at the frame rate. Set
+`runtime.idleFrameRate` (10, say) and the application drops to that rate once the window has had no input
+for `runtime.idleFrameRateDelay` seconds (1 by default) and nothing is animating. A change presented on
+back-to-back frames counts as an animation; a caret blink or a clock that changes a few times a second does
+not. Input, `requestPresent()` or an animation restores the full rate at once: raising Lime's frame rate
+makes the next frame due immediately, so a woken window answers without waiting out an idle frame. Timers
+and work polled from the main loop run at the idle rate while it lasts. Lime's frame rate belongs to the
+application, so only the main window's runtime paces it.
+
+In the same chat window this took idle CPU from 3-4% to under 1% of a core.
+
 ## Real Optimization Levers
 
 In this codebase, the biggest levers tend to be:
