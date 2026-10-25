@@ -11,6 +11,9 @@ class MeshProgramHandle
 	public var positionLocation:Int = -1;
 	public var program(default, null):GLProgram;
 	public var samplerLocations(default, null):Array<GLUniformLocation>;
+	/** Built-in sampler uniform cache; external state invalidation changes its revision. */
+	public var samplerStateRevision:Int = -1;
+	public var activeSamplerCount:Int = 0;
 	public var selectorLocation:Int = -1;
 	public var secondarySelectorLocation:Int = -1;
 	public var texCoordLocation:Int = -1;

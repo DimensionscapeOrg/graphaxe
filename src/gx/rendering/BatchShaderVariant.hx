@@ -1,6 +1,7 @@
 package gx.rendering;
 
-/** Exact standard 2D batch transport; excludes custom materials, SDF and filters.
+/** Standard 2D batch transport and required sampler count; excludes custom materials, SDF and filters.
+ * A backend may satisfy multiple counts with one compatible program capacity.
  * `fastQuad` describes the separate standalone quad shader and is valid only for SINGLE/1.
  */
 class BatchShaderVariant {

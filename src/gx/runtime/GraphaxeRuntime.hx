@@ -203,15 +203,41 @@ class GraphaxeRuntime extends EventDispatcher
 
 	private var context:RenderContext;
 	private var textureUploadQueue:gx.textures.TextureUploadQueue;
+	private var initializingTextureUploads:Bool = false;
+	/** Optional defaults copied only by streams constructed without explicit options.
+	 * Null preserves standalone GX defaults. Existing streams are never reconfigured.
+	 */
+	public var textureStreamDefaults:gx.textures.TextureStreamOptions;
 	/** Shared, lazily created strip-upload owner. Advanced before each main render; no GXE policy. */
 	public var textureUploads(get, never):gx.textures.TextureUploadQueue;
 	private function get_textureUploads():gx.textures.TextureUploadQueue
 	{
+		return initializeTextureUploads();
+	}
+	/** Installs the shared queue once. The factory is called only if no queue exists;
+	 * ownership transfers to this runtime, including disposal. No replacement of live
+	 * leases, no implicit worker or loading policy. Custom factories run outside rendering.
+	 */
+	public function initializeTextureUploads(?factory:Void->gx.textures.TextureUploadQueue):gx.textures.TextureUploadQueue
+	{
 		if (disposed || faulted) throw new StateError("Runtime is unavailable for texture uploads.");
 		if (textureUploadQueue == null)
-			textureUploadQueue = new gx.textures.TextureUploadQueue(
-				function() return Std.isOfType(context, gx.rendering.ITextureUploadContext) ? cast context : null,
-				isRenderScopeActive, function() { if (window != null) window.activate(); });
+		{
+			if (initializingTextureUploads) throw new StateError("Reentrant texture upload initialization.");
+			if (factory != null && (isRenderScopeActive() || explicitRenderDepth > 0 || renderFrameActive || mainRenderWorkActive))
+				throw new StateError("Initialize texture uploads outside rendering.");
+			initializingTextureUploads = true;
+			try
+			{
+				var queue = factory != null ? factory() : new gx.textures.TextureUploadQueue(
+					function() return Std.isOfType(context, gx.rendering.ITextureUploadContext) ? cast context : null,
+					isRenderScopeActive, function() { if (window != null) window.activate(); });
+				if (queue == null) throw new gx.errors.ArgumentError("Texture upload queue factory returned null.");
+				if (disposed || faulted) { queue.dispose(); throw new StateError("Runtime became unavailable during upload initialization."); }
+				textureUploadQueue = queue; initializingTextureUploads = false;
+			}
+			catch (error:Dynamic) { initializingTextureUploads = false; throw error; }
+		}
 		return textureUploadQueue;
 	}
 	@:allow(gx.textures.TextureStream)

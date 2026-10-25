@@ -42,6 +42,7 @@ import gx.rendering.GraphicsProfile;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
 import gx.rendering.RenderProgramKeyTools;
+import gx.rendering._internal.SamplerProgramCapacity;
 import gx.rendering.RenderPhaseMetrics;
 import gx.rendering.RenderTarget;
 import gx.rendering.SamplerState;
@@ -104,9 +105,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if(variant.fastQuad)return simpleQuadProgram!=null;
 		return switch(variant.mode) {
 			case SINGLE: program!=null;
-			case MULTI_SAMPLER: multiSamplerPrograms.exists(variant.samplers);
+			case MULTI_SAMPLER: multiSamplerPrograms.exists(SamplerProgramCapacity.resolve(variant.samplers, maxBatchTextureSlots));
 			case TEXTURE_ARRAY: arrayProgram!=null;
-			case MULTI_ARRAY_SAMPLER: multiArraySamplerPrograms.exists(variant.samplers);
+			case MULTI_ARRAY_SAMPLER: multiArraySamplerPrograms.exists(SamplerProgramCapacity.resolve(variant.samplers, maxBatchTextureSlots));
 		};
 	}
 	public function prepareBatchShader(variant:gx.rendering.BatchShaderVariant):Bool {
@@ -267,6 +268,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var msaaRenderTargetsSupported:Bool = false;
 	private var maxMsaaSamples:Int = 1;
 	private var multiSamplerPrograms:IntMap<MeshProgramHandle> = new IntMap();
+	private var batchSamplerStateRevision:Int = 0;
 	private var multiArraySamplerPrograms:IntMap<MeshProgramHandle> = new IntMap();
 	private var particleMultiSamplerPrograms:IntMap<ParticleProgramHandle> = new IntMap();
 	private var particleArrayProgram:ParticleProgramHandle;
@@ -501,6 +503,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function invalidateRenderStateCache():Void
 	{
+		batchSamplerStateRevision++;
 		activeVertexBuffer = null;
 		activeCustomVertexAttributeLocations.resize(0);
 		activeSelectorBuffer = null;
@@ -3332,6 +3335,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			GL.uniform1i(programHandle.samplerLocations[index], index);
 			GL.uniform1f(programHandle.texturePmaLocations[index], texture.data.premultipliedAlpha ? 1.0 : 0.0);
 		}
+		resetUnusedBatchSamplers(programHandle, activeTextureCount);
 		if (profilingEnabled)
 		{
 			frameMetrics.textureBindUs += nowUs() - textureBindStartUs;
@@ -3440,6 +3444,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			GL.uniform1i(programHandle.samplerLocations[index], index);
 			GL.uniform1f(programHandle.texturePmaLocations[index], family != null && family.premultipliedAlpha ? 1.0 : 0.0);
 		}
+		resetUnusedBatchSamplers(programHandle, activeTextureCount);
 		if (profilingEnabled)
 		{
 			frameMetrics.textureBindUs += nowUs() - textureBindStartUs;
@@ -8382,9 +8387,22 @@ void main() {
 		return output;
 	}
 
+	private function resetUnusedBatchSamplers(handle:MeshProgramHandle, activeCount:Int):Void
+	{
+		// A smaller batch can reuse this program after a wider one. Every active
+		// sampler uniform must still name a valid unit, even if its branch is not
+		// selected by this draw. Unit zero has a live texture of the right target.
+		var previousCount = handle.samplerStateRevision == batchSamplerStateRevision
+			? handle.activeSamplerCount : handle.samplerLocations.length;
+		for (index in activeCount...previousCount)
+			GL.uniform1i(handle.samplerLocations[index], 0);
+		handle.activeSamplerCount = activeCount;
+		handle.samplerStateRevision = batchSamplerStateRevision;
+	}
+
 	private function getMultiSamplerProgram(textureCount:Int):MeshProgramHandle
 	{
-		var resolvedCount = textureCount < 2 ? 2 : (textureCount > maxBatchTextureSlots ? maxBatchTextureSlots : textureCount);
+		var resolvedCount = SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots);
 		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchShaderUsed(TextureBatchMode.MULTI_SAMPLER,resolvedCount);
 		var handle = multiSamplerPrograms.get(resolvedCount);
 		if (handle != null) return handle;
@@ -8415,7 +8433,7 @@ void main() {
 
 	private function getMultiArraySamplerProgram(textureCount:Int):MeshProgramHandle
 	{
-		var resolvedCount = textureCount < 2 ? 2 : (textureCount > maxBatchTextureSlots ? maxBatchTextureSlots : textureCount);
+		var resolvedCount = SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots);
 		if(batchShaderObserver!=null && isFrameActive())batchShaderObserver.batchShaderUsed(TextureBatchMode.MULTI_ARRAY_SAMPLER,resolvedCount);
 		var handle = multiArraySamplerPrograms.get(resolvedCount);
 		if (handle != null) return handle;

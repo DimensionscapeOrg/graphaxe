@@ -56,7 +56,8 @@ class TextureStream extends EventDispatcher
 	{
 		super();
 		this.assetManager = assetManager;
-		this.options = options != null ? options.clone() : new TextureStreamOptions();
+		var defaults = options != null ? options : (runtime != null ? runtime.textureStreamDefaults : null);
+		this.options = defaults != null ? defaults.clone() : new TextureStreamOptions();
 		this.runtime = runtime;
 		this.entries = new Map();
 		this.entryIds = [];

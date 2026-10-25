@@ -5,18 +5,34 @@ standard 2D batch requirements can use the optional
 `gx.rendering.IBatchShaderPreparationContext` capability. It does not extend the
 mandatory `RenderContext` contract or impose an engine scheduling policy.
 
-`BatchShaderVariant` describes an exact transport:
+`BatchShaderVariant` describes a transport and its required sampler count:
 
 | Mode | Samplers |
 | --- | --- |
 | `SINGLE` | 1 |
-| `MULTI_SAMPLER` | Exact count, at least 2 |
+| `MULTI_SAMPLER` | Required count, at least 2 |
 | `TEXTURE_ARRAY` | 1 array |
-| `MULTI_ARRAY_SAMPLER` | Exact array count, at least 2 |
+| `MULTI_ARRAY_SAMPLER` | Required array count, at least 2 |
 
 Descriptions are immutable, validated and independent of native program handles.
 They do not describe SDF text, custom materials, filters, render-target presentation
-or 3D shaders. A sampler count of three does not prepare the two-sampler program.
+or 3D shaders. Keys retain the requested count, independently of how the backend
+stores compatible programs.
+
+The GL backend groups the two multi-sampler transports into capacities 2, 4, 8,
+and so on, capped at the active texture-slot limit. With an eight-slot limit,
+requests for three and four samplers share a four-sampler program; five through
+eight share an eight-sampler program. With a six-slot limit, five and six share
+a six-sampler terminal program. Preparing three does not prepare two. Readiness
+still checks the request's transport and capability limits before cache lookup;
+a wider cached program cannot make an unsupported request ready.
+
+This reduces duplicate built-in programs without adding an automatic warmup policy.
+Single-texture, single-array, standalone quad, SDF, custom-material, particle and
+Vulkan paths are unchanged. Draws still submit only their live textures. Unused
+sampler uniforms alias valid unit zero after narrower draws or render-state
+invalidation, avoiding stale units from previous wider batches. Stable widths
+do not repeat those unused-uniform resets.
 
 Rich texture-pressure observations carry `TextureBatchCapabilities.standardBatchShaders`.
 The batcher sets this only for the exact standard `Material` path; SDF/custom paths
@@ -48,8 +64,8 @@ if (Std.isOfType(context, IBatchShaderPreparationContext)) {
 Preparation must run outside all render/capture scopes with the owning window/context
 current. GX rejects preparation while this context is rendering; orchestration
 across runtimes is the caller's responsibility. Preparation may perform normal
-context initialization first, then creates only the requested missing standard
-variant through the same cache as drawing. It returns false for unsupported
+context initialization first, then creates the compatible missing standard
+program through the same cache as drawing. It returns false for unsupported
 variants, performs no draws or source texture uploads, and is idempotent.
 The context owns programs; generation invalidation removes readiness. A failed
 compile/link is not cached, and compile-source shader objects are released after
@@ -57,14 +73,15 @@ successful linking or failure.
 
 ## Optional observation
 
-`batchShaderObserver` receives the exact mode/count used during rendering and the
-CPU duration of newly compiled standard variants. Hooks must not mutate GPU state
+`batchShaderObserver` receives the selected mode/program capacity during rendering
+(not the live texture count) and the CPU duration of newly compiled standard
+programs. Hooks must not mutate GPU state
 or trigger preparation during a callback. They may record bounded descriptions
 for later work. Consumers replacing a hook should chain/restore the previous hook
 without overriding later callers. GX installs no observer or background policy;
 without an observer it does not collect compile durations.
 
-`batchShaderCompilations` counts successful standard variant creations;
+`batchShaderCompilations` counts successful standard program creations;
 `shaderProgramCompilations` counts successful context program creations including
 capability probes. Both are cumulative diagnostic counters, not GPU timings,
 program memory estimates or a count of currently resident programs.
@@ -76,5 +93,7 @@ guarantee all deferred driver work has completed. Declaring requirements before
 reveal avoids those exact lazy compile/link calls on first draw; it is not a general
 hitch-free-startup guarantee. Undeclared variants retain the normal lazy path.
 Native tests cover actual program reuse, pixels, generation invalidation, source
-shader cleanup and active-scope rejection. WebGL typechecking is not browser or
-cross-device execution certification.
+shader cleanup and active-scope rejection. `SamplerProgramWebGlTest` exercises
+real WebGL/WebGL2 contexts when available, including narrower draws, mixed alpha
+conventions and external-state invalidation. This is not cross-device execution
+certification; first use of a new capacity can still link synchronously.
