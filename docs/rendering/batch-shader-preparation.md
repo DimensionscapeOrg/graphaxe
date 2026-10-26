@@ -28,11 +28,17 @@ still checks the request's transport and capability limits before cache lookup;
 a wider cached program cannot make an unsupported request ready.
 
 This reduces duplicate built-in programs without adding an automatic warmup policy.
-Single-texture, single-array, standalone quad, SDF, custom-material, particle and
-Vulkan paths are unchanged. Draws still submit only their live textures. Unused
+Single-texture, single-array, standalone quad, custom-material, particle and
+Vulkan paths are unchanged by this preparation capability. Draws still submit only their live textures. Unused
 sampler uniforms alias valid unit zero after narrower draws or render-state
 invalidation, avoiding stale units from previous wider batches. Stable widths
 do not repeat those unused-uniform resets.
+
+Built-in SDF/MSDF multi-sampler draws also reuse compatible capacity buckets
+internally, while preserving their effect and source-sampling contracts. This does
+not add SDF descriptions to `BatchShaderVariant` or expose SDF/filter preparation.
+See [UI shader reuse validation](ui-shader-reuse-validation-2026-11-03.md) for the
+separate lazy-path changes and pixel controls.
 
 Rich texture-pressure observations carry `TextureBatchCapabilities.standardBatchShaders`.
 The batcher sets this only for the exact standard `Material` path; SDF/custom paths

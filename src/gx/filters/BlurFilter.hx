@@ -246,11 +246,6 @@ private class BlurPassFilter extends FragmentFilter
 		parameters = new BlurPassParameters();
 	}
 
-	public override function getProgramKey():String
-	{
-		return super.getProgramKey() + ":" + (horizontal ? "h" : "v");
-	}
-
 	public override function getUniforms():Array<FilterUniform>
 	{
 		var parameters = computeParameters();

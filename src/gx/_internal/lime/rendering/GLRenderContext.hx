@@ -2525,7 +2525,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var vertices = filteredQuadVertices;
 		if (filterProgram.usesUnitQuadVertex)
 		{
-			ensureSimpleQuadInitialized();
+			ensureSimpleQuadGeometryInitialized();
 		}
 		else
 		{
@@ -2949,6 +2949,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		uploadSharedBatchGeometry(vertices, vertexCount, indices, indexCount, quadCount, usesCanonicalIndices, VertexDataFormat.STANDARD.stride);
 		uploadSelectorData(textureInfo.selectorData, textureInfo.selectorCount);
+		resetUnusedBatchSamplers(programHandle, activeTextureCount);
 		configureDistanceFieldAttributesWithSelector(programHandle);
 		configureSourceSampling(programHandle, textureInfo, vertexCount);
 		applyDistanceFieldUniforms(programHandle, material, materialScale, material.texture != null ? material.texture : textures[0]);
@@ -4177,7 +4178,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private function ensureSimpleQuadInitialized():Void
 	{
 		ensureSimpleQuadProgramInitialized();
+		ensureSimpleQuadGeometryInitialized();
+	}
 
+	/** Filters share unit-quad geometry, not the ordinary quad program. */
+	private function ensureSimpleQuadGeometryInitialized():Void
+	{
 		if (simpleQuadVertexBuffer != null) return;
 
 		simpleQuadVertexBuffer = GL.createBuffer();
@@ -8636,7 +8642,8 @@ void main() {
 	}
 	private function getDistanceFieldProgram(mode:TextureBatchMode, distanceMode:String, multiChannel:Bool, textureCount:Int, sourceSampling:Bool = false):DistanceFieldProgramHandle
 	{
-		var resolvedTextureCount = textureCount < 1 ? 1 : textureCount;
+		var resolvedTextureCount = mode == TextureBatchMode.MULTI_SAMPLER
+			? SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots) : textureCount < 1 ? 1 : textureCount;
 		var key = RenderProgramKeyTools.getDistanceFieldProgramKey(mode, distanceMode, multiChannel, resolvedTextureCount, arrayShaderFlavor) + (sourceSampling ? ":source-sampling" : "");
 		var handle = distanceFieldPrograms.get(key);
 		if (handle != null) return handle;

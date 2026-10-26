@@ -63,6 +63,20 @@ class FilterProgramTest extends Test
 		Assert.floatEquals(1.0, kernelSum(new GlowFilter().singlePass), 0.0001);
 	}
 
+	public function testBlurAxesShareProgramButKeepIndependentUniforms():Void
+	{
+		var blur = new BlurFilter();
+		Assert.equals(blur.horizontalPass.getProgramKey(), blur.verticalPass.getProgramKey());
+		Assert.equals(blur.horizontalPass.getVertexShaderSource(), blur.verticalPass.getVertexShaderSource());
+		Assert.equals(blur.horizontalPass.getFragmentShaderSource(), blur.verticalPass.getFragmentShaderSource());
+		blur.horizontalPass.setPassSize(64, 32); blur.verticalPass.setPassSize(64, 32);
+		var horizontal = blur.horizontalPass.getUniforms()[0].values;
+		var vertical = blur.verticalPass.getUniforms()[0].values;
+		Assert.isTrue(horizontal[0] > 0 && horizontal[1] == 0);
+		Assert.isTrue(vertical[0] == 0 && vertical[1] > 0);
+		blur.dispose();
+	}
+
 	// Adds up the tap weights in main(): every statement there that ends in "* <number>;" is one tap.
 	static function kernelSum(filter:FragmentFilter):Float
 	{
