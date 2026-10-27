@@ -151,6 +151,7 @@ class Window extends EventDispatcher
 	public var parkOnClose:Bool = false;
 
 	private var disposed:Bool = false;
+	private var nativeCloseDispatching:Bool = false;
 	private var desktopDisplayModeValue:DisplayMode;
 	private var exclusiveDisplayModeValue:DisplayMode;
 	private var html5ManagedDropAttached:Bool = false;
@@ -926,7 +927,14 @@ class Window extends EventDispatcher
 		if (nativeWindow == null) return;
 
 		nativeWindow.onActivate.remove(onWindowActivate);
-		nativeWindow.onClose.remove(onWindowClose);
+		if (nativeCloseDispatching)
+		{
+			// Lime dispatches over its live listener array. Removing this listener here
+			// skips the following application cleanup, leaving a closed host registered.
+			var closingHost = nativeWindow;
+			queueDeferredHostAction(function() closingHost.onClose.remove(onWindowClose));
+		}
+		else nativeWindow.onClose.remove(onWindowClose);
 		nativeWindow.onDeactivate.remove(onWindowDeactivate);
 		nativeWindow.onFocusIn.remove(onWindowFocusIn);
 		nativeWindow.onFocusOut.remove(onWindowFocusOut);
@@ -1104,7 +1112,9 @@ class Window extends EventDispatcher
 
 			dispatchEventWith(Event.CLOSE);
 			activate(true);
+			nativeCloseDispatching = true;
 			dispose();
+			nativeCloseDispatching = false;
 		});
 	}
 

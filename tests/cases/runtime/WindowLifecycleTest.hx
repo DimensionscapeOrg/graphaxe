@@ -24,8 +24,33 @@ import utest.Test;
  */
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx.runtime.Window)
+@:access(lime.ui.Window)
 class WindowLifecycleTest extends Test
 {
+	public function testNativeCloseDoesNotSkipLimeApplicationCleanup():Void
+	{
+		var host = Type.createEmptyInstance(lime.ui.Window);
+		host.id = -1;
+		// No native host or graphics context: exercise Lime's real listener dispatch.
+		for (name in ["onActivate", "onClose", "onDeactivate", "onFocusIn", "onFocusOut",
+			"onKeyDown", "onKeyUp", "onLeave", "onMouseDown", "onMouseMove", "onMouseUp",
+			"onMouseWheel", "onDropFile", "onRender", "onRenderContextLost", "onRenderContextRestored", "onResize"])
+			Reflect.setField(host, name, new lime.app.Event<Void->Void>());
+		var window = createDetachedWindow();
+		window.nativeWindow = host;
+		window.nativeCloseDispatching = false;
+		host.onClose.add(window.onWindowClose);
+		var applicationRemovedHost = false;
+		host.onClose.add(function() applicationRemovedHost = true, false, -10000);
+
+		host.onClose.dispatch();
+
+		Assert.isTrue(window.disposed);
+		Assert.isTrue(applicationRemovedHost);
+		Window.flushDeferredHostActions();
+		Assert.isFalse(host.onClose.has(window.onWindowClose));
+	}
+
 	// Managed-window wrapper in its pre-native state, as during deferred creation.
 	static function createDetachedWindow():Window
 	{
