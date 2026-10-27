@@ -7,13 +7,13 @@ changing source ownership, publication, deadlines or byte allowances.
 
 ## Enabling
 
-Build with `-D gx_gl_copy_image` and a Lime build providing `GL.supportsCopyImage` and
-`GL.copyImageSubData`, including the matching native library. Without the define GX builds
+Build with `-D gx_gl_copy_image` and a Lime build providing `GL.copyImageSubData`, including
+the matching native library. Without the define GX builds
 against older Lime versions and retains its bounded upload/reload implementation. The native
 binding is required only for this opt-in build; it is not shipped in GX's native library.
 
-At runtime the adapter requires desktop OpenGL 4.3 or `GL_ARB_copy_image`, a resolved native
-entry point, and compressed array storage support. Browser, GLES, Vulkan and builds without
+At runtime the adapter requires desktop OpenGL 4.3 or `GL_ARB_copy_image`, and compressed array
+storage support. Browser, GLES, Vulkan and builds without
 native CFFI keep the existing path. They are not made capable by the define.
 
 `GLRenderContext.compressedTextureCopiesEnabled` defaults to true; set it false to compare
@@ -55,8 +55,8 @@ the toggle. Query after context initialization. Context recreation resolves capa
 The driver calls are ordered on the same GL context. No scheduling work, texture ownership or
 engine promotion policy is moved into Lime. The binding follows
 [ARB_copy_image](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_copy_image.txt): callers must
-check context support, completeness, format compatibility and block alignment. Its boolean return
-only acknowledges availability/submission; GL errors still determine success.
+check context support, completeness, format compatibility and block alignment, and GL errors
+determine success.
 
 ## Validation
 

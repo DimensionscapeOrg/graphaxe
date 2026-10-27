@@ -862,8 +862,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#if (gx_gl_copy_image && lime_cffi && !macro && (cpp || neko || hl) && !html5)
 		var sourceHandle=residentCompressedCopyHandle(region.data,region.level);if(sourceHandle==null)return false;
 		var source:GLTexture=cast sourceHandle.native,destination:GLTexture=cast target.native,rect=region.rect;
-		if(!GL.copyImageSubData(source,GL.TEXTURE_2D,region.level,0,Std.int(rect.y),0,
-			destination,GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1))return false;
+		GL.copyImageSubData(source,GL.TEXTURE_2D,region.level,0,Std.int(rect.y),0,
+			destination,GL.TEXTURE_2D_ARRAY,region.level,0,Std.int(rect.y),region.layer,Std.int(rect.width),Std.int(rect.height),1);
 		var error=GL.getError();
 		if(error!=GL.NO_ERROR) { copyImageSupported=false; return false; }
 		textureCopyCount++;textureCopiedBytes+=region.byteLength;return true;
@@ -7469,7 +7469,7 @@ void main() {
 		var copyVersion=~/^\s*(\d+)\.(\d+)/;
 		var copyCore=copyVersion.match(contextVersionSummary) && (Std.parseInt(copyVersion.matched(1))>4
 			|| (Std.parseInt(copyVersion.matched(1))==4 && Std.parseInt(copyVersion.matched(2))>=3));
-		if(copyCore || hasSupportedExtension("GL_ARB_copy_image"))try copyImageSupported=GL.supportsCopyImage() catch(_:Dynamic) {}
+		copyImageSupported=copyCore || hasSupportedExtension("GL_ARB_copy_image");
 		#end
 		var desktopCore42 = false;
 		immutableTextureStorageSupported = switch (detectedGLProfile)
