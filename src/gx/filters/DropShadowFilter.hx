@@ -52,6 +52,16 @@ class DropShadowFilter extends FragmentFilter
 	}
 
 	/** @inheritDoc */
+	public override function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		syncInternalFilters(false);
+		var result = _blur > 0.0 ? blurFilter.getShaderVariants() : [];
+		// process() sets only layer 1; layer 0 is supplied as the ordinary input.
+		result.push(compositeFilter.shaderVariantForLayers(2));
+		return result;
+	}
+
+	/** @inheritDoc */
 	public override function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
 	{
 		syncInternalFilters(false);

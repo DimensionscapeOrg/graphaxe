@@ -89,6 +89,15 @@ class GlowFilter extends FragmentFilter
 	}
 
 	/** @inheritDoc */
+	public override function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		if (!FilterSettings.useMultiPass) return singlePass.getShaderVariants();
+		blurFilter.blurX = blurX;
+		blurFilter.blurY = blurY;
+		return blurFilter.getShaderVariants().concat([gx.rendering.UiShaderVariant.filterPass(compositePass, 2)]);
+	}
+
+	/** @inheritDoc */
 	public override function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
 	{
 		var scaleFactor = runtime != null && runtime.config != null ? runtime.config.contentScaleFactor : 1.0;

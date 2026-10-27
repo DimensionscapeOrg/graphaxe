@@ -36,7 +36,8 @@ do not repeat those unused-uniform resets.
 
 Built-in SDF/MSDF multi-sampler draws also reuse compatible capacity buckets
 internally, while preserving their effect and source-sampling contracts. This does
-not add SDF descriptions to `BatchShaderVariant` or expose SDF/filter preparation.
+not add SDF descriptions to `BatchShaderVariant`. SDF/filter preparation uses the
+separate optional [UI shader capability](ui-shader-preparation.md).
 See [UI shader reuse validation](ui-shader-reuse-validation-2026-11-03.md) for the
 separate lazy-path changes and pixel controls.
 

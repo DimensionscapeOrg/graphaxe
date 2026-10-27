@@ -45,6 +45,15 @@ class FilterChain extends FragmentFilter
 	}
 
 	/** @inheritDoc */
+	public override function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		var result:Array<gx.rendering.UiShaderVariant> = [];
+		for (filter in filters) result = result.concat(filter.getShaderVariants());
+		// Empty chains do no processing, but can use the base direct-pass path.
+		return filters.length == 0 ? super.getShaderVariants() : result;
+	}
+
+	/** @inheritDoc */
 	public override function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
 	{
 		if (filters.length == 0)

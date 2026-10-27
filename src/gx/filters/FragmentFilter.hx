@@ -180,6 +180,15 @@ class FragmentFilter extends EventDispatcher
 		cachedHeight = height > 0 ? height : 1;
 	}
 
+	/** CPU-only snapshots of the passes used by the current configuration. Compound
+	 * filters override this; no scratch targets, input textures or GPU work are created.
+	 * Request again if shader-affecting configuration or FilterSettings changes.
+	 */
+	public function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		return [gx.rendering.UiShaderVariant.filterPass(this)];
+	}
+
 	/** Returns the shader program cache key for this filter configuration. */
 	public function getProgramKey():String
 	{

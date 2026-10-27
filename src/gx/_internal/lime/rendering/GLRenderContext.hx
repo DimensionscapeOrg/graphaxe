@@ -73,7 +73,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.ITextureUploadContext
+class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
 	private static final ZONE_ARRAY_ALLOCATION=Profile.zone("texture.array.allocate");
 	private static final ZONE_ARRAY_VALIDATE=Profile.zone("texture.array.validate");
@@ -122,6 +122,34 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			case TEXTURE_ARRAY: getArrayProgram();
 			case MULTI_ARRAY_SAMPLER: getMultiArraySamplerProgram(variant.samplers);
 		}
+		return true;
+	}
+	public function isUiShaderPreparationAvailable():Bool return program != null;
+	public function supportsUiShader(variant:gx.rendering.UiShaderVariant):Bool
+	{
+		if (variant == null || program == null) return false;
+		// Filters bind pass inputs directly; a narrower batch width does not limit them.
+		if (variant.samplers > (variant.isDistanceField ? maxBatchTextureSlots : reportedTextureSlots)) return false;
+		return !variant.isDistanceField || variant.mode != TEXTURE_ARRAY || textureArraysSupported;
+	}
+	public function isUiShaderReady(variant:gx.rendering.UiShaderVariant):Bool
+	{
+		if (!supportsUiShader(variant)) return false;
+		return variant.isDistanceField
+			? distanceFieldPrograms.exists(getDistanceFieldCacheKey(variant.mode, variant.distanceMode,
+				variant.multiChannel, variant.samplers, variant.sourceSampling))
+			: filterPrograms.exists(variant.filterKey);
+	}
+	public function prepareUiShader(variant:gx.rendering.UiShaderVariant):Bool
+	{
+		if (variant == null) throw new ArgumentError("UI shader preparation needs a variant.");
+		if (isFrameActive()) throw new StateError("Prepare UI shaders outside rendering.");
+		ensureInitialized();
+		if (!supportsUiShader(variant)) return false;
+		if (variant.isDistanceField)
+			getDistanceFieldProgram(variant.mode, variant.distanceMode, variant.multiChannel, variant.samplers, variant.sourceSampling);
+		else if (!filterPrograms.exists(variant.filterKey))
+			createFilterProgram(variant.filterKey, variant.usesDefaultVertex, variant.vertexSource, variant.fragmentSource);
 		return true;
 	}
 	private static inline var FLOATS_PER_VERTEX:Int = VertexData.ELEMENTS_PER_VERTEX;
@@ -8642,12 +8670,12 @@ void main() {
 	}
 	private function getDistanceFieldProgram(mode:TextureBatchMode, distanceMode:String, multiChannel:Bool, textureCount:Int, sourceSampling:Bool = false):DistanceFieldProgramHandle
 	{
-		var resolvedTextureCount = mode == TextureBatchMode.MULTI_SAMPLER
-			? SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots) : textureCount < 1 ? 1 : textureCount;
-		var key = RenderProgramKeyTools.getDistanceFieldProgramKey(mode, distanceMode, multiChannel, resolvedTextureCount, arrayShaderFlavor) + (sourceSampling ? ":source-sampling" : "");
+		var key = getDistanceFieldCacheKey(mode, distanceMode, multiChannel, textureCount, sourceSampling);
 		var handle = distanceFieldPrograms.get(key);
 		if (handle != null) return handle;
 
+		var resolvedTextureCount = mode == TextureBatchMode.MULTI_SAMPLER
+			? SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots) : textureCount < 1 ? 1 : textureCount;
 		var vertexSource = mode == TextureBatchMode.TEXTURE_ARRAY ? buildArrayVertexShader()
 			: mode == TextureBatchMode.MULTI_SAMPLER ? buildSelectorVertexShader() : VERTEX_SHADER;
 		var fragmentSource = mode == TextureBatchMode.TEXTURE_ARRAY ? buildDistanceFieldTextureArrayFragmentShader(distanceMode, multiChannel)
@@ -8696,6 +8724,13 @@ void main() {
 
 		distanceFieldPrograms.set(key, handle);
 		return handle;
+	}
+
+	private function getDistanceFieldCacheKey(mode:TextureBatchMode, distanceMode:String, multiChannel:Bool, textureCount:Int, sourceSampling:Bool):String
+	{
+		var count = mode == MULTI_SAMPLER ? SamplerProgramCapacity.resolve(textureCount, maxBatchTextureSlots) : textureCount;
+		return RenderProgramKeyTools.getDistanceFieldProgramKey(mode, distanceMode, multiChannel, count, arrayShaderFlavor)
+			+ (sourceSampling ? ":source-sampling" : "");
 	}
 
 	private function getShaderMaterialProgram(mode:TextureBatchMode, effect:ShaderEffect, format:VertexDataFormat, primaryTextureCount:Int, reservedTextureSlots:Int):ShaderMaterialProgramHandle
@@ -8752,9 +8787,13 @@ void main() {
 		var filterProgram = filterPrograms.get(key);
 		if (filterProgram != null) return filterProgram;
 
-		var useUnitQuadVertex = filter.usesDefaultVertexShaderSource();
-		var compiledProgram = buildProgram(useUnitQuadVertex ? FILTER_QUAD_VERTEX_SHADER : filter.getVertexShaderSource(), filter.getFragmentShaderSource());
-		filterProgram = new FilterProgramHandle(compiledProgram);
+		return createFilterProgram(key, filter.usesDefaultVertexShaderSource(), filter.getVertexShaderSource(), filter.getFragmentShaderSource());
+	}
+
+	private function createFilterProgram(key:String, useUnitQuadVertex:Bool, vertexSource:String, fragmentSource:String):FilterProgramHandle
+	{
+		var compiledProgram = buildProgram(useUnitQuadVertex ? FILTER_QUAD_VERTEX_SHADER : vertexSource, fragmentSource);
+		var filterProgram = new FilterProgramHandle(compiledProgram);
 		filterProgram.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
 		filterProgram.colorUniformLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_color") : null;
 		filterProgram.localRectLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_localRect") : null;

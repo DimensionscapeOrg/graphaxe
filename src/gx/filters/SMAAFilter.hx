@@ -38,6 +38,14 @@ class SMAAFilter extends FragmentFilter
 		super.dispose();
 	}
 
+	public override function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		edgePass.quality = SMAAQualityTools.sanitize(_quality);
+		blendWeightPass.quality = edgePass.quality;
+		return [gx.rendering.UiShaderVariant.filterPass(edgePass), gx.rendering.UiShaderVariant.filterPass(blendWeightPass),
+			gx.rendering.UiShaderVariant.filterPass(neighborhoodPass, 2)];
+	}
+
 	public override function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
 	{
 		if (runtime == null || input == null || width <= 0 || height <= 0)

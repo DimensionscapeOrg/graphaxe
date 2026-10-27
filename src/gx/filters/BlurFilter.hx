@@ -81,6 +81,14 @@ class BlurFilter extends FragmentFilter
 	}
 
 	/** @inheritDoc */
+	public override function getShaderVariants():Array<gx.rendering.UiShaderVariant>
+	{
+		if (!FilterSettings.useMultiPass) return singlePass.getShaderVariants();
+		// Both axes share identical sources. Repeated passes need no extra programs.
+		return blurX > 0.0 || blurY > 0.0 ? horizontalPass.getShaderVariants() : [];
+	}
+
+	/** @inheritDoc */
 	public override function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
 	{
 		return processWithMode(context, runtime, input, width, height, FilterSettings.useMultiPass);

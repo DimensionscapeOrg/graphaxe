@@ -61,17 +61,38 @@ class CompositeFilter extends FragmentFilter
 	/** @inheritDoc */
 	public override function getProgramKey():String
 	{
+		return buildProgramKey(null);
+	}
+
+	private function buildProgramKey(activeLayers:Null<Int>):String
+	{
 		var key = super.getProgramKey();
 		for (index in 0...layers.length)
 		{
 			var layer = layers[index];
 			key += ":" + index
-				+ ":" + (layer.texture != null ? "tex" : "none")
+				+ ":" + (isShaderLayerActive(index, activeLayers) ? "tex" : "none")
 				+ ":" + layer.mode
 				+ ":" + (layer.replaceColor ? "replace" : "tint")
 				+ ":" + (layer.invertAlpha ? "invert" : "normal");
 		}
 		return key;
+	}
+
+	private function isShaderLayerActive(index:Int, activeLayers:Null<Int>):Bool
+	{
+		return activeLayers == null ? layers[index].texture != null : (activeLayers & (1 << index)) != 0;
+	}
+
+	// Drop shadow supplies its transient second input only during processing. Describe
+	// that same shader without allocating a dummy texture or mutating layer ownership.
+	@:allow(gx.filters.DropShadowFilter)
+	private function shaderVariantForLayers(activeLayers:Int):gx.rendering.UiShaderVariant
+	{
+		var count = 1;
+		for (index in 1...layers.length) if (isShaderLayerActive(index, activeLayers)) count++;
+		return gx.rendering.UiShaderVariant.filterProgram(buildProgramKey(activeLayers), getVertexShaderSource(),
+			buildFragmentShaderSource(activeLayers), usesDefaultVertexShaderSource(), count);
 	}
 
 	/** @inheritDoc */
@@ -163,6 +184,11 @@ class CompositeFilter extends FragmentFilter
 	/** @inheritDoc */
 	public override function getFragmentShaderSource():String
 	{
+		return buildFragmentShaderSource(null);
+	}
+
+	private function buildFragmentShaderSource(activeLayers:Null<Int>):String
+	{
 		var lines:Array<String> = [
 			"#ifdef GL_ES",
 			"precision mediump float;",
@@ -177,7 +203,7 @@ class CompositeFilter extends FragmentFilter
 		for (index in 0...layers.length)
 		{
 			var layer = layers[index];
-			if (index != 0 && layer.texture == null) continue;
+			if (index != 0 && !isShaderLayerActive(index, activeLayers)) continue;
 
 			lines.push("uniform vec2 u_layer" + index + "Offset;");
 			lines.push("uniform vec4 u_layer" + index + "Color;");
@@ -209,7 +235,7 @@ class CompositeFilter extends FragmentFilter
 		for (index in 1...layers.length)
 		{
 			var layer = layers[index];
-			if (layer.texture == null) continue;
+			if (!isShaderLayerActive(index, activeLayers)) continue;
 
 			var layerVar = "layer" + index;
 			appendLayerSample(lines, layerVar, index, "u_layer" + index + "Texture", "u_layer" + index + "TexturePma");
