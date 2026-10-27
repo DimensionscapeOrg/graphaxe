@@ -26,6 +26,7 @@ class RuntimeTestMain
 		runner.addCases(cases.runtime);
 		runner.addCases(cases.system);
 		runner.addCase(new cases.text.FontTest());
+		runner.addCase(new cases.text.GlyphPrewarmTest());
 		runner.addCase(new cases.text.GlyphBackingLifetimeTest());
 		runner.addCase(new cases.text.GlyphTextureTreeTest());
 		runner.addCase(new cases.text.SharedGlyphTextureTest());

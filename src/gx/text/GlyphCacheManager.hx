@@ -328,10 +328,9 @@ final class GlyphCacheManager {
 	private static function _prewarmFontCharactersInternal(font:Font, size:Int, characters:String, ?shapingSettings:TextShapingSettings, pixelRatio:Float = 1.0,
 			xPhaseBucketCount:Int = 1):Void {
 		var uniqueGlyphCodes:IntMap<Bool> = new IntMap();
-		var charCount:Int = characters.length;
-		for (charIndex in 0...charCount) {
-			var glyphCode:Null<Int> = characters.charCodeAt(charIndex);
-			if (glyphCode == null || glyphCode < 33 || uniqueGlyphCodes.exists(glyphCode)) {
+		for (glyph in _resolvePrewarmGlyphs(font, characters)) {
+			var glyphCode:Int = cast glyph;
+			if (glyphCode < 0 || uniqueGlyphCodes.exists(glyphCode)) {
 				continue;
 			}
 
@@ -340,6 +339,19 @@ final class GlyphCacheManager {
 				font.getGlyphTileInfo(cast(glyphCode, Glyph), size, pixelRatio, phaseBucket, xPhaseBucketCount, shapingSettings);
 			}
 		}
+	}
+
+	private static function _resolvePrewarmGlyphs(font:Font, characters:String):Array<Glyph> {
+		#if (js && html5)
+		// Canvas rendering keys its raster cache by character, not native glyph index.
+		return [for (index in 0...characters.length) if (characters.charCodeAt(index) >= 33) (cast characters.charCodeAt(index):Glyph)];
+		#else
+		if (font._font == null) return [];
+		// Keep the public character-set API, but resolve the native font's cmap once.
+		// Glyph 0 (.notdef) is valid: unsupported characters can share that cache entry.
+		var glyphs = font._font.getGlyphs(~/[\x00-\x20]/g.replace(characters, ""));
+		return glyphs != null ? glyphs : [];
+		#end
 	}
 
 	private static function _captureTouchedAtlases(callback:Void->Void):Array<AtlasObject> {
