@@ -1484,11 +1484,23 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		flushCommands();
 		var handle = ensureRenderTarget(target);
 		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var pixels = new UInt8Array(target.width * target.height * 4);
-		resolveRenderTargetHandleIfNeeded(handle);
-		applyFramebuffer(handle.resolveFramebuffer != null ? handle.resolveFramebuffer : handle.framebuffer);
-		glReadPixelsCompat(0, 0, target.width, target.height, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
-		applyFramebuffer(previousFramebuffer);
+		try
+		{
+			resolveRenderTargetHandleIfNeeded(handle);
+			var framebuffer = handle.resolveFramebuffer != null ? handle.resolveFramebuffer : handle.framebuffer;
+			// The draw cache may already match while an independent read binding differs.
+			if (hasSeparateReadFramebuffer()) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, framebuffer);
+			else applyFramebuffer(framebuffer);
+			glReadPixelsCompat(0, 0, target.width, target.height, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
+		}
+		catch (error:Dynamic)
+		{
+			restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
+			throw error;
+		}
+		restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
 		return BitmapData.fromBytes(target.width, target.height, flipReadbackBytes(pixels, target.width, target.height), true,
 			target.texture != null && target.texture.data != null ? target.texture.data.premultipliedAlpha : true);
 	}
@@ -1513,25 +1525,34 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var framebuffer = GL.createFramebuffer();
 		if (framebuffer == null)
 		{
 			throw new RenderError("Failed to create capture framebuffer for texture readback.");
 		}
 
-		applyFramebuffer(framebuffer);
-		GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, handle.glTarget, cast handle.native, 0);
-		var status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
-		if (status != GL.FRAMEBUFFER_COMPLETE)
+		var pixels:UInt8Array;
+		try
 		{
-			applyFramebuffer(previousFramebuffer);
-			GL.deleteFramebuffer(framebuffer);
-			throw new RenderError("Texture readback framebuffer incomplete: status=" + status);
-		}
+			applyFramebuffer(framebuffer);
+			GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, handle.glTarget, cast handle.native, 0);
+			var status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+			if (status != GL.FRAMEBUFFER_COMPLETE)
+			{
+				throw new RenderError("Texture readback framebuffer incomplete: status=" + status);
+			}
 
-		var pixels = new UInt8Array(data.width * data.height * 4);
-		glReadPixelsCompat(0, 0, data.width, data.height, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
-		applyFramebuffer(previousFramebuffer);
+			pixels = new UInt8Array(data.width * data.height * 4);
+			glReadPixelsCompat(0, 0, data.width, data.height, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
+		}
+		catch (error:Dynamic)
+		{
+			restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
+			GL.deleteFramebuffer(framebuffer);
+			throw error;
+		}
+		restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
 		GL.deleteFramebuffer(framebuffer);
 		// Regular sampled textures are already stored in Graphaxe's top-left texture space.
 		// Unlike render targets, readback from a texture-attached FBO should not be vertically
@@ -4355,6 +4376,23 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (profilingEnabled) frameMetrics.framebufferSwitchCount++;
 	}
 
+	private inline function hasSeparateReadFramebuffer():Bool
+	{
+		return switch (detectedGLProfile) {
+			case GLProfile.WEBGL2, GLProfile.OPENGLES3, GLProfile.OPENGL3: true;
+			default: false;
+		};
+	}
+
+	/** Copy/resolve calls bind directly, so restore even when the draw cache looks unchanged. */
+	private function restoreFramebufferBindings(framebuffer:GLFramebuffer, readFramebuffer:GLFramebuffer):Void
+	{
+		GL.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
+		if (hasSeparateReadFramebuffer()) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, readFramebuffer);
+		if (profilingEnabled && currentFramebuffer != framebuffer) frameMetrics.framebufferSwitchCount++;
+		currentFramebuffer = framebuffer;
+	}
+
 	private inline function bindTexture0(texture:GLTexture, isRenderTarget:Bool = false, target:Int = GL.TEXTURE_2D):Void
 	{
 		bindTextureAt(0, texture, isRenderTarget, target);
@@ -5396,15 +5434,23 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var width = handle.textureHandle.width;
 		var height = handle.textureHandle.height;
 		var restoreScissor = currentScissorEnabled;
-		if (restoreScissor) GL.disable(GL.SCISSOR_TEST);
 		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		GL.bindFramebuffer(GL.READ_FRAMEBUFFER, handle.framebuffer);
-		GL.bindFramebuffer(GL.DRAW_FRAMEBUFFER, handle.resolveFramebuffer);
-		GL.blitFramebuffer(0, 0, width, height, 0, 0, width, height, GL.COLOR_BUFFER_BIT, GL.NEAREST);
-		GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousFramebuffer);
-		GL.bindFramebuffer(GL.DRAW_FRAMEBUFFER, previousFramebuffer);
+		var previousReadFramebuffer:GLFramebuffer = cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING);
+		try
+		{
+			if (restoreScissor) GL.disable(GL.SCISSOR_TEST);
+			GL.bindFramebuffer(GL.READ_FRAMEBUFFER, handle.framebuffer);
+			GL.bindFramebuffer(GL.DRAW_FRAMEBUFFER, handle.resolveFramebuffer);
+			GL.blitFramebuffer(0, 0, width, height, 0, 0, width, height, GL.COLOR_BUFFER_BIT, GL.NEAREST);
+		}
+		catch (error:Dynamic)
+		{
+			restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
+			if (restoreScissor) GL.enable(GL.SCISSOR_TEST);
+			throw error;
+		}
+		restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
 		if (restoreScissor) GL.enable(GL.SCISSOR_TEST);
-		currentFramebuffer = previousFramebuffer;
 		handle.resolveDirty = false;
 	}
 
