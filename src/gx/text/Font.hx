@@ -81,6 +81,7 @@ final class Font{
     public static function fromBytes(bytes:Bytes):Font{
         var font:Font = new Font();
         font._font = LimeFont.fromBytes(bytes);
+        font._sourceBytes = bytes;
         font.setup(FONT_TYPE_EMBEDDED, "bytes", true, null, null);
         return font;
     }
@@ -294,13 +295,13 @@ final class Font{
             var assetFont:LimeFont = cast Assets.getFont(lookupSource);
             if (assetFont != null) {
                 return _rememberResolvedFontRequest(requestCacheKey,
-                    fromLimeFont(assetFont, FONT_TYPE_EMBEDDED, "assetId", true, buildResolvedFontCacheKey(assetFont, lookupSource, "assetId"), lookupSource));
+                    resolveVariableStyle(fromLimeFont(assetFont, FONT_TYPE_EMBEDDED, "assetId", true, buildResolvedFontCacheKey(assetFont, lookupSource, "assetId"), lookupSource), bold, italic));
             }
         }
 
         var fileFont:Font = resolveFileFont(lookupSource);
         if (fileFont != null) {
-            return _rememberResolvedFontRequest(requestCacheKey, fileFont);
+            return _rememberResolvedFontRequest(requestCacheKey, resolveVariableStyle(fileFont, bold, italic));
         }
 
         // An explicit source names one face. A missing or not-yet-loaded asset
@@ -313,17 +314,17 @@ final class Font{
 
 		var registeredFont:Font = resolveRegisteredFont(lookupSource, bold, italic);
 		if (registeredFont != null) {
-			return _rememberResolvedFontRequest(requestCacheKey, registeredFont);
+			return _rememberResolvedFontRequest(requestCacheKey, resolveVariableStyle(registeredFont, bold, italic));
 		}
 
 		var genericAliasFont:Font = resolveGenericAlias(lookupSource, bold, italic);
 		if (genericAliasFont != null) {
-			return _rememberResolvedFontRequest(requestCacheKey, genericAliasFont);
+			return _rememberResolvedFontRequest(requestCacheKey, resolveVariableStyle(genericAliasFont, bold, italic));
 		}
 
 		var systemFont:Font = resolveSystemFont(lookupSource, bold, italic);
 		if (systemFont != null) {
-			return _rememberResolvedFontRequest(requestCacheKey, systemFont);
+			return _rememberResolvedFontRequest(requestCacheKey, resolveVariableStyle(systemFont, bold, italic));
 		}
 
         #if (js && html5)
@@ -414,6 +415,7 @@ final class Font{
     }
 
     private var _font:LimeFont;
+    private var _sourceBytes:Bytes;
     private var _fontAtlas:FontAtlas;
     private var _harfbuzzFont:HBFTFont;
     private var _harfbuzzFontSize:Int = -1;
@@ -541,6 +543,44 @@ final class Font{
 		_harfbuzzFont.changed();
 		return _harfbuzzFont;
 	}
+
+    /** Each variable style owns its own native face, shaping cache and glyph atlas. */
+    private static function resolveVariableStyle(base:Font, bold:Bool, italic:Bool):Font {
+        if (base == null || base._font == null || (!bold && !italic)) return base;
+        var needsBold = bold && base.fontStyle != FONT_STYLE_BOLD && base.fontStyle != FONT_STYLE_BOLD_ITALIC;
+        var needsItalic = italic && base.fontStyle != FONT_STYLE_ITALIC && base.fontStyle != FONT_STYLE_BOLD_ITALIC;
+        if (!needsBold && !needsItalic) return base;
+        #if (lime_cffi && !macro)
+        var clone:LimeFont = null;
+        try {
+            if (base._sourceBytes != null) clone = LimeFont.fromBytes(base._sourceBytes);
+            else if (base._sourceKind == "assetId") clone = LimeFont.fromBytes(Assets.getBytes(base._sourceReference));
+            #if sys
+            else {
+                var path = @:privateAccess base._font.__fontPath;
+                if (path != null && FileSystem.exists(path)) clone = LimeFont.fromFile(path);
+            }
+            #end
+            if (clone == null) return base;
+            var applied = false;
+            if (needsBold) applied = clone.setVariation("wght", 700) || applied;
+            if (needsItalic) {
+                var italicApplied = clone.setVariation("ital", 1);
+                if (!italicApplied) italicApplied = clone.setVariation("slnt", -12);
+                applied = italicApplied || applied;
+            }
+            if (!applied) return base;
+            var variant = fromLimeFont(clone, base.fontType, "variableStyle", false,
+                base._cacheKey + "|variable:b" + (bold ? "1" : "0") + "i" + (italic ? "1" : "0"), base._sourceReference);
+            variant._sourceBytes = base._sourceBytes;
+            // A baked atlas for the source's default outlines cannot serve a changed axis.
+            variant._embeddedMsdfLookupAttempted = true;
+            return variant;
+        } catch (_:Dynamic) return base;
+        #else
+        return base;
+        #end
+    }
 
     private function getGlyphTileInfo(glyph:Glyph, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
             ?shapingSettings:TextShapingSettings):GlyphRenderInfo{

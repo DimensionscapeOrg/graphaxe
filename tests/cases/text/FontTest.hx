@@ -21,6 +21,13 @@ class FontTest extends Test
 		Assert.equals(Font.FONT_STYLE_REGULAR, Font.getResolvedFontStyle(native, "Inter"));
 	}
 
+	public function testVariableStyleLeavesSyntheticFontUntouched():Void {
+		var font = new Font();
+		font.setupSynthetic(Font.FONT_TYPE_DEVICE, "test", "Synthetic", Font.FONT_STYLE_REGULAR, false, "test|variable", null);
+		Assert.equals(font, Font.resolveVariableStyle(font, true, true));
+		Assert.equals(Font.FONT_STYLE_REGULAR, font.fontStyle);
+	}
+
 	public function testMissingExplicitSourceIsNeverCachedAsFallback():Void
 	{
 		var originalRequests = Font._resolvedFontRequests;

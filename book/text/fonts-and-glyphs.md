@@ -32,6 +32,22 @@ The `source` passed to `resolve(...)` can represent:
 That gives app code a pleasant interface while still letting Graphaxe resolve the most appropriate
 real source underneath.
 
+### Variable font styles
+
+On native FreeType targets, `Font.resolve(source, true)` can select weight 700 from
+a variable font's `wght` axis. Italic requests use `ital`, or `slnt` when available.
+This also works for explicit font file paths and font assets; no separate static
+bold font export or application-side conversion is required.
+
+Graphaxe reloads an independent face for each requested style. Regular and bold
+keep separate shaping/glyph-cache keys, and changed outlines never reuse the
+default face's baked MSDF atlas. Unsupported axes keep the original face; this
+does not synthesize italics for an upright-only font. Native face flags also
+identify static bold/italic faces whose family name does not include their style.
+
+This path requires Lime's `Font.setVariation(tag, coordinate)` API and a matching
+rebuilt native Lime library. HTML5 continues to use browser font styling.
+
 ### Embedding a font, end to end
 
 This is the part that is easy to get wrong, because the id you ask for is not the path you wrote.
