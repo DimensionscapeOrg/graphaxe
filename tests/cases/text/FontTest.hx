@@ -9,6 +9,18 @@ import utest.Test;
 @:access(gx.text.Font)
 class FontTest extends Test
 {
+	public function testNativeStyleFlagsSurviveFamilyOnlyNames():Void {
+		var native = new lime.text.Font();
+		native.isBold = true;
+		Assert.equals(Font.FONT_STYLE_BOLD, Font.getResolvedFontStyle(native, "Inter"));
+		native.isItalic = true;
+		Assert.equals(Font.FONT_STYLE_BOLD_ITALIC, Font.getResolvedFontStyle(native, "Inter"));
+		native.isBold = false;
+		Assert.equals(Font.FONT_STYLE_ITALIC, Font.getResolvedFontStyle(native, "Inter"));
+		native.isItalic = false;
+		Assert.equals(Font.FONT_STYLE_REGULAR, Font.getResolvedFontStyle(native, "Inter"));
+	}
+
 	public function testMissingExplicitSourceIsNeverCachedAsFallback():Void
 	{
 		var originalRequests = Font._resolvedFontRequests;

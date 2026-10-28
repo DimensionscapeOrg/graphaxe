@@ -1073,6 +1073,9 @@ final class Font{
     @:dox(hide)
     public static function getResolvedFontStyle(font:LimeFont, fallbackFontName:String):String {
         if (font != null) {
+            // Native family names often omit the face style; use FreeType's flags first.
+            var nativeBold = Reflect.field(font, "isBold") == true, nativeItalic = Reflect.field(font, "isItalic") == true;
+            if (nativeBold || nativeItalic) return nativeBold ? (nativeItalic ? FONT_STYLE_BOLD_ITALIC : FONT_STYLE_BOLD) : FONT_STYLE_ITALIC;
             var styleName:Dynamic = Reflect.field(font, "style_name");
             if (styleName == null) {
                 styleName = Reflect.field(font, "styleName");
