@@ -1126,7 +1126,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	public function beginFrame(viewport:Viewport, hostTransform:Matrix, clearColor:Int, clearAlpha:Float, clear:Bool, ?target:RenderTarget):Void
 	{
 		ensureInitialized();
-		frameActive = true;
 		geometryStreamIndex = 0;
 
 		drawCallCount = 0;
@@ -1187,6 +1186,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		setMainMaskMode(false);
 
 		pushRenderTarget(target, viewport, clearColor, clearAlpha, clear);
+		frameActive = true;
 	}
 
 	public inline function isFrameActive():Bool
@@ -4037,6 +4037,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	public function pushRenderTarget(?target:RenderTarget, ?viewport:Viewport, clearColor:Int = 0, clearAlpha:Float = 0.0, clear:Bool = false):Void
 	{
 		ensureInitialized();
+		// Allocation can fail. Do not leave a phantom stack frame for the caller to pop.
+		var targetHandle = target != null ? ensureRenderTarget(target) : null;
 
 		frameStateStack.push(new FrameState(
 			currentFramebuffer,
@@ -4057,7 +4059,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		if (target != null)
 		{
-			var targetHandle = ensureRenderTarget(target);
 			applyFramebuffer(targetHandle.framebuffer);
 			currentRenderTargetHandle = targetHandle;
 			targetHandle.resolveDirty = targetHandle.resolveFramebuffer != null;
@@ -5233,83 +5234,123 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		var resolvedSamples = resolveRequestedRenderTargetSamples(target.sampleCount);
 		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var nativeTexture = GL.createTexture();
-		bindTexture0(nativeTexture);
-		GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
-		#if (js && html5)
-		GL.texImage2DWEBGL(GL.TEXTURE_2D, 0, GL.RGBA, target.width, target.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
-		#else
-		GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, target.width, target.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, cast null);
-		#end
-
-		var framebuffer = GL.createFramebuffer();
+		var previousRenderbuffer:GLRenderbuffer = cast GL.getParameter(GL.RENDERBUFFER_BINDING);
+		var separateReadFramebuffer = switch (detectedGLProfile) {
+			case GLProfile.WEBGL2, GLProfile.OPENGLES3, GLProfile.OPENGL3: true;
+			default: false;
+		};
+		var previousReadFramebuffer:GLFramebuffer = separateReadFramebuffer ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var nativeTexture:GLTexture = null;
+		var framebuffer:GLFramebuffer = null;
 		var resolveFramebuffer:GLFramebuffer = null;
 		var colorBuffer:GLRenderbuffer = null;
 		var depthStencilBuffer:GLRenderbuffer = null;
-		var status = GL.FRAMEBUFFER_COMPLETE;
-
-		if (resolvedSamples > 1)
+		try
 		{
-			resolveFramebuffer = GL.createFramebuffer();
-			applyFramebuffer(resolveFramebuffer);
-			attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, nativeTexture, GL.TEXTURE_2D, 0);
-			status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+			nativeTexture = GL.createTexture();
+			if (nativeTexture == null) throw new RenderError("Failed to allocate render target texture.");
+			bindTexture0(nativeTexture);
+			GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
+			#if (js && html5)
+			GL.texImage2DWEBGL(GL.TEXTURE_2D, 0, GL.RGBA, target.width, target.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+			#else
+			GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, target.width, target.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, cast null);
+			#end
+
+			framebuffer = GL.createFramebuffer();
+			if (framebuffer == null) throw new RenderError("Failed to allocate render target framebuffer.");
+			var status = GL.FRAMEBUFFER_COMPLETE;
+
+			if (resolvedSamples > 1)
+			{
+				resolveFramebuffer = GL.createFramebuffer();
+				if (resolveFramebuffer == null) throw new RenderError("Failed to allocate render target resolve framebuffer.");
+				applyFramebuffer(resolveFramebuffer);
+				attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, nativeTexture, GL.TEXTURE_2D, 0);
+				status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+				if (status != GL.FRAMEBUFFER_COMPLETE)
+				{
+					throw new RenderError("Failed to create MSAA resolve framebuffer: status=" + status + " width=" + target.width + " height=" + target.height
+						+ " samples=" + resolvedSamples + " depthStencil=" + target.useDepthStencil);
+				}
+
+				applyFramebuffer(framebuffer);
+				colorBuffer = GL.createRenderbuffer();
+				if (colorBuffer == null) throw new RenderError("Failed to allocate render target color buffer.");
+				GL.bindRenderbuffer(GL.RENDERBUFFER, colorBuffer);
+				GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.RGBA8, target.width, target.height);
+				GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.RENDERBUFFER, colorBuffer);
+
+				if (target.useDepthStencil)
+				{
+					depthStencilBuffer = GL.createRenderbuffer();
+					if (depthStencilBuffer == null) throw new RenderError("Failed to allocate render target depth-stencil buffer.");
+					GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
+					GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.DEPTH24_STENCIL8, target.width, target.height);
+					GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, depthStencilBuffer);
+				}
+
+				GL.bindRenderbuffer(GL.RENDERBUFFER, null);
+				status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+				if (status != GL.FRAMEBUFFER_COMPLETE)
+				{
+					throw new RenderError("Failed to create multisampled render target framebuffer: status=" + status + " width=" + target.width + " height="
+						+ target.height + " samples=" + resolvedSamples + " depthStencil=" + target.useDepthStencil);
+				}
+			}
+			else
+			{
+				applyFramebuffer(framebuffer);
+				attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, nativeTexture, GL.TEXTURE_2D, 0);
+
+				if (target.useDepthStencil)
+				{
+					depthStencilBuffer = GL.createRenderbuffer();
+					if (depthStencilBuffer == null) throw new RenderError("Failed to allocate render target depth-stencil buffer.");
+					GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
+					GL.renderbufferStorage(GL.RENDERBUFFER, GL.DEPTH_STENCIL, target.width, target.height);
+					GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, depthStencilBuffer);
+					GL.bindRenderbuffer(GL.RENDERBUFFER, null);
+				}
+
+				status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+			}
+
 			if (status != GL.FRAMEBUFFER_COMPLETE)
 			{
-				throw new RenderError("Failed to create MSAA resolve framebuffer: status=" + status + " width=" + target.width + " height=" + target.height
+				throw new RenderError("Failed to create render target framebuffer: status=" + status + " width=" + target.width + " height=" + target.height
 					+ " samples=" + resolvedSamples + " depthStencil=" + target.useDepthStencil);
 			}
-
-			applyFramebuffer(framebuffer);
-			colorBuffer = GL.createRenderbuffer();
-			GL.bindRenderbuffer(GL.RENDERBUFFER, colorBuffer);
-			GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.RGBA8, target.width, target.height);
-			GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.RENDERBUFFER, colorBuffer);
-
-			if (target.useDepthStencil)
-			{
-				depthStencilBuffer = GL.createRenderbuffer();
-				GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
-				GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.DEPTH24_STENCIL8, target.width, target.height);
-				GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, depthStencilBuffer);
-			}
-
-			GL.bindRenderbuffer(GL.RENDERBUFFER, null);
-			status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
-			if (status != GL.FRAMEBUFFER_COMPLETE)
-			{
-				throw new RenderError("Failed to create multisampled render target framebuffer: status=" + status + " width=" + target.width + " height="
-					+ target.height + " samples=" + resolvedSamples + " depthStencil=" + target.useDepthStencil);
-			}
 		}
-		else
+		catch (error:Dynamic)
 		{
-			applyFramebuffer(framebuffer);
-			attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, nativeTexture, GL.TEXTURE_2D, 0);
-
-			if (target.useDepthStencil)
-			{
-				depthStencilBuffer = GL.createRenderbuffer();
-				GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
-				GL.renderbufferStorage(GL.RENDERBUFFER, GL.DEPTH_STENCIL, target.width, target.height);
-				GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, depthStencilBuffer);
-				GL.bindRenderbuffer(GL.RENDERBUFFER, null);
-			}
-
-			status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+			// Nothing is published until every attachment is complete. Preserve the
+			// caller's framebuffer/clip scope and retire even partially built targets.
+			applyFramebuffer(previousFramebuffer);
+			if (separateReadFramebuffer) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
+			GL.bindRenderbuffer(GL.RENDERBUFFER, previousRenderbuffer);
+			if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
+			if (resolveFramebuffer != null) GL.deleteFramebuffer(resolveFramebuffer);
+			if (colorBuffer != null) GL.deleteRenderbuffer(colorBuffer);
+			if (depthStencilBuffer != null) GL.deleteRenderbuffer(depthStencilBuffer);
+			if (nativeTexture != null) GL.deleteTexture(nativeTexture);
+			// Deletion can unbind unit zero. Establish a known binding without
+			// invalidating the parent's viewport, stencil or clip bookkeeping.
+			activateTextureUnit(0);
+			GL.bindTexture(GL.TEXTURE_2D, null);
+			ensureTextureUnitState(0);
+			currentTexture0 = currentBoundTextures[0] = null;
+			currentBoundTextureTargets[0] = GL.TEXTURE_2D;
+			throw error;
 		}
-
-		if (status != GL.FRAMEBUFFER_COMPLETE)
-		{
-			throw new RenderError("Failed to create render target framebuffer: status=" + status + " width=" + target.width + " height=" + target.height
-				+ " samples=" + resolvedSamples + " depthStencil=" + target.useDepthStencil);
-		}
+		GL.bindRenderbuffer(GL.RENDERBUFFER, previousRenderbuffer);
 
 		applyFramebuffer(previousFramebuffer);
+		if (separateReadFramebuffer) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
 		handle = new RenderTargetHandle(
 			depthStencilBuffer,
 			framebuffer,
