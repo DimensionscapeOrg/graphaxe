@@ -1614,6 +1614,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 		}
 
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
 		pushRenderTarget(null, new Viewport(0, 0, targetData.width, targetData.height, 1.0), 0x000000, 0.0, false);
 		var drawError:Dynamic = null;
 		try
@@ -1638,7 +1639,20 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		{
 			drawError = error;
 		}
+		// The scratch FBO must not retain the last destination's storage after disposal.
+		try
+		{
+			applyFramebuffer(textureWriteFramebuffer);
+			attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, null, targetHandle.glTarget, 0);
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteFramebuffer(textureWriteFramebuffer);
+			textureWriteFramebuffer = null;
+			if (drawError == null) drawError = error;
+		}
 		popRenderTarget();
+		if (hasSeparateReadFramebuffer()) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
 		if (drawError != null) throw drawError;
 	}
 
@@ -6051,9 +6065,15 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		if (handle != null)
 		{
-			if (handle.textureHandle != null && handle.textureHandle.native != null && currentTexture0 == cast handle.textureHandle.native)
+			if (handle.textureHandle != null && handle.textureHandle.native != null)
 			{
-				bindTexture0(null);
+				for (unit in 0...currentBoundTextures.length)
+				{
+					if (currentBoundTextures[unit] == cast handle.textureHandle.native)
+					{
+						bindTextureAt(unit, null, false, handle.textureHandle.glTarget);
+					}
+				}
 			}
 
 			if (currentFramebuffer == handle.framebuffer)
