@@ -19,7 +19,7 @@ class RetainedTextureLifetimeOracle
 {
 	public static function run(context:GLRenderContext):Dynamic
 	{
-		var checks = 0, errors:Array<String> = [], cases = 0;
+		var checks = 0, errors:Array<String> = [], cases = 0, bufferNameReused = false;
 		function check(ok:Bool, label:String):Void { checks++; if (!ok && errors.length < 35) errors.push(label); }
 		var output = new RenderTexture(null, 8, 8, true, true, 1), revision = 710;
 		context.getMaxBatchTextureSlots();
@@ -95,9 +95,15 @@ class RetainedTextureLifetimeOracle
 		var source = Texture.fromColor(4, 4, 0x2277DD), image = new Image(source);
 		function drawSource():Void context.drawMeshBatch(image.vertexData.rawData, 4, image.indexData.rawData, 6, BlendMode.NORMAL, BatchTextureInfo.single(source), 1, true);
 		begin(); context.beginRetainedFrameCapture(++revision); drawSource();
-		var first = context.retainedBatches[0]; context.releaseTextureData(source.data); drawSource(); context.endFrame();
-		check(!context.hasRetainedFrame(revision) && context.retainedBatches.length == 0, "mid-capture release cannot publish a partial retained frame");
+		var first = context.retainedBatches[0]; context.releaseTextureData(source.data);
 		check(!GL.isBuffer(first.vertexBuffer) && !GL.isBuffer(first.indexBuffer), "mid-capture invalidation releases first retained geometry");
+		drawSource(); context.endFrame();
+		// Native GL names may be recycled by that ordinary draw. Check deletion at release,
+		// not after a later allocation may legitimately own the same numeric name.
+		#if !(js && html5)
+		bufferNameReused = GL.isBuffer(first.vertexBuffer) || GL.isBuffer(first.indexBuffer);
+		#end
+		check(!context.hasRetainedFrame(revision) && context.retainedBatches.length == 0, "mid-capture release cannot publish a partial retained frame");
 		check(GL.getError() == GL.NO_ERROR, "mid-capture release leaves no GL errors");
 		// Invalidating a cache after replay must also forget its currently bound geometry.
 		begin(); context.beginRetainedFrameCapture(++revision); drawSource(); context.endFrame();
@@ -128,6 +134,6 @@ class RetainedTextureLifetimeOracle
 		check(context.getDrawCallCount() == 1 && pixels.getPixel32(1, 1) == 0xFF55AA33, "untextured retained replay remains correct"); pixels.dispose();
 		check(GL.getError() == GL.NO_ERROR, "untextured retained replay leaves no GL errors");
 		context.clearRetainedBatches(); solid.dispose(); output.dispose();
-		return {success:errors.length == 0, assertions:checks, errors:errors, cases:cases};
+		return {success:errors.length == 0, assertions:checks, errors:errors, cases:cases, bufferNameReused:bufferNameReused};
 	}
 }

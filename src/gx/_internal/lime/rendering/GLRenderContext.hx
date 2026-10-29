@@ -2763,10 +2763,19 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 		}
 
-		if (captureRetainedFrame)
+		if (captureRetainedFrame && captureRetainedSupported)
 		{
-			retainedBatches.push(createRetainedBatchFromMesh(meshBatch, transform, alpha, hasTexture ? textureHandle : null, activeTexture, hasTexture,
-				material.samplerState));
+			try
+			{
+				retainedBatches.push(createRetainedBatchFromMesh(meshBatch, transform, alpha, hasTexture ? textureHandle : null, activeTexture, hasTexture,
+					material.samplerState));
+			}
+			catch (error:Dynamic)
+			{
+				captureRetainedSupported = false;
+				clearRetainedBatches();
+				throw error;
+			}
 		}
 
 		applyBlendMode(meshBatch.__getRenderBlendMode());
@@ -3336,10 +3345,19 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 		}
 
-		if (captureRetainedFrame)
+		if (captureRetainedFrame && captureRetainedSupported)
 		{
-			retainedBatches.push(createRetainedBatch(vertices, vertexCount, indices, indexCount, blendMode, textureHandle, activeTexture,
-				hasTexture && activeTexture.data != null ? activeTexture.data.premultipliedAlpha : true, quadCount, hasTexture, samplerState, usesCanonicalIndices));
+			try
+			{
+				retainedBatches.push(createRetainedBatch(vertices, vertexCount, indices, indexCount, blendMode, textureHandle, activeTexture,
+					hasTexture && activeTexture.data != null ? activeTexture.data.premultipliedAlpha : true, quadCount, hasTexture, samplerState, usesCanonicalIndices));
+			}
+			catch (error:Dynamic)
+			{
+				captureRetainedSupported = false;
+				clearRetainedBatches();
+				throw error;
+			}
 		}
 
 		applyBlendMode(blendMode);
@@ -5114,49 +5132,66 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 		}
 
-		var retainedVertexBuffer = GL.createBuffer();
-		bindArrayBuffer(retainedVertexBuffer);
-		#if (js && html5)
-		GL.bufferDataWEBGL(GL.ARRAY_BUFFER, retainedVertices, GL.STATIC_DRAW);
-		#else
-		GL.bufferData(GL.ARRAY_BUFFER, retainedVertices.byteLength, retainedVertices, GL.STATIC_DRAW);
-		#end
-
-		var retainedIndexBuffer = GL.createBuffer();
-		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, retainedIndexBuffer);
-		#if (js && html5)
-		GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, retainedIndices, GL.STATIC_DRAW);
-		#else
-		GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, retainedIndices.byteLength, retainedIndices, GL.STATIC_DRAW);
-		#end
-
-		activeVertexBuffer = null;
-		activeIndexBuffer = null;
+		var retainedVertexBuffer:GLBuffer = null;
+		var retainedIndexBuffer:GLBuffer = null;
 		var retainedVertexArray:GLVertexArrayObject = null;
-		#if !(js && html5)
-		retainedVertexArray = GL.createVertexArray();
-		bindVertexArray(retainedVertexArray);
-		GL.bindBuffer(GL.ARRAY_BUFFER, retainedVertexBuffer);
-		currentArrayBufferBinding = retainedVertexBuffer;
-		configureAttributes();
-		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, retainedIndexBuffer);
-		activeIndexBuffer = retainedIndexBuffer;
-		bindVertexArray(null);
-		#end
+		try
+		{
+			retainedVertexBuffer = GL.createBuffer();
+			if (retainedVertexBuffer == null) throw new RenderError("Failed to allocate retained vertex buffer.");
+			bindArrayBuffer(retainedVertexBuffer);
+			#if (js && html5)
+			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, retainedVertices, GL.STATIC_DRAW);
+			#else
+			GL.bufferData(GL.ARRAY_BUFFER, retainedVertices.byteLength, retainedVertices, GL.STATIC_DRAW);
+			#end
 
-		return new RetainedBatch(
-			blendMode,
-			retainedIndexBuffer,
-			indexCount,
-			quadCount,
-			samplerState != null ? samplerState.clone() : new SamplerState(),
-			textured,
-			textured ? texture : null,
-			textureHandle,
-			texturePma,
-			retainedVertexBuffer,
-			retainedVertexArray
-		);
+			retainedIndexBuffer = GL.createBuffer();
+			if (retainedIndexBuffer == null) throw new RenderError("Failed to allocate retained index buffer.");
+			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, retainedIndexBuffer);
+			#if (js && html5)
+			GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, retainedIndices, GL.STATIC_DRAW);
+			#else
+			GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, retainedIndices.byteLength, retainedIndices, GL.STATIC_DRAW);
+			#end
+
+			activeVertexBuffer = null;
+			activeIndexBuffer = null;
+			#if !(js && html5)
+			retainedVertexArray = GL.createVertexArray();
+			// VAOs remain optional; a null result retains the existing buffer-binding path.
+			bindVertexArray(retainedVertexArray);
+			GL.bindBuffer(GL.ARRAY_BUFFER, retainedVertexBuffer);
+			currentArrayBufferBinding = retainedVertexBuffer;
+			configureAttributes();
+			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, retainedIndexBuffer);
+			activeIndexBuffer = retainedIndexBuffer;
+			bindVertexArray(null);
+			#end
+
+			return new RetainedBatch(
+				blendMode, retainedIndexBuffer, indexCount, quadCount,
+				samplerState != null ? samplerState.clone() : new SamplerState(),
+				textured, textured ? texture : null, textureHandle, texturePma,
+				retainedVertexBuffer, retainedVertexArray
+			);
+		}
+		catch (error:Dynamic)
+		{
+			// Reset only geometry bindings, not the parent's framebuffer/viewport/clip state.
+			#if !(js && html5)
+			GL.bindVertexArray(null);
+			currentVertexArrayBinding = null;
+			#end
+			GL.bindBuffer(GL.ARRAY_BUFFER, null);
+			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, null);
+			currentArrayBufferBinding = null;
+			activeVertexBuffer = activeSelectorBuffer = activeSecondarySelectorBuffer = activeParticleInstanceBuffer = activeIndexBuffer = null;
+			if (retainedVertexArray != null) GL.deleteVertexArray(retainedVertexArray);
+			if (retainedIndexBuffer != null) GL.deleteBuffer(retainedIndexBuffer);
+			if (retainedVertexBuffer != null) GL.deleteBuffer(retainedVertexBuffer);
+			throw error;
+		}
 	}
 
 	private function ensureIndexCapacity(requiredIndexCount:Int):Void
