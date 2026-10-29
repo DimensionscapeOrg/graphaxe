@@ -4017,7 +4017,23 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function hasRetainedFrame(sceneRevision:Int):Bool
 	{
-		return retainedSceneRevision == sceneRevision && retainedBatches.length > 0;
+		if (retainedSceneRevision != sceneRevision || retainedBatches.length == 0) return false;
+		for (batch in retainedBatches)
+		{
+			var current = batch.isTextureCurrent();
+			if (current && batch.textured)
+			{
+				var data = batch.textureData;
+				if (data.isRenderTarget())
+				{
+					var target = renderTargetHandles.get(data.renderTarget);
+					current = target != null && target.textureHandle == batch.textureHandle;
+				}
+				else current = textureHandles.get(data) == batch.textureHandle;
+			}
+			if (!current) return false;
+		}
+		return true;
 	}
 
 	public function popClipRect():Void
@@ -4142,7 +4158,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function replayRetainedFrame(sceneRevision:Int):Void
 	{
-		if (!hasRetainedFrame(sceneRevision)) return;
+		if (!hasRetainedFrame(sceneRevision))
+		{
+			// Readiness is metadata-only; reclaim stale geometry at this draw boundary.
+			if (retainedSceneRevision == sceneRevision) clearRetainedBatches();
+			return;
+		}
 
 		useProgram(program);
 		if (isUniformLocationValid(samplerLocation)) GL.uniform1i(samplerLocation, 0);
@@ -4876,14 +4897,32 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		for (batch in retainedBatches)
 		{
 			#if !(js && html5)
+			if (batch.vertexArray != null && currentVertexArrayBinding == batch.vertexArray) bindVertexArray(null);
 			if (batch.vertexArray != null) GL.deleteVertexArray(batch.vertexArray);
 			#end
+			if (currentArrayBufferBinding == batch.vertexBuffer) currentArrayBufferBinding = null;
+			if (activeVertexBuffer == batch.vertexBuffer) activeVertexBuffer = null;
+			if (activeIndexBuffer == batch.indexBuffer) activeIndexBuffer = null;
 			if (batch.vertexBuffer != null) GL.deleteBuffer(batch.vertexBuffer);
 			if (batch.indexBuffer != null) GL.deleteBuffer(batch.indexBuffer);
 		}
 
 		retainedBatches.resize(0);
 		retainedSceneRevision = -1;
+	}
+
+	private function invalidateRetainedTextureHandle(handle:TextureHandle):Void
+	{
+		if (handle == null) return;
+		for (batch in retainedBatches)
+		{
+			if (batch.textureHandle == handle)
+			{
+				if (captureRetainedFrame) captureRetainedSupported = false;
+				clearRetainedBatches();
+				return;
+			}
+		}
 	}
 
 	private function bindCanonicalQuadIndexBuffer(requiredQuads:Int):Void
@@ -6073,6 +6112,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		var handle:RenderTargetHandle = renderTargetHandles.get(target);
 		if (handle == null) return;
+		invalidateRetainedTextureHandle(handle.textureHandle);
 		renderTargetHandles.remove(target);
 		if (target.texture != null && target.texture.data != null)
 			target.texture.data.__unregisterContext(this, handle.textureHandle);
@@ -6152,6 +6192,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function releaseTextureHandle(data:TextureData, handle:TextureHandle):Void
 	{
+		invalidateRetainedTextureHandle(handle);
 		if (handle != null && handle.native != null)
 		{
 			for (unit in 0...currentBoundTextures.length)
@@ -6176,6 +6217,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		var handle = textureArrayHandles.get(family);
 		if (handle == null) return;
+		invalidateRetainedTextureHandle(handle);
 		if(handle.preparation!=null){handle.preparation.dispose();handle.preparation=null;}
 
 		if (handle.native != null)
