@@ -1408,6 +1408,11 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		{
 			throw new ArgumentError("sourceRect must not be null.");
 		}
+		var targetData = texture.data;
+		if (currentRenderTargetHandle != null && renderTargetHandles.get(targetData.renderTarget) == currentRenderTargetHandle)
+		{
+			throw new RenderError("copyCurrentRenderTargetToTexture cannot copy a render target into itself.");
+		}
 		if (captureRetainedFrame) captureRetainedSupported = false;
 
 		var requestedX = Std.int(Math.floor(sourceRect.x));
@@ -1425,51 +1430,56 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			requestedHeight
 		);
 
-		var targetData = texture.data;
-		var targetHandle = uploadTexture(targetData);
-		pushRenderTarget(targetData.renderTarget, new Viewport(0, 0, targetData.width, targetData.height, 1.0), 0x000000, 0.0, true);
-		popRenderTarget();
-
-		var clipLeft = requestedX < 0 ? 0 : requestedX;
-		var clipTop = requestedY < 0 ? 0 : requestedY;
-		var clipRight = requestedX + requestedWidth;
-		var clipBottom = requestedY + requestedHeight;
-		if (clipRight > currentViewportWidth) clipRight = currentViewportWidth;
-		if (clipBottom > currentViewportHeight) clipBottom = currentViewportHeight;
-		if (clipRight <= clipLeft || clipBottom <= clipTop) return out;
-
-		var copyWidth = clipRight - clipLeft;
-		var copyHeight = clipBottom - clipTop;
-		var destinationX = clipLeft - requestedX;
-		var destinationTop = clipTop - requestedY;
-		var destinationY = targetData.height - (destinationTop + copyHeight);
-		if (destinationY < 0) destinationY = 0;
-
-		var sourceFramebuffer = currentFramebuffer;
-		var restoreFramebuffer = false;
-		if (currentRenderTargetHandle != null && currentRenderTargetHandle.resolveFramebuffer != null)
+		var sourceFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var sourceHandle = currentRenderTargetHandle;
+		var scopeDepth = frameStateStack.length;
+		try
 		{
-			resolveRenderTargetHandleIfNeeded(currentRenderTargetHandle);
-			applyFramebuffer(currentRenderTargetHandle.resolveFramebuffer);
-			restoreFramebuffer = true;
-		}
+			var targetHandle = uploadTexture(targetData);
+			pushRenderTarget(targetData.renderTarget, new Viewport(0, 0, targetData.width, targetData.height, 1.0), 0x000000, 0.0, false);
+			clearCurrentRenderTarget(0x000000, 0.0, targetData.renderTarget.useDepthStencil, targetData.premultipliedAlpha);
+			popRenderTarget();
 
-		bindTexture0(cast targetHandle.native, targetHandle.isRenderTarget, targetHandle.glTarget);
-		GL.copyTexSubImage2D(
-			targetHandle.glTarget,
-			0,
-			destinationX,
-			destinationY,
-			currentViewportX + clipLeft,
-			currentViewportY + currentViewportHeight - clipBottom,
-			copyWidth,
-			copyHeight
-		);
-		if (restoreFramebuffer)
+			var clipLeft = requestedX < 0 ? 0 : requestedX;
+			var clipTop = requestedY < 0 ? 0 : requestedY;
+			var clipRight = requestedX + requestedWidth;
+			var clipBottom = requestedY + requestedHeight;
+			if (clipRight > currentViewportWidth) clipRight = currentViewportWidth;
+			if (clipBottom > currentViewportHeight) clipBottom = currentViewportHeight;
+			if (clipRight > clipLeft && clipBottom > clipTop)
+			{
+				var copyWidth = clipRight - clipLeft;
+				var copyHeight = clipBottom - clipTop;
+				var destinationX = clipLeft - requestedX;
+				var destinationTop = clipTop - requestedY;
+				var destinationY = targetData.height - (destinationTop + copyHeight);
+				if (destinationY < 0) destinationY = 0;
+
+				resolveRenderTargetHandleIfNeeded(sourceHandle);
+				var readFramebuffer = sourceHandle != null && sourceHandle.resolveFramebuffer != null ? sourceHandle.resolveFramebuffer : sourceFramebuffer;
+				if (hasSeparateReadFramebuffer()) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, readFramebuffer);
+				else applyFramebuffer(readFramebuffer);
+				bindTexture0(cast targetHandle.native, targetHandle.isRenderTarget, targetHandle.glTarget);
+				GL.copyTexSubImage2D(
+					targetHandle.glTarget, 0, destinationX, destinationY,
+					currentViewportX + clipLeft, currentViewportY + currentViewportHeight - clipBottom,
+					copyWidth, copyHeight
+				);
+			}
+		}
+		catch (error:Dynamic)
 		{
-			applyFramebuffer(sourceFramebuffer);
+			if (frameStateStack.length > scopeDepth)
+			{
+				// Unwind only our destination scope, without retrying a failed resolve.
+				currentRenderTargetHandle = null;
+				popRenderTarget();
+			}
+			restoreFramebufferBindings(sourceFramebuffer, previousReadFramebuffer);
+			throw error;
 		}
-
+		restoreFramebufferBindings(sourceFramebuffer, previousReadFramebuffer);
 		return out;
 	}
 
