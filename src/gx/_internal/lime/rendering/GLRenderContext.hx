@@ -244,6 +244,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var profilingEnabled:Bool = false;
 	private var renderedQuadCount:Int = 0;
 	private var renderTargetHandles:ObjectMap<RenderTarget, RenderTargetHandle> = new ObjectMap();
+	private var retiredRenderTargetHandles:Array<RenderTargetHandle> = [];
 	private var retainedBatches:Array<RetainedBatch> = [];
 	private var retainedSceneRevision:Int = -1;
 	private var currentProgramBinding:GLProgram;
@@ -1386,6 +1387,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		restoreMainProgram();
 		setMainMaskMode(state.mask);
 		state.release();
+		collectRetiredRenderTargets();
 	}
 
 	public function beginRetainedFrameCapture(sceneRevision:Int):Void
@@ -4047,6 +4049,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		setColorMask(true, true, true, true);
 		restoreStencilState(previous.stencilReference);
 		setMainMaskMode(previous.maskDrawMode);
+		collectRetiredRenderTargets();
 	}
 
 	public function pushClipRect(rect:Rectangle):Void
@@ -4827,23 +4830,18 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		for (target in renderTargetHandles.keys())
 		{
 			var handle = renderTargetHandles.get(target);
-			if (handle.colorBuffer != null) GL.deleteRenderbuffer(handle.colorBuffer);
-			if (handle.framebuffer != null) GL.deleteFramebuffer(handle.framebuffer);
-			if (handle.resolveFramebuffer != null) GL.deleteFramebuffer(handle.resolveFramebuffer);
-			if (handle.depthStencilBuffer != null) GL.deleteRenderbuffer(handle.depthStencilBuffer);
-			if (handle.textureHandle != null && handle.textureHandle.native != null)
-			{
-				GL.deleteTexture(cast handle.textureHandle.native);
-			}
 			if (target.texture != null && target.texture.data != null)
 			{
 				target.texture.data.__unregisterContext(this, handle.textureHandle);
 			}
 			if (target.__nativeHandle == handle) target.__nativeHandle = null;
-			textureMemory.remove(handle);
+			deleteRenderTargetHandle(handle);
 		}
 
 		renderTargetHandles = new ObjectMap();
+		// Teardown abandons every scope, so even scope-owned retirements can go now.
+		for (handle in retiredRenderTargetHandles) deleteRenderTargetHandle(handle);
+		retiredRenderTargetHandles.resize(0);
 	}
 
 	private function clearTextureArrayHandles():Void
@@ -5280,6 +5278,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function ensureRenderTarget(target:RenderTarget):RenderTargetHandle
 	{
+		if (target.texture != null && (target.texture.data == null || target.texture.data.disposed))
+			throw new StateError("Cannot use a disposed render target.");
 		// RenderTarget objects can be shared by display-tree caches across Graphaxe windows, but
 		// GL framebuffer and texture object names are context-local. Always resolve through this
 		// render context's handle map instead of trusting RenderTarget.__nativeHandle, which only
@@ -6072,7 +6072,49 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (target == null) return;
 
 		var handle:RenderTargetHandle = renderTargetHandles.get(target);
+		if (handle == null) return;
+		renderTargetHandles.remove(target);
+		if (target.texture != null && target.texture.data != null)
+			target.texture.data.__unregisterContext(this, handle.textureHandle);
+		if (target.__nativeHandle == handle) target.__nativeHandle = null;
 
+		// Logical ownership ends now, but saved draw scopes still need their native target.
+		if (isRenderTargetHandleReferenced(handle)) retiredRenderTargetHandles.push(handle);
+		else deleteRenderTargetHandle(handle);
+	}
+
+	private inline function isRenderTargetFramebuffer(framebuffer:GLFramebuffer, handle:RenderTargetHandle):Bool
+	{
+		return framebuffer != null && (framebuffer == handle.framebuffer || framebuffer == handle.resolveFramebuffer);
+	}
+
+	private function isRenderTargetHandleReferenced(handle:RenderTargetHandle):Bool
+	{
+		if (currentRenderTargetHandle == handle || isRenderTargetFramebuffer(currentFramebuffer, handle)) return true;
+		for (state in frameStateStack)
+			if (state.renderTargetHandle == handle || isRenderTargetFramebuffer(state.framebuffer, handle)) return true;
+		for (i in 0...managedDrawDepth)
+		{
+			var state = managedDrawStates[i];
+			if (state.target == handle || isRenderTargetFramebuffer(state.framebuffer, handle)) return true;
+		}
+		return false;
+	}
+
+	private function collectRetiredRenderTargets():Void
+	{
+		if (retiredRenderTargetHandles.length == 0) return;
+		var retained = 0;
+		for (handle in retiredRenderTargetHandles)
+		{
+			if (isRenderTargetHandleReferenced(handle)) retiredRenderTargetHandles[retained++] = handle;
+			else deleteRenderTargetHandle(handle);
+		}
+		retiredRenderTargetHandles.resize(retained);
+	}
+
+	private function deleteRenderTargetHandle(handle:RenderTargetHandle):Void
+	{
 		if (handle != null)
 		{
 			if (handle.textureHandle != null && handle.textureHandle.native != null)
@@ -6086,15 +6128,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				}
 			}
 
-			if (currentFramebuffer == handle.framebuffer)
+			if (isRenderTargetFramebuffer(currentFramebuffer, handle))
 			{
 				applyFramebuffer(null);
-				currentFramebuffer = null;
-			}
-			if (currentFramebuffer == handle.resolveFramebuffer)
-			{
-				applyFramebuffer(null);
-				currentFramebuffer = null;
 			}
 			if (currentRenderTargetHandle == handle)
 			{
@@ -6110,15 +6146,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				GL.deleteTexture(cast handle.textureHandle.native);
 			}
 
-			renderTargetHandles.remove(target);
 			textureMemory.remove(handle);
 		}
-
-		if (target.texture != null && target.texture.data != null && handle != null)
-		{
-			target.texture.data.__unregisterContext(this, handle.textureHandle);
-		}
-		if (target.__nativeHandle == handle) target.__nativeHandle = null;
 	}
 
 	private function releaseTextureHandle(data:TextureData, handle:TextureHandle):Void

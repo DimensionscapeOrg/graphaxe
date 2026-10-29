@@ -115,7 +115,10 @@ class RenderTexture extends Texture
 		runtime.endRenderTextureBundle(this);
 	}
 
-	/** Disposes the render target and detaches any active bundle bookkeeping. */
+	/** Disposes the render target and detaches any active bundle bookkeeping.
+	 * GL backing referenced by existing draw scopes is retired when those scopes close;
+	 * the disposed texture itself cannot be rebound or captured again.
+	 */
 	public override function dispose():Void
 	{
 		if (data == null) return;
