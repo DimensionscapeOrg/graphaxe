@@ -4259,36 +4259,71 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		resolveContextBackendInfo();
 		resolveBlockUploadSupport();
 		resolveBlendEquationSupport();
-		program = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER);
-		vertexBuffer = GL.createBuffer();
-		selectorBuffer = GL.createBuffer();
-		secondarySelectorBuffer = GL.createBuffer();
-		indexBuffer = GL.createBuffer();
-		viewSizeLocation = GL.getUniformLocation(program, "u_viewSize");
-		samplerLocation = GL.getUniformLocation(program, "u_texture");
-		texturedLocation = GL.getUniformLocation(program, "u_textured");
-		texturePmaLocation = GL.getUniformLocation(program, "u_texturePma");
-		maskModeLocation = GL.getUniformLocation(program, "u_maskMode");
-		positionLocation = GL.getAttribLocation(program, "a_position");
-		texCoordLocation = GL.getAttribLocation(program, "a_texCoord");
-		colorLocation = GL.getAttribLocation(program, "a_color");
-		reportedTextureSlots = queryReportedTextureSlots();
-		maxTextureSize = queryMaxTextureSize();
-		// Direct native-video YUV rendering now uses regular RED/RG textures plus our own shader,
-		// not EXT_YUV_target. On native GL backends, treat that path as available by default and
-		// let runtime fallback handle any unexpected driver/backend failures.
-		nativeVideoDirectYuvTargetSupported = true;
-		// Keep desktop/native video on the C++ NV12->RGBA upload path by default for now.
-		// The GPU composition path remains available for future opt-in/validation work.
-		nativeVideoGpuCompositionSupported = false;
-		resolveMSAARenderTargetSupport();
-		validatedTextureArraysSupported = resolveTextureArraySupport();
-		resolveGraphicsProfileInfo();
-		textureArraysSupported = resolvedGraphicsProfile.supportsTextureArrays() && validatedTextureArraysSupported;
-		particlesInstancingSupported = resolveParticleInstancingSupport();
-		profileTextureSlotCap = resolvedGraphicsProfile.getTextureSlotCap();
-		maxBatchTextureSlots = resolveMaxBatchTextureSlots();
-		updateTextureArrayPolicyReason();
+		var pendingProgram = buildProgram(VERTEX_SHADER, FRAGMENT_SHADER);
+		var pendingVertexBuffer:GLBuffer = null;
+		var pendingSelectorBuffer:GLBuffer = null;
+		var pendingSecondarySelectorBuffer:GLBuffer = null;
+		var pendingIndexBuffer:GLBuffer = null;
+		try
+		{
+			pendingVertexBuffer = GL.createBuffer();
+			if (pendingVertexBuffer == null) throw new RenderError("Could not allocate core vertex buffer.");
+			pendingSelectorBuffer = GL.createBuffer();
+			if (pendingSelectorBuffer == null) throw new RenderError("Could not allocate core selector buffer.");
+			pendingSecondarySelectorBuffer = GL.createBuffer();
+			if (pendingSecondarySelectorBuffer == null) throw new RenderError("Could not allocate core secondary selector buffer.");
+			pendingIndexBuffer = GL.createBuffer();
+			if (pendingIndexBuffer == null) throw new RenderError("Could not allocate core index buffer.");
+			var pendingViewSizeLocation = GL.getUniformLocation(pendingProgram, "u_viewSize");
+			var pendingSamplerLocation = GL.getUniformLocation(pendingProgram, "u_texture");
+			var pendingTexturedLocation = GL.getUniformLocation(pendingProgram, "u_textured");
+			var pendingTexturePmaLocation = GL.getUniformLocation(pendingProgram, "u_texturePma");
+			var pendingMaskModeLocation = GL.getUniformLocation(pendingProgram, "u_maskMode");
+			var pendingPositionLocation = GL.getAttribLocation(pendingProgram, "a_position");
+			var pendingTexCoordLocation = GL.getAttribLocation(pendingProgram, "a_texCoord");
+			var pendingColorLocation = GL.getAttribLocation(pendingProgram, "a_color");
+			reportedTextureSlots = queryReportedTextureSlots();
+			maxTextureSize = queryMaxTextureSize();
+			// Direct native-video YUV rendering now uses regular RED/RG textures plus our own shader,
+			// not EXT_YUV_target. On native GL backends, treat that path as available by default and
+			// let runtime fallback handle any unexpected driver/backend failures.
+			nativeVideoDirectYuvTargetSupported = true;
+			// Keep desktop/native video on the C++ NV12->RGBA upload path by default for now.
+			// The GPU composition path remains available for future opt-in/validation work.
+			nativeVideoGpuCompositionSupported = false;
+			resolveMSAARenderTargetSupport();
+			validatedTextureArraysSupported = resolveTextureArraySupport();
+			resolveGraphicsProfileInfo();
+			textureArraysSupported = resolvedGraphicsProfile.supportsTextureArrays() && validatedTextureArraysSupported;
+			particlesInstancingSupported = resolveParticleInstancingSupport();
+			profileTextureSlotCap = resolvedGraphicsProfile.getTextureSlotCap();
+			maxBatchTextureSlots = resolveMaxBatchTextureSlots();
+			updateTextureArrayPolicyReason();
+
+			// Publish the core only after all required setup has completed.
+			vertexBuffer = pendingVertexBuffer;
+			selectorBuffer = pendingSelectorBuffer;
+			secondarySelectorBuffer = pendingSecondarySelectorBuffer;
+			indexBuffer = pendingIndexBuffer;
+			viewSizeLocation = pendingViewSizeLocation;
+			samplerLocation = pendingSamplerLocation;
+			texturedLocation = pendingTexturedLocation;
+			texturePmaLocation = pendingTexturePmaLocation;
+			maskModeLocation = pendingMaskModeLocation;
+			positionLocation = pendingPositionLocation;
+			texCoordLocation = pendingTexCoordLocation;
+			colorLocation = pendingColorLocation;
+			program = pendingProgram;
+		}
+		catch (error:Dynamic)
+		{
+			if (pendingVertexBuffer != null) GL.deleteBuffer(pendingVertexBuffer);
+			if (pendingSelectorBuffer != null) GL.deleteBuffer(pendingSelectorBuffer);
+			if (pendingSecondarySelectorBuffer != null) GL.deleteBuffer(pendingSecondarySelectorBuffer);
+			if (pendingIndexBuffer != null) GL.deleteBuffer(pendingIndexBuffer);
+			GL.deleteProgram(pendingProgram);
+			throw error;
+		}
 	}
 
 	private function ensureSimpleQuadInitialized():Void
@@ -4302,18 +4337,29 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (simpleQuadVertexBuffer != null) return;
 
-		simpleQuadVertexBuffer = GL.createBuffer();
-		var vertices = new Float32Array(16);
-		vertices[0] = 0.0; vertices[1] = 0.0; vertices[2] = 0.0; vertices[3] = 0.0;
-		vertices[4] = 1.0; vertices[5] = 0.0; vertices[6] = 1.0; vertices[7] = 0.0;
-		vertices[8] = 1.0; vertices[9] = 1.0; vertices[10] = 1.0; vertices[11] = 1.0;
-		vertices[12] = 0.0; vertices[13] = 1.0; vertices[14] = 0.0; vertices[15] = 1.0;
-		bindArrayBuffer(simpleQuadVertexBuffer);
-		#if (js && html5)
-		GL.bufferDataWEBGL(GL.ARRAY_BUFFER, vertices, GL.STATIC_DRAW);
-		#else
-		GL.bufferData(GL.ARRAY_BUFFER, vertices.byteLength, vertices, GL.STATIC_DRAW);
-		#end
+		var pendingBuffer = GL.createBuffer();
+		if (pendingBuffer == null) throw new RenderError('Could not allocate unit-quad vertex buffer.');
+		try
+		{
+			var vertices = new Float32Array(16);
+			vertices[0] = 0.0; vertices[1] = 0.0; vertices[2] = 0.0; vertices[3] = 0.0;
+			vertices[4] = 1.0; vertices[5] = 0.0; vertices[6] = 1.0; vertices[7] = 0.0;
+			vertices[8] = 1.0; vertices[9] = 1.0; vertices[10] = 1.0; vertices[11] = 1.0;
+			vertices[12] = 0.0; vertices[13] = 1.0; vertices[14] = 0.0; vertices[15] = 1.0;
+			bindArrayBuffer(pendingBuffer);
+			#if (js && html5)
+			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, vertices, GL.STATIC_DRAW);
+			#else
+			GL.bufferData(GL.ARRAY_BUFFER, vertices.byteLength, vertices, GL.STATIC_DRAW);
+			#end
+			simpleQuadVertexBuffer = pendingBuffer;
+		}
+		catch (error:Dynamic)
+		{
+			if (currentArrayBufferBinding == pendingBuffer) currentArrayBufferBinding = null;
+			GL.deleteBuffer(pendingBuffer);
+			throw error;
+		}
 	}
 
 	private function ensureSimpleQuadProgramInitialized():Void
@@ -4321,19 +4367,40 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (simpleQuadProgram == null)
 		{
 			var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
-			simpleQuadProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, SIMPLE_QUAD_FRAGMENT_SHADER);
-			simpleQuadViewSizeLocation = GL.getUniformLocation(simpleQuadProgram, "u_viewSize");
-			simpleQuadMaskModeLocation = GL.getUniformLocation(simpleQuadProgram, "u_maskMode");
-			simpleQuadSamplerLocation = GL.getUniformLocation(simpleQuadProgram, "u_texture");
-			simpleQuadTexturedLocation = GL.getUniformLocation(simpleQuadProgram, "u_textured");
-			simpleQuadTexturePmaLocation = GL.getUniformLocation(simpleQuadProgram, "u_texturePma");
-			simpleQuadLocalRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_localRect");
-			simpleQuadUvRectLocation = GL.getUniformLocation(simpleQuadProgram, "u_uvRect");
-			simpleQuadColorLocation = GL.getUniformLocation(simpleQuadProgram, "u_color");
-			simpleQuadModelXLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelX");
-			simpleQuadModelYLocation = GL.getUniformLocation(simpleQuadProgram, "u_modelY");
-			simpleQuadPositionLocation = GL.getAttribLocation(simpleQuadProgram, "a_positionUnit");
-			simpleQuadTexCoordLocation = GL.getAttribLocation(simpleQuadProgram, "a_texCoordUnit");
+			var pendingProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, SIMPLE_QUAD_FRAGMENT_SHADER);
+			try
+			{
+				var pendingSimpleQuadViewSizeLocation = GL.getUniformLocation(pendingProgram, "u_viewSize");
+				var pendingSimpleQuadMaskModeLocation = GL.getUniformLocation(pendingProgram, "u_maskMode");
+				var pendingSimpleQuadSamplerLocation = GL.getUniformLocation(pendingProgram, "u_texture");
+				var pendingSimpleQuadTexturedLocation = GL.getUniformLocation(pendingProgram, "u_textured");
+				var pendingSimpleQuadTexturePmaLocation = GL.getUniformLocation(pendingProgram, "u_texturePma");
+				var pendingSimpleQuadLocalRectLocation = GL.getUniformLocation(pendingProgram, "u_localRect");
+				var pendingSimpleQuadUvRectLocation = GL.getUniformLocation(pendingProgram, "u_uvRect");
+				var pendingSimpleQuadColorLocation = GL.getUniformLocation(pendingProgram, "u_color");
+				var pendingSimpleQuadModelXLocation = GL.getUniformLocation(pendingProgram, "u_modelX");
+				var pendingSimpleQuadModelYLocation = GL.getUniformLocation(pendingProgram, "u_modelY");
+				var pendingSimpleQuadPositionLocation = GL.getAttribLocation(pendingProgram, "a_positionUnit");
+				var pendingSimpleQuadTexCoordLocation = GL.getAttribLocation(pendingProgram, "a_texCoordUnit");
+				simpleQuadViewSizeLocation = pendingSimpleQuadViewSizeLocation;
+				simpleQuadMaskModeLocation = pendingSimpleQuadMaskModeLocation;
+				simpleQuadSamplerLocation = pendingSimpleQuadSamplerLocation;
+				simpleQuadTexturedLocation = pendingSimpleQuadTexturedLocation;
+				simpleQuadTexturePmaLocation = pendingSimpleQuadTexturePmaLocation;
+				simpleQuadLocalRectLocation = pendingSimpleQuadLocalRectLocation;
+				simpleQuadUvRectLocation = pendingSimpleQuadUvRectLocation;
+				simpleQuadColorLocation = pendingSimpleQuadColorLocation;
+				simpleQuadModelXLocation = pendingSimpleQuadModelXLocation;
+				simpleQuadModelYLocation = pendingSimpleQuadModelYLocation;
+				simpleQuadPositionLocation = pendingSimpleQuadPositionLocation;
+				simpleQuadTexCoordLocation = pendingSimpleQuadTexCoordLocation;
+				simpleQuadProgram = pendingProgram;
+			}
+			catch (error:Dynamic)
+			{
+				GL.deleteProgram(pendingProgram);
+				throw error;
+			}
 			if(batchShaderObserver!=null)batchShaderObserver.batchFastQuadCompiled((gx.utils.TimeTools.nowSeconds()-started)*1000);
 		}
 	}

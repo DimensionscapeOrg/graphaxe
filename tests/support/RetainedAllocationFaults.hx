@@ -2,6 +2,8 @@ package support;
 
 import lime.graphics.opengl.GL;
 import lime.graphics.opengl.GLBuffer;
+import lime.graphics.opengl.GLProgram;
+import lime.graphics.opengl.GLUniformLocation;
 import lime.graphics.opengl.GLVertexArrayObject;
 
 /** Test-only wrappers around real GL entry points; no production injection hooks. */
@@ -14,11 +16,14 @@ class RetainedAllocationFaults
 	public var deletedBuffers:Array<GLBuffer> = [];
 	public var arrays:Array<GLVertexArrayObject> = [];
 	public var deletedArrays:Array<GLVertexArrayObject> = [];
+	public var programs:Array<GLProgram> = [];
+	public var deletedPrograms:Array<GLProgram> = [];
 	public var restore:Void->Void;
 	var method:String;
 	var failCall:Int;
 	var nullResult:Bool;
 	var calls = 0;
+	public var trackPrograms(default,null):Bool = false;
 	function new(method:String, failCall:Int, nullResult:Bool) { this.method=method; this.failCall=failCall; this.nullResult=nullResult; }
 	public function fail(name:String):Bool {
 		if (name != method || ++calls != failCall) return false;
@@ -26,18 +31,21 @@ class RetainedAllocationFaults
 		if (!nullResult) throw error;
 		return true;
 	}
-	public static function install(method:String, failCall:Int, nullResult:Bool):RetainedAllocationFaults
+	public static function install(method:String, failCall:Int, nullResult:Bool, trackPrograms:Bool = false):RetainedAllocationFaults
 	{
 		var fault = new RetainedAllocationFaults(method, failCall, nullResult);
+		fault.trackPrograms = trackPrograms;
 		#if (js && html5)
 		var native:Dynamic = GL.context, originals:Map<String,Dynamic> = [];
-		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData"]) {
+		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation"]) {
 			var original:Dynamic=Reflect.field(native,name); originals.set(name,original);
 			Reflect.setField(native,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
 				if (fault.fail(name)) return null;
 				var value:Dynamic=Reflect.callMethod(native,original,args);
 				if(name=="createBuffer" && value!=null)fault.buffers.push(value);
 				if(name=="deleteBuffer" && args[0]!=null)fault.deletedBuffers.push(args[0]);
+				if(fault.trackPrograms && name=="createProgram" && value!=null)fault.programs.push(value);
+				if(fault.trackPrograms && name=="deleteProgram" && args[0]!=null)fault.deletedPrograms.push(args[0]);
 				return value;
 			}));
 		}
@@ -54,11 +62,13 @@ class RetainedAllocationFaults
 	public function allReleasedOnce():Bool {
 		for(buffer in buffers) {var count=0;for(deleted in deletedBuffers)if(deleted==buffer)count++;if(count!=1)return false;}
 		for(array in arrays) {var count=0;for(deleted in deletedArrays)if(deleted==array)count++;if(count!=1)return false;}
+		for(program in programs) {var count=0;for(deleted in deletedPrograms)if(deleted==program)count++;if(count!=1)return false;}
 		return true;
 	}
 	public function releaseRemaining():Void {
 		for(array in arrays)if(deletedArrays.indexOf(array)<0)GL.deleteVertexArray(array);
 		for(buffer in buffers)if(deletedBuffers.indexOf(buffer)<0)GL.deleteBuffer(buffer);
+		for(program in programs)if(deletedPrograms.indexOf(program)<0)GL.deleteProgram(program);
 	}
 }
 
@@ -76,6 +86,13 @@ private class RetainedFaultNativeContext extends lime._internal.backend.native.N
 	override public function bindBuffer(target:Int,buffer:GLBuffer):Void {fault.fail("bindBuffer");super.bindBuffer(target,buffer);}
 	override public function bufferData(target:Int,size:Int,data:lime.utils.DataPointer,usage:Int):Void {fault.fail("bufferData");super.bufferData(target,size,data,usage);}
 	override public function bufferSubData(target:Int,offset:Int,size:Int,data:lime.utils.DataPointer):Void {fault.fail("bufferSubData");super.bufferSubData(target,offset,size,data);}
+	override public function createProgram():GLProgram {
+		if(fault.fail("createProgram"))return null;
+		var value=super.createProgram();if(fault.trackPrograms && value!=null)fault.programs.push(value);return value;
+	}
+	override public function deleteProgram(program:GLProgram):Void {if(fault.trackPrograms && program!=null)fault.deletedPrograms.push(program);super.deleteProgram(program);}
+	override public function getUniformLocation(program:GLProgram,name:String):GLUniformLocation {fault.fail("getUniformLocation");return super.getUniformLocation(program,name);}
+	override public function getAttribLocation(program:GLProgram,name:String):Int {fault.fail("getAttribLocation");return super.getAttribLocation(program,name);}
 	override public function createVertexArray():GLVertexArrayObject {
 		if(fault.fail("createVertexArray"))return null;
 		var value=super.createVertexArray();if(value!=null)fault.arrays.push(value);return value;
