@@ -4410,18 +4410,38 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		ensureSimpleQuadInitialized();
 		if (videoYuvProgram != null) return;
 
-		videoYuvProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, VIDEO_YUV_FRAGMENT_SHADER);
-		videoYuvViewSizeLocation = GL.getUniformLocation(videoYuvProgram, "u_viewSize");
-		videoYuvMaskModeLocation = GL.getUniformLocation(videoYuvProgram, "u_maskMode");
-		videoYuvSamplerYLocation = GL.getUniformLocation(videoYuvProgram, "u_textureY");
-		videoYuvSamplerUvLocation = GL.getUniformLocation(videoYuvProgram, "u_textureUV");
-		videoYuvLocalRectLocation = GL.getUniformLocation(videoYuvProgram, "u_localRect");
-		videoYuvUvRectLocation = GL.getUniformLocation(videoYuvProgram, "u_uvRect");
-		videoYuvColorLocation = GL.getUniformLocation(videoYuvProgram, "u_color");
-		videoYuvModelXLocation = GL.getUniformLocation(videoYuvProgram, "u_modelX");
-		videoYuvModelYLocation = GL.getUniformLocation(videoYuvProgram, "u_modelY");
-		videoYuvPositionLocation = GL.getAttribLocation(videoYuvProgram, "a_positionUnit");
-		videoYuvTexCoordLocation = GL.getAttribLocation(videoYuvProgram, "a_texCoordUnit");
+		var compiledProgram = buildProgram(SIMPLE_QUAD_VERTEX_SHADER, VIDEO_YUV_FRAGMENT_SHADER);
+		try
+		{
+			var pendingVideoYuvViewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+			var pendingVideoYuvMaskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			var pendingVideoYuvSamplerYLocation = GL.getUniformLocation(compiledProgram, "u_textureY");
+			var pendingVideoYuvSamplerUvLocation = GL.getUniformLocation(compiledProgram, "u_textureUV");
+			var pendingVideoYuvLocalRectLocation = GL.getUniformLocation(compiledProgram, "u_localRect");
+			var pendingVideoYuvUvRectLocation = GL.getUniformLocation(compiledProgram, "u_uvRect");
+			var pendingVideoYuvColorLocation = GL.getUniformLocation(compiledProgram, "u_color");
+			var pendingVideoYuvModelXLocation = GL.getUniformLocation(compiledProgram, "u_modelX");
+			var pendingVideoYuvModelYLocation = GL.getUniformLocation(compiledProgram, "u_modelY");
+			var pendingVideoYuvPositionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
+			var pendingVideoYuvTexCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			videoYuvViewSizeLocation = pendingVideoYuvViewSizeLocation;
+			videoYuvMaskModeLocation = pendingVideoYuvMaskModeLocation;
+			videoYuvSamplerYLocation = pendingVideoYuvSamplerYLocation;
+			videoYuvSamplerUvLocation = pendingVideoYuvSamplerUvLocation;
+			videoYuvLocalRectLocation = pendingVideoYuvLocalRectLocation;
+			videoYuvUvRectLocation = pendingVideoYuvUvRectLocation;
+			videoYuvColorLocation = pendingVideoYuvColorLocation;
+			videoYuvModelXLocation = pendingVideoYuvModelXLocation;
+			videoYuvModelYLocation = pendingVideoYuvModelYLocation;
+			videoYuvPositionLocation = pendingVideoYuvPositionLocation;
+			videoYuvTexCoordLocation = pendingVideoYuvTexCoordLocation;
+			videoYuvProgram = compiledProgram;
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
 	}
 
 	private function applyBlendMode(mode:BlendMode):Void
@@ -8760,20 +8780,28 @@ void main() {
 		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildSelectorVertexShader(), buildMultiSamplerFragmentShader(resolvedCount));
-		handle = new MeshProgramHandle(compiledProgram);
-		handle.arraySamplerLocation = null;
-		handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
-		handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		handle.texturePmaLocation = null;
-		handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-
-		for (index in 0...resolvedCount)
+		try
 		{
-			handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
-			handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+			handle = new MeshProgramHandle(compiledProgram);
+			handle.arraySamplerLocation = null;
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = null;
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+
+			for (index in 0...resolvedCount)
+			{
+				handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
+				handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+			}
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
 		}
 
 		multiSamplerPrograms.set(resolvedCount, handle);
@@ -8791,21 +8819,29 @@ void main() {
 		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildMultiArrayVertexShader(), buildMultiArrayFragmentShader(resolvedCount));
-		handle = new MeshProgramHandle(compiledProgram);
-		handle.arraySamplerLocation = null;
-		handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
-		handle.secondarySelectorLocation = GL.getAttribLocation(compiledProgram, "a_textureLayer");
-		handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		handle.texturePmaLocation = null;
-		handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-
-		for (index in 0...resolvedCount)
+		try
 		{
-			handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_textureArray" + index));
-			handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_textureArray" + index + "Pma"));
+			handle = new MeshProgramHandle(compiledProgram);
+			handle.arraySamplerLocation = null;
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
+			handle.secondarySelectorLocation = GL.getAttribLocation(compiledProgram, "a_textureLayer");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = null;
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+
+			for (index in 0...resolvedCount)
+			{
+				handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_textureArray" + index));
+				handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_textureArray" + index + "Pma"));
+			}
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
 		}
 
 		multiArraySamplerPrograms.set(resolvedCount, handle);
@@ -8819,18 +8855,29 @@ void main() {
 		if (directMeshProgram != null) return directMeshProgram;
 
 		var compiledProgram = buildProgram(DIRECT_MESH_VERTEX_SHADER, DIRECT_MESH_FRAGMENT_SHADER);
-		directMeshProgram = new DirectMeshProgramHandle(compiledProgram);
-		directMeshProgram.alphaLocation = GL.getUniformLocation(compiledProgram, "u_alpha");
-		directMeshProgram.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		directMeshProgram.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		directMeshProgram.modelXLocation = GL.getUniformLocation(compiledProgram, "u_modelX");
-		directMeshProgram.modelYLocation = GL.getUniformLocation(compiledProgram, "u_modelY");
-		directMeshProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		directMeshProgram.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
-		directMeshProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		directMeshProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		directMeshProgram.texturedLocation = GL.getUniformLocation(compiledProgram, "u_textured");
-		directMeshProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		var handle:DirectMeshProgramHandle = null;
+		try
+		{
+			handle = new DirectMeshProgramHandle(compiledProgram);
+			handle.alphaLocation = GL.getUniformLocation(compiledProgram, "u_alpha");
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.modelXLocation = GL.getUniformLocation(compiledProgram, "u_modelX");
+			handle.modelYLocation = GL.getUniformLocation(compiledProgram, "u_modelY");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.texturedLocation = GL.getUniformLocation(compiledProgram, "u_textured");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
+		directMeshProgram = handle;
+
 		return directMeshProgram;
 	}
 
@@ -8841,15 +8888,26 @@ void main() {
 		var started=batchShaderObserver!=null ? gx.utils.TimeTools.nowSeconds() : 0.0;
 
 		var compiledProgram = buildProgram(buildArrayVertexShader(), buildTextureArrayFragmentShader());
-		arrayProgram = new MeshProgramHandle(compiledProgram);
-		arrayProgram.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
-		arrayProgram.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		arrayProgram.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		arrayProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		arrayProgram.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
-		arrayProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		arrayProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		arrayProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		var handle:MeshProgramHandle = null;
+		try
+		{
+			handle = new MeshProgramHandle(compiledProgram);
+			handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
+		arrayProgram = handle;
+
 		batchShaderCompilations++;
 		if(batchShaderObserver!=null)batchShaderObserver.batchShaderCompiled(TextureBatchMode.TEXTURE_ARRAY,1,(gx.utils.TimeTools.nowSeconds()-started)*1000);
 		return arrayProgram;
@@ -8860,20 +8918,31 @@ void main() {
 		if (particleProgram != null) return particleProgram;
 
 		var compiledProgram = buildProgram(buildParticleVertexShader(), buildParticleFragmentShader());
-		particleProgram = new ParticleProgramHandle(compiledProgram);
-		particleProgram.colorLocation = -1;
-		particleProgram.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
-		particleProgram.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
-		particleProgram.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
-		particleProgram.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
-		particleProgram.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
-		particleProgram.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		particleProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
-		particleProgram.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
-		particleProgram.selectorLocation = -1;
-		particleProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
-		particleProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		particleProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		var handle:ParticleProgramHandle = null;
+		try
+		{
+			handle = new ParticleProgramHandle(compiledProgram);
+			handle.colorLocation = -1;
+			handle.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
+			handle.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
+			handle.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
+			handle.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
+			handle.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
+			handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
+			handle.selectorLocation = -1;
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
+		particleProgram = handle;
+
 		return particleProgram;
 	}
 
@@ -8884,25 +8953,33 @@ void main() {
 		if (handle != null) return handle;
 
 		var compiledProgram = buildProgram(buildParticleMultiSamplerVertexShader(), buildParticleMultiSamplerFragmentShader(resolvedCount));
-		handle = new ParticleProgramHandle(compiledProgram);
-		handle.colorLocation = -1;
-		handle.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
-		handle.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
-		handle.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
-		handle.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
-		handle.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
-		handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
-		handle.samplerLocation = null;
-		handle.selectorLocation = -1;
-		handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
-		handle.texturePmaLocation = null;
-		handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-
-		for (index in 0...resolvedCount)
+		try
 		{
-			handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
-			handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+			handle = new ParticleProgramHandle(compiledProgram);
+			handle.colorLocation = -1;
+			handle.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
+			handle.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
+			handle.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
+			handle.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
+			handle.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
+			handle.samplerLocation = null;
+			handle.selectorLocation = -1;
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			handle.texturePmaLocation = null;
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+
+			for (index in 0...resolvedCount)
+			{
+				handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
+				handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+			}
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
 		}
 
 		particleMultiSamplerPrograms.set(resolvedCount, handle);
@@ -8914,21 +8991,32 @@ void main() {
 		if (particleArrayProgram != null) return particleArrayProgram;
 
 		var compiledProgram = buildProgram(buildParticleArrayVertexShader(), buildParticleArrayFragmentShader());
-		particleArrayProgram = new ParticleProgramHandle(compiledProgram);
-		particleArrayProgram.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
-		particleArrayProgram.colorLocation = -1;
-		particleArrayProgram.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
-		particleArrayProgram.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
-		particleArrayProgram.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
-		particleArrayProgram.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
-		particleArrayProgram.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
-		particleArrayProgram.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		particleArrayProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
-		particleArrayProgram.samplerLocation = null;
-		particleArrayProgram.selectorLocation = -1;
-		particleArrayProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
-		particleArrayProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		particleArrayProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		var handle:ParticleProgramHandle = null;
+		try
+		{
+			handle = new ParticleProgramHandle(compiledProgram);
+			handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
+			handle.colorLocation = -1;
+			handle.instanceBasisLocation = GL.getAttribLocation(compiledProgram, "a_particleBasis");
+			handle.instanceColorLocation = GL.getAttribLocation(compiledProgram, "a_particleColor");
+			handle.instanceLocalRectLocation = GL.getAttribLocation(compiledProgram, "a_particleLocalRect");
+			handle.instanceTranslateSelectorLocation = GL.getAttribLocation(compiledProgram, "a_particleTranslateSelector");
+			handle.instanceUvRectLocation = GL.getAttribLocation(compiledProgram, "a_particleUvRect");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
+			handle.samplerLocation = null;
+			handle.selectorLocation = -1;
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
+		particleArrayProgram = handle;
+
 		return particleArrayProgram;
 	}
 
@@ -8939,16 +9027,20 @@ void main() {
 	}
 	private function configureSourceSampling(handle:DistanceFieldProgramHandle, info:BatchTextureInfo, vertexCount:Int):Void {
 		if (!handle.sourceSampling) return;
-		if (samplingBuffer == null) samplingBuffer = GL.createBuffer();
+		if (samplingBuffer == null) {
+			samplingBuffer = GL.createBuffer();
+			if (samplingBuffer == null) throw new RenderError("Could not allocate source sampling buffer.");
+		}
 		var count = vertexCount * 6;
 		bindArrayBuffer(samplingBuffer);
 		if (samplingCapacity < count) {
-			samplingCapacity = expandCapacity(samplingCapacity, count);
+			var capacity = expandCapacity(samplingCapacity, count);
 			#if (js && html5)
-			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, new Float32Array(samplingCapacity), GL.STREAM_DRAW);
+			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, new Float32Array(capacity), GL.STREAM_DRAW);
 			#else
-			GL.bufferData(GL.ARRAY_BUFFER, samplingCapacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STREAM_DRAW);
+			GL.bufferData(GL.ARRAY_BUFFER, capacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STREAM_DRAW);
 			#end
+			samplingCapacity = capacity;
 			dynamicSamplingBufferOrphaned = true;
 		}
 		#if (js && html5)
@@ -9005,38 +9097,46 @@ void main() {
 		}
 		var compiledProgram = buildProgram(vertexSource, fragmentSource);
 
-		handle = new DistanceFieldProgramHandle(compiledProgram);
-		handle.sourceSampling = sourceSampling;
-		if (sourceSampling) {
-			handle.sampleBoundsLocation = GL.getAttribLocation(compiledProgram, "a_sampleBounds");
-			handle.sampleScaleLocation = GL.getAttribLocation(compiledProgram, "a_sampleScale");
-		}
-		handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
-		handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		handle.dfAlphaLocation = GL.getUniformLocation(compiledProgram, "u_dfAlpha");
-		handle.dfOuterAlphaEndLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterAlphaEnd");
-		handle.dfOuterAlphaStartLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterAlphaStart");
-		handle.dfOuterColorLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterColor");
-		handle.dfOuterThresholdLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterThreshold");
-		handle.dfScaleLocation = GL.getUniformLocation(compiledProgram, "u_dfScale");
-		handle.dfShadowOffsetLocation = GL.getUniformLocation(compiledProgram, "u_dfShadowOffset");
-		handle.dfSoftnessLocation = GL.getUniformLocation(compiledProgram, "u_dfSoftness");
-		handle.dfThresholdLocation = GL.getUniformLocation(compiledProgram, "u_dfThreshold");
-		handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
-		handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
-		handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-
-		if (mode == TextureBatchMode.MULTI_SAMPLER)
+		try
 		{
-			for (index in 0...resolvedTextureCount)
-			{
-				handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
-				handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+			handle = new DistanceFieldProgramHandle(compiledProgram);
+			handle.sourceSampling = sourceSampling;
+			if (sourceSampling) {
+				handle.sampleBoundsLocation = GL.getAttribLocation(compiledProgram, "a_sampleBounds");
+				handle.sampleScaleLocation = GL.getAttribLocation(compiledProgram, "a_sampleScale");
 			}
+			handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.dfAlphaLocation = GL.getUniformLocation(compiledProgram, "u_dfAlpha");
+			handle.dfOuterAlphaEndLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterAlphaEnd");
+			handle.dfOuterAlphaStartLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterAlphaStart");
+			handle.dfOuterColorLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterColor");
+			handle.dfOuterThresholdLocation = GL.getUniformLocation(compiledProgram, "u_dfOuterThreshold");
+			handle.dfScaleLocation = GL.getUniformLocation(compiledProgram, "u_dfScale");
+			handle.dfShadowOffsetLocation = GL.getUniformLocation(compiledProgram, "u_dfShadowOffset");
+			handle.dfSoftnessLocation = GL.getUniformLocation(compiledProgram, "u_dfSoftness");
+			handle.dfThresholdLocation = GL.getUniformLocation(compiledProgram, "u_dfThreshold");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
+			handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+
+			if (mode == TextureBatchMode.MULTI_SAMPLER)
+			{
+				for (index in 0...resolvedTextureCount)
+				{
+					handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
+					handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+				}
+			}
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
 		}
 
 		distanceFieldPrograms.set(key, handle);
@@ -9074,24 +9174,32 @@ void main() {
 				buildProgram(buildShaderMaterialVertexShader(mode, resolvedEffect, resolvedFormat), buildShaderMaterialSingleFragmentShader(fragmentSource));
 		};
 
-		handle = new ShaderMaterialProgramHandle(compiledProgram);
-		handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
-		handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
-		handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
-		handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
-		handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-
-		if (mode == TextureBatchMode.MULTI_SAMPLER)
+		try
 		{
-			for (index in 0...resolvedPrimaryTextureCount)
+			handle = new ShaderMaterialProgramHandle(compiledProgram);
+			handle.arraySamplerLocation = GL.getUniformLocation(compiledProgram, "u_textureArray");
+			handle.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			handle.maskModeLocation = GL.getUniformLocation(compiledProgram, "u_maskMode");
+			handle.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			handle.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
+			handle.selectorLocation = GL.getAttribLocation(compiledProgram, "a_textureIndex");
+			handle.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			handle.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			handle.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+
+			if (mode == TextureBatchMode.MULTI_SAMPLER)
 			{
-				handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
-				handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+				for (index in 0...resolvedPrimaryTextureCount)
+				{
+					handle.samplerLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index));
+					handle.texturePmaLocations.push(GL.getUniformLocation(compiledProgram, "u_texture" + index + "Pma"));
+				}
 			}
+		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
 		}
 
 		shaderMaterialPrograms.set(key, handle);
@@ -9110,24 +9218,34 @@ void main() {
 	private function createFilterProgram(key:String, useUnitQuadVertex:Bool, vertexSource:String, fragmentSource:String):FilterProgramHandle
 	{
 		var compiledProgram = buildProgram(useUnitQuadVertex ? FILTER_QUAD_VERTEX_SHADER : vertexSource, fragmentSource);
-		var filterProgram = new FilterProgramHandle(compiledProgram);
-		filterProgram.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
-		filterProgram.colorUniformLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_color") : null;
-		filterProgram.localRectLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_localRect") : null;
-		filterProgram.modelXLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_modelX") : null;
-		filterProgram.modelYLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_modelY") : null;
-		filterProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
-		filterProgram.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
-		filterProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
-		filterProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
-		filterProgram.usesUnitQuadVertex = useUnitQuadVertex;
-		filterProgram.uvRectLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_uvRect") : null;
-		filterProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
-		if (useUnitQuadVertex)
+		var filterProgram:FilterProgramHandle = null;
+		try
 		{
-			filterProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
-			filterProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			filterProgram = new FilterProgramHandle(compiledProgram);
+			filterProgram.colorLocation = GL.getAttribLocation(compiledProgram, "a_color");
+			filterProgram.colorUniformLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_color") : null;
+			filterProgram.localRectLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_localRect") : null;
+			filterProgram.modelXLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_modelX") : null;
+			filterProgram.modelYLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_modelY") : null;
+			filterProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_position");
+			filterProgram.samplerLocation = GL.getUniformLocation(compiledProgram, "u_texture");
+			filterProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoord");
+			filterProgram.texturePmaLocation = GL.getUniformLocation(compiledProgram, "u_texturePma");
+			filterProgram.usesUnitQuadVertex = useUnitQuadVertex;
+			filterProgram.uvRectLocation = useUnitQuadVertex ? GL.getUniformLocation(compiledProgram, "u_uvRect") : null;
+			filterProgram.viewSizeLocation = GL.getUniformLocation(compiledProgram, "u_viewSize");
+			if (useUnitQuadVertex)
+			{
+				filterProgram.positionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
+				filterProgram.texCoordLocation = GL.getAttribLocation(compiledProgram, "a_texCoordUnit");
+			}
 		}
+		catch (error:Dynamic)
+		{
+			GL.deleteProgram(compiledProgram);
+			throw error;
+		}
+
 		filterPrograms.set(key, filterProgram);
 		return filterProgram;
 	}

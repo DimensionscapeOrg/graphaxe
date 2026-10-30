@@ -1,6 +1,7 @@
 package support;
 
 import gx._internal.lime.rendering.GLRenderContext;
+import gx._internal.lime.rendering.DistanceFieldProgramHandle;
 import gx.display.BlendMode;
 import gx.display.Image;
 import gx.math.Matrix;
@@ -29,23 +30,27 @@ class AuxiliaryUploadFailureOracle
 			context.beginFrame(new Viewport(0,0,8,8),new Matrix(),0x112233,1,true,output.renderTarget);
 			context.pushClipRect(new Rectangle(2,2,4,4));
 		}
-		for(kind in ["selector","secondary","particle"]) {
-			function buffer():GLBuffer return switch(kind) {case "selector":context.selectorBuffer;case "secondary":context.secondarySelectorBuffer;default:context.particleInstanceBuffer;};
-			function capacity():Int return switch(kind) {case "selector":context.currentSelectorCapacity;case "secondary":context.currentSecondarySelectorCapacity;default:context.currentParticleInstanceCapacity;};
+		for(kind in ["selector","secondary","particle","sampling"]) {
+			var factor=kind=="particle"?ParticleEmitter.INSTANCE_FLOATS:kind=="sampling"?6:1;
+			var samplingHandle=new DistanceFieldProgramHandle(context.program);samplingHandle.sourceSampling=true;
+			function buffer():GLBuffer return switch(kind) {case "selector":context.selectorBuffer;case "secondary":context.secondarySelectorBuffer;case "sampling":context.samplingBuffer;default:context.particleInstanceBuffer;};
+			function capacity():Int return switch(kind) {case "selector":context.currentSelectorCapacity;case "secondary":context.currentSecondarySelectorCapacity;case "sampling":context.samplingCapacity;default:context.currentParticleInstanceCapacity;};
 			function reset():Void {
 				if(buffer()!=null)GL.deleteBuffer(buffer());
 				switch(kind) {
 					case "selector":context.selectorBuffer=GL.createBuffer();context.currentSelectorCapacity=0;context.activeSelectorBuffer=null;context.dynamicSelectorBufferOrphaned=false;
 					case "secondary":context.secondarySelectorBuffer=GL.createBuffer();context.currentSecondarySelectorCapacity=0;context.activeSecondarySelectorBuffer=null;context.dynamicSecondarySelectorBufferOrphaned=false;
+					case "sampling":context.samplingBuffer=null;context.samplingCapacity=0;context.dynamicSamplingBufferOrphaned=false;
 					default:context.particleInstanceBuffer=null;context.currentParticleInstanceCapacity=0;context.activeParticleInstanceBuffer=null;context.dynamicParticleInstanceBufferOrphaned=false;
 				}
 				context.currentArrayBufferBinding=null;
 			}
 			var data:Float32Array=null,count=4;
-			function fill(value:Float):Void {data=new Float32Array(count*(kind=="particle"?ParticleEmitter.INSTANCE_FLOATS:1));for(i in 0...data.length)data[i]=value;}
+			function fill(value:Float):Void {data=new Float32Array(count*factor);for(i in 0...data.length)data[i]=value;}
 			function upload():Void switch(kind) {
 				case "selector":context.uploadSelectorData(data,count);
 				case "secondary":context.uploadSecondarySelectorData(data,count);
+				case "sampling":var info=BatchTextureInfo.single();info.samplingData=data;info.samplingVertexCount=count;context.configureSourceSampling(samplingHandle,info,count);
 				default:context.uploadParticleInstanceData(data,count);
 			}
 			function probe(label:String):Void {
@@ -63,7 +68,7 @@ class AuxiliaryUploadFailureOracle
 				#if !(js && html5)
 				else specs.push({method:"bufferData",nil:false}); // Per-frame orphan of existing storage.
 				#end
-				if(kind=="particle" && stage=="cold")specs.push({method:"createBuffer",nil:true});
+				if((kind=="particle" || kind=="sampling") && stage=="cold")specs.push({method:"createBuffer",nil:true});
 				for(spec in specs) {
 					cases++;var label=kind+":"+stage+":"+spec.method;
 					reset();count=4;fill(0.75);
@@ -81,7 +86,7 @@ class AuxiliaryUploadFailureOracle
 					check(context.currentFramebuffer==framebuffer && GL.getParameter(GL.FRAMEBUFFER_BINDING)==framebuffer && GL.isEnabled(GL.SCISSOR_TEST) && context.currentScissorWidth==4,label+": framebuffer and scissor retained");
 					// Retry immediately, before another frame resets orphan/binding state.
 					upload();
-					check(GL.getBufferParameter(GL.ARRAY_BUFFER,GL.BUFFER_SIZE)==capacity()*(kind=="particle"?ParticleEmitter.INSTANCE_FLOATS:1)*4,label+": retry allocates complete storage");
+					check(GL.getBufferParameter(GL.ARRAY_BUFFER,GL.BUFFER_SIZE)==capacity()*(kind=="sampling"?1:factor)*4,label+": retry allocates complete storage");
 					probe(label);context.endFrame();
 					check(GL.getError()==GL.NO_ERROR,label+": no GL error after retry");
 					// A later frame must also replace the data, not rely on the retry's state.

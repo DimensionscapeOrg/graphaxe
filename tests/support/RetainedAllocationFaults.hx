@@ -22,7 +22,7 @@ class RetainedAllocationFaults
 	var method:String;
 	var failCall:Int;
 	var nullResult:Bool;
-	var calls = 0;
+	public var calls(default,null) = 0;
 	public var trackPrograms(default,null):Bool = false;
 	function new(method:String, failCall:Int, nullResult:Bool) { this.method=method; this.failCall=failCall; this.nullResult=nullResult; }
 	public function fail(name:String):Bool {
