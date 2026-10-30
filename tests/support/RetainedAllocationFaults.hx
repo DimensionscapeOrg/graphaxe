@@ -31,7 +31,7 @@ class RetainedAllocationFaults
 		var fault = new RetainedAllocationFaults(method, failCall, nullResult);
 		#if (js && html5)
 		var native:Dynamic = GL.context, originals:Map<String,Dynamic> = [];
-		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData"]) {
+		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData"]) {
 			var original:Dynamic=Reflect.field(native,name); originals.set(name,original);
 			Reflect.setField(native,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
 				if (fault.fail(name)) return null;
@@ -75,6 +75,7 @@ private class RetainedFaultNativeContext extends lime._internal.backend.native.N
 	override public function deleteBuffer(buffer:GLBuffer):Void {if(buffer!=null)fault.deletedBuffers.push(buffer);super.deleteBuffer(buffer);}
 	override public function bindBuffer(target:Int,buffer:GLBuffer):Void {fault.fail("bindBuffer");super.bindBuffer(target,buffer);}
 	override public function bufferData(target:Int,size:Int,data:lime.utils.DataPointer,usage:Int):Void {fault.fail("bufferData");super.bufferData(target,size,data,usage);}
+	override public function bufferSubData(target:Int,offset:Int,size:Int,data:lime.utils.DataPointer):Void {fault.fail("bufferSubData");super.bufferSubData(target,offset,size,data);}
 	override public function createVertexArray():GLVertexArrayObject {
 		if(fault.fail("createVertexArray"))return null;
 		var value=super.createVertexArray();if(value!=null)fault.arrays.push(value);return value;

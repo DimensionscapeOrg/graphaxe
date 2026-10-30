@@ -5198,14 +5198,15 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (requiredIndexCount <= currentIndexCapacity) return;
 
-		currentIndexCapacity = expandCapacity(currentIndexCapacity, requiredIndexCount);
-		var capacityIndices = new UInt16Array(currentIndexCapacity);
+		var capacity = expandCapacity(currentIndexCapacity, requiredIndexCount);
+		var capacityIndices = new UInt16Array(capacity);
 		bindIndexBuffer(indexBuffer);
 		#if (js && html5)
 		GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, capacityIndices, GL.STREAM_DRAW);
 		#else
 		GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, capacityIndices.byteLength, capacityIndices, GL.STREAM_DRAW);
 		#end
+		currentIndexCapacity = capacity;
 	}
 
 	private function ensureStandaloneMeshBatchHandle(meshBatch:MeshBatch):StandaloneMeshBatchHandle
@@ -5221,98 +5222,116 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			handle.resetForContext(contextToken, contextGeneration);
 		}
 
-		var vertexFloatCount = meshBatch.numVertices * FLOATS_PER_VERTEX;
-		if (handle.vertexBuffer == null)
+		try
 		{
-			handle.vertexBuffer = GL.createBuffer();
-			handle.vertexRevision = -1;
-		}
-		if (handle.indexBuffer == null)
-		{
-			handle.indexBuffer = GL.createBuffer();
-			handle.indexRevision = -1;
-		}
+			var vertexFloatCount = meshBatch.numVertices * FLOATS_PER_VERTEX;
+			if (handle.vertexBuffer == null)
+			{
+				handle.vertexBuffer = GL.createBuffer();
+				if (handle.vertexBuffer == null) throw new RenderError('Could not allocate standalone vertex buffer.');
+				handle.vertexRevision = -1;
+			}
+			if (handle.indexBuffer == null)
+			{
+				handle.indexBuffer = GL.createBuffer();
+				if (handle.indexBuffer == null) throw new RenderError('Could not allocate standalone index buffer.');
+				handle.indexRevision = -1;
+			}
 
-		if (vertexFloatCount > handle.vertexFloatCapacity)
-		{
-			handle.geometryStream.invalidate();
-			handle.vertexFloatCapacity = expandCapacity(handle.vertexFloatCapacity, vertexFloatCount);
-			bindArrayBuffer(handle.vertexBuffer);
-			#if (js && html5)
-			var capacityVertices = new Float32Array(handle.vertexFloatCapacity);
-			GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacityVertices, GL.STATIC_DRAW);
-			#else
-			GL.bufferData(GL.ARRAY_BUFFER, handle.vertexFloatCapacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
-			#end
-			handle.vertexRevision = -1;
-			activeVertexBuffer = null;
-		}
-
-		if (meshBatch.numIndices > handle.indexCapacity)
-		{
-			handle.indexCapacity = expandCapacity(handle.indexCapacity, meshBatch.numIndices);
-			bindIndexBuffer(handle.indexBuffer);
-			#if (js && html5)
-			var capacityIndices = new UInt16Array(handle.indexCapacity);
-			GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, capacityIndices, GL.STATIC_DRAW);
-			#else
-			GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, handle.indexCapacity * UInt16Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
-			#end
-			handle.indexRevision = -1;
-			activeIndexBuffer = null;
-		}
-
-		if (handle.vertexRevision != meshBatch._vertexDataRevision)
-		{
-			var vertexUploadStartUs = profilingEnabled ? nowUs() : 0.0;
-			var floats = handle.geometryStream.update(meshBatch.vertexData.rawData,vertexFloatCount);
-			bindArrayBuffer(handle.vertexBuffer);
-			if (floats > 0) {
-				var start = handle.geometryStream.dirtyStart;
+			if (vertexFloatCount > handle.vertexFloatCapacity)
+			{
+				handle.geometryStream.invalidate();
+				var capacity = expandCapacity(handle.vertexFloatCapacity, vertexFloatCount);
+				bindArrayBuffer(handle.vertexBuffer);
 				#if (js && html5)
-				GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER,start*4,meshBatch.vertexData.rawData.subarray(start,start+floats));
+				var capacityVertices = new Float32Array(capacity);
+				GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacityVertices, GL.STATIC_DRAW);
 				#else
-				GL.bufferSubData(GL.ARRAY_BUFFER,start*4,floats*4,DataPointer.fromArrayBufferView(meshBatch.vertexData.rawData)+start*4);
+				GL.bufferData(GL.ARRAY_BUFFER, capacity * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
 				#end
+				handle.vertexFloatCapacity = capacity;
+				handle.vertexRevision = -1;
+				activeVertexBuffer = null;
 			}
-			if (profilingEnabled)
-			{
-				frameMetrics.vertexUploadUs += nowUs() - vertexUploadStartUs;
-				frameMetrics.vertexUploadBytes += floats * Float32Array.BYTES_PER_ELEMENT;
-			}
-			handle.vertexRevision = meshBatch._vertexDataRevision;
-		}
 
-		if (handle.indexRevision != meshBatch._indexDataRevision)
+			if (meshBatch.numIndices > handle.indexCapacity)
+			{
+				var capacity = expandCapacity(handle.indexCapacity, meshBatch.numIndices);
+				bindIndexBuffer(handle.indexBuffer);
+				#if (js && html5)
+				var capacityIndices = new UInt16Array(capacity);
+				GL.bufferDataWEBGL(GL.ELEMENT_ARRAY_BUFFER, capacityIndices, GL.STATIC_DRAW);
+				#else
+				GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, capacity * UInt16Array.BYTES_PER_ELEMENT, cast null, GL.STATIC_DRAW);
+				#end
+				handle.indexCapacity = capacity;
+				handle.indexRevision = -1;
+				activeIndexBuffer = null;
+			}
+
+			if (handle.vertexRevision != meshBatch._vertexDataRevision)
+			{
+				var vertexUploadStartUs = profilingEnabled ? nowUs() : 0.0;
+				var floats = handle.geometryStream.update(meshBatch.vertexData.rawData,vertexFloatCount);
+				bindArrayBuffer(handle.vertexBuffer);
+				if (floats > 0) {
+					var start = handle.geometryStream.dirtyStart;
+					#if (js && html5)
+					GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER,start*4,meshBatch.vertexData.rawData.subarray(start,start+floats));
+					#else
+					GL.bufferSubData(GL.ARRAY_BUFFER,start*4,floats*4,DataPointer.fromArrayBufferView(meshBatch.vertexData.rawData)+start*4);
+					#end
+				}
+				if (profilingEnabled)
+				{
+					frameMetrics.vertexUploadUs += nowUs() - vertexUploadStartUs;
+					frameMetrics.vertexUploadBytes += floats * Float32Array.BYTES_PER_ELEMENT;
+				}
+				handle.vertexRevision = meshBatch._vertexDataRevision;
+			}
+
+			if (handle.indexRevision != meshBatch._indexDataRevision)
+			{
+				var indexUploadStartUs = profilingEnabled ? nowUs() : 0.0;
+				uploadStandaloneIndexData(handle.indexBuffer, meshBatch.indexData.rawData, meshBatch.numIndices);
+				if (profilingEnabled)
+				{
+					frameMetrics.indexUploadUs += nowUs() - indexUploadStartUs;
+					frameMetrics.indexUploadBytes += meshBatch.numIndices * UInt16Array.BYTES_PER_ELEMENT;
+				}
+				handle.indexRevision = meshBatch._indexDataRevision;
+			}
+
+			return handle;
+		}
+		catch (error:Dynamic)
 		{
-			var indexUploadStartUs = profilingEnabled ? nowUs() : 0.0;
-			uploadStandaloneIndexData(handle.indexBuffer, meshBatch.indexData.rawData, meshBatch.numIndices);
-			if (profilingEnabled)
-			{
-				frameMetrics.indexUploadUs += nowUs() - indexUploadStartUs;
-				frameMetrics.indexUploadBytes += meshBatch.numIndices * UInt16Array.BYTES_PER_ELEMENT;
-			}
-			handle.indexRevision = meshBatch._indexDataRevision;
+			// A partial upload cannot validate the CPU shadow or either revision.
+			// Retire only this mesh's buffers; keep the parent's drawing scope intact.
+			if (currentArrayBufferBinding == handle.vertexBuffer) currentArrayBufferBinding = null;
+			if (activeVertexBuffer == handle.vertexBuffer) activeVertexBuffer = null;
+			if (activeIndexBuffer == handle.indexBuffer) activeIndexBuffer = null;
+			handle.dispose();
+			throw error;
 		}
-
-		return handle;
 	}
 
 	private function ensureCanonicalQuadIndexCapacity(requiredQuads:Int):Void
 	{
 		if (requiredQuads <= canonicalQuadIndexCapacity && canonicalQuadIndexBuffer != null) return;
 
-		canonicalQuadIndexCapacity = expandCapacity(canonicalQuadIndexCapacity, requiredQuads);
+		var capacity = expandCapacity(canonicalQuadIndexCapacity, requiredQuads);
 		if (canonicalQuadIndexBuffer == null)
 		{
 			canonicalQuadIndexBuffer = GL.createBuffer();
+			if (canonicalQuadIndexBuffer == null) throw new RenderError('Could not allocate canonical index buffer.');
 		}
 
-		var indexCount = canonicalQuadIndexCapacity * 6;
+		var indexCount = capacity * 6;
 		var capacityIndices = new UInt16Array(indexCount);
 		var vertexOffset = 0;
 		var indexOffset = 0;
-		for (_ in 0...canonicalQuadIndexCapacity)
+		for (_ in 0...capacity)
 		{
 			capacityIndices[indexOffset] = vertexOffset;
 			capacityIndices[indexOffset + 1] = vertexOffset + 1;
@@ -5330,6 +5349,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#else
 		GL.bufferData(GL.ELEMENT_ARRAY_BUFFER, capacityIndices.byteLength, capacityIndices, GL.STATIC_DRAW);
 		#end
+		canonicalQuadIndexCapacity = capacity;
 	}
 
 	private function ensureParticleInstanceCapacity(requiredInstances:Int):Void
@@ -5568,14 +5588,15 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (requiredVertexFloats <= currentVertexCapacity) return;
 
-		currentVertexCapacity = expandCapacity(currentVertexCapacity, requiredVertexFloats);
-		var capacityVertices = new Float32Array(currentVertexCapacity);
+		var capacity = expandCapacity(currentVertexCapacity, requiredVertexFloats);
+		var capacityVertices = new Float32Array(capacity);
 		bindVertexBuffer(vertexBuffer);
 		#if (js && html5)
 		GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacityVertices, GL.STREAM_DRAW);
 		#else
 		GL.bufferData(GL.ARRAY_BUFFER, capacityVertices.byteLength, capacityVertices, GL.STREAM_DRAW);
 		#end
+		currentVertexCapacity = capacity;
 	}
 
 	private function ensureSelectorCapacity(requiredSelectors:Int):Void
@@ -9261,26 +9282,38 @@ void main() {
 		if (slot < 64 && vertexFloatCount <= 65536) {
 			while (slot >= geometryStreams.length) geometryStreams.push(new GeometryStreamHandle());
 			var handle = geometryStreams[slot];
-			var count = handle.stream.update(vertices, vertexFloatCount);
-			if (handle.buffer == null) handle.buffer = GL.createBuffer();
-			uploadedVertexBuffer = handle.buffer;
-			bindVertexBuffer(handle.buffer);
-			if (handle.stream.storageChanged || count == vertexFloatCount) {
-				#if (js && html5)
-				GL.bufferDataWEBGL(GL.ARRAY_BUFFER, handle.stream.data.byteLength, GL.DYNAMIC_DRAW);
-				#else
-				GL.bufferData(GL.ARRAY_BUFFER, handle.stream.data.byteLength, cast null, GL.DYNAMIC_DRAW);
-				#end
-			}
-			if (count > 0) {
-				var byteOffset = handle.stream.dirtyStart * Float32Array.BYTES_PER_ELEMENT;
-				lastVertexUploadBytes = count * Float32Array.BYTES_PER_ELEMENT;
-				#if (js && html5)
-				GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, byteOffset, vertices.subarray(handle.stream.dirtyStart, handle.stream.dirtyEnd));
-				#else
-				// Lime's pointer includes the view offset. No temporary array or native copy.
-				GL.bufferSubData(GL.ARRAY_BUFFER, byteOffset, lastVertexUploadBytes, DataPointer.fromArrayBufferView(vertices) + byteOffset);
-				#end
+			try {
+				var count = handle.stream.update(vertices, vertexFloatCount);
+				if (handle.buffer == null) {
+					handle.buffer = GL.createBuffer();
+					if (handle.buffer == null) throw new RenderError('Could not allocate geometry stream buffer.');
+				}
+				uploadedVertexBuffer = handle.buffer;
+				bindVertexBuffer(handle.buffer);
+				if (handle.stream.storageChanged || count == vertexFloatCount) {
+					#if (js && html5)
+					GL.bufferDataWEBGL(GL.ARRAY_BUFFER, handle.stream.data.byteLength, GL.DYNAMIC_DRAW);
+					#else
+					GL.bufferData(GL.ARRAY_BUFFER, handle.stream.data.byteLength, cast null, GL.DYNAMIC_DRAW);
+					#end
+				}
+				if (count > 0) {
+					var byteOffset = handle.stream.dirtyStart * Float32Array.BYTES_PER_ELEMENT;
+					lastVertexUploadBytes = count * Float32Array.BYTES_PER_ELEMENT;
+					#if (js && html5)
+					GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, byteOffset, vertices.subarray(handle.stream.dirtyStart, handle.stream.dirtyEnd));
+					#else
+					// Lime's pointer includes the view offset. No temporary array or native copy.
+					GL.bufferSubData(GL.ARRAY_BUFFER, byteOffset, lastVertexUploadBytes, DataPointer.fromArrayBufferView(vertices) + byteOffset);
+					#end
+				}
+			} catch (error:Dynamic) {
+				// update() has already changed the shadow. Force a full upload on retry,
+				// even when the caller submits exactly the same source next frame.
+				handle.stream.invalidate();
+				uploadedVertexBuffer = null;
+				lastVertexUploadBytes = 0;
+				throw error;
 			}
 			return;
 		}
