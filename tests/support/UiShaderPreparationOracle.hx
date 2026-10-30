@@ -65,7 +65,11 @@ class UiShaderPreparationOracle
 						var image = new Image(source); image.material = material; image.x = i * 16; root.addChild(image);
 					}
 					draw(); var reference = context.captureRenderTarget(target.renderTarget);
-					context.invalidate(); context.getMaxBatchTextureSlots();
+					check(GL.getError()==GL.NO_ERROR,"Lazy SDF GL state: "+mode+"/"+effect+"/"+msdf);
+					context.invalidate();
+					check(GL.getError()==GL.NO_ERROR,"SDF invalidation GL state: "+mode+"/"+effect+"/"+msdf);
+					context.getMaxBatchTextureSlots();
+					check(GL.getError()==GL.NO_ERROR,"SDF reinitialization GL state: "+mode+"/"+effect+"/"+msdf);
 					var variant = UiShaderVariant.distanceField(mode, mode == MULTI_SAMPLER ? count : 1, effect, msdf, effect == "shadow");
 					programs = context.shaderProgramCompilations;
 					var uploads = context.getTextureUploadCount(), draws = context.getDrawCallCount();
@@ -79,6 +83,7 @@ class UiShaderPreparationOracle
 					draw(); var actual = context.captureRenderTarget(target.renderTarget);
 					check(context.shaderProgramCompilations == programs, "Prepared SDF first draw links no programs: " + mode + "/" + effect + "/" + msdf);
 					same(actual, reference, "Prepared SDF pixels match lazy draw"); actual.dispose(); reference.dispose();
+					check(GL.getError()==GL.NO_ERROR,"Prepared SDF GL state: "+mode+"/"+effect+"/"+msdf);
 					if (mode == MULTI_SAMPLER)
 					{
 						check(context.isUiShaderReady(UiShaderVariant.distanceField(mode, 4, effect, msdf, effect == "shadow")), "Compatible SDF widths share readiness");
@@ -91,12 +96,15 @@ class UiShaderPreparationOracle
 			{
 				var pass = passFilter.getShaderVariants()[0];
 				context.invalidate(); context.getMaxBatchTextureSlots();
+				check(GL.getError()==GL.NO_ERROR,"Filter preparation reinitialization GL state");
 				check(context.prepareUiShader(pass) && context.isUiShaderReady(pass), "Filter preparation uses the drawing cache");
 				programs = context.shaderProgramCompilations;
 				passFilter.runPass(context, target, sources[0], 64, 20, passFilter);
 				check(context.shaderProgramCompilations == programs && context.simpleQuadProgram == null, "Prepared filter first draw does not link filter or ordinary quad shaders");
 				var prepared = context.captureRenderTarget(target.renderTarget);
+				check(GL.getError()==GL.NO_ERROR,"Prepared filter GL state");
 				context.invalidate(); passFilter.runPass(context, target, sources[0], 64, 20, passFilter);
+				check(GL.getError()==GL.NO_ERROR,"Lazy filter reinitialization GL state");
 				var lazy = context.captureRenderTarget(target.renderTarget); same(prepared, lazy, "Prepared filter pixels match lazy filter"); prepared.dispose(); lazy.dispose();
 				context.beginFrame(new Viewport(0, 0, 64, 20, 1), new Matrix(), 0, 1, true, target.renderTarget);
 				var rejected = false;

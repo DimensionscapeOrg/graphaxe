@@ -367,6 +367,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function invalidate():Void
 	{
+		detachOwnedProgram();
+		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
 		managedDrawDepth = 0;
 		#if (cpp && windows)
@@ -569,6 +571,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function dispose():Void
 	{
+		detachOwnedProgram();
+		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
 		managedDrawStates.resize(0); managedDrawDepth = 0;
 		for (handle in geometryStreams) if (handle.buffer != null) GL.deleteBuffer(handle.buffer);
@@ -4921,6 +4925,53 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		GL.clear(GL.STENCIL_BUFFER_BIT);
 	}
 
+	private function ownsProgram(value:GLProgram):Bool
+	{
+		if (value == program || value == simpleQuadProgram || value == videoYuvProgram) return true;
+		for (handle in [directMeshProgram,arrayProgram,particleProgram,particleArrayProgram])
+			if (handle != null && handle.program == value) return true;
+		for (cache in [multiSamplerPrograms,multiArraySamplerPrograms])
+			for (handle in cache) if (handle.program == value) return true;
+		for (handle in particleMultiSamplerPrograms) if (handle.program == value) return true;
+		for (handle in distanceFieldPrograms) if (handle.program == value) return true;
+		for (handle in shaderMaterialPrograms) if (handle.program == value) return true;
+		for (handle in filterPrograms) if (handle.program == value) return true;
+		return false;
+	}
+
+	private function detachOwnedProgram():Void
+	{
+		// Deleting a current program defers its destruction until unbinding.
+		// Never leave that stale object for another renderer's state snapshot.
+		var bound:GLProgram = cast GL.getParameter(GL.CURRENT_PROGRAM);
+		if (bound != null && ownsProgram(bound))
+		{
+			GL.useProgram(null);
+			if (currentProgramBinding == bound) currentProgramBinding = null;
+		}
+	}
+
+	/** Cold teardown only: raw writers may have invalidated our binding cache. */
+	private function detachOwnedTextures():Void
+	{
+		var owned:Array<GLTexture> = [];
+		for (handle in textureHandles) if (handle.native != null) owned.push(cast handle.native);
+		for (handle in textureArrayHandles) if (handle.native != null) owned.push(cast handle.native);
+		for (handle in renderTargetHandles) if (handle.textureHandle != null && handle.textureHandle.native != null) owned.push(cast handle.textureHandle.native);
+		for (handle in retiredRenderTargetHandles) if (handle.textureHandle != null && handle.textureHandle.native != null) owned.push(cast handle.textureHandle.native);
+		if (owned.length == 0) return;
+		var active:Int = Std.int(GL.getParameter(GL.ACTIVE_TEXTURE));
+		var units:Int = Std.int(GL.getParameter(GL.MAX_COMBINED_TEXTURE_IMAGE_UNITS));
+		for (unit in 0...units)
+		{
+			GL.activeTexture(GL.TEXTURE0 + unit);
+			if (owned.indexOf(GLBindings.texture(GL.TEXTURE_BINDING_2D)) >= 0) GL.bindTexture(GL.TEXTURE_2D, null);
+			if (detectedGLProfile.supportsTextureArrays() && owned.indexOf(GLBindings.texture(GL.TEXTURE_BINDING_2D_ARRAY)) >= 0)
+				GL.bindTexture(GL.TEXTURE_2D_ARRAY, null);
+		}
+		GL.activeTexture(active);
+	}
+
 	private function clearFilterPrograms():Void
 	{
 		for (filterProgram in filterPrograms)
@@ -8251,8 +8302,8 @@ void main() {
 		var vertexTestBuffer:GLBuffer = null;
 		var selectorTestBuffer:GLBuffer = null;
 		var indexTestBuffer:GLBuffer = null;
-		var previousFramebuffer:GLFramebuffer = cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousViewport:Dynamic = GL.getParameter(GL.VIEWPORT);
+		var state = new TextureArrayProbeState(this, programHandle);
+		var vertexArray:GLVertexArrayObject = null;
 		var succeeded = false;
 		var validationAbort = "__graphaxe_array_validation_abort__";
 		var arrayLayerDiagnostic:String = null;
@@ -8263,6 +8314,14 @@ void main() {
 			{
 				validatedTextureArraySupportReason = reason;
 				throw validationAbort;
+			}
+
+			state.prepare();
+			if (state.isolateVertexArray)
+			{
+				vertexArray = GL.createVertexArray();
+				if (vertexArray == null) abortValidation("disabled: failed to create array validation vertex array");
+				GL.bindVertexArray(vertexArray);
 			}
 
 			var redPixels = new UInt8Array(4);
@@ -8354,7 +8413,7 @@ void main() {
 			GL.clearColor(0.0, 0.0, 0.0, 0.0);
 			GL.clear(GL.COLOR_BUFFER_BIT);
 
-			useProgram(programHandle.program);
+			GL.useProgram(programHandle.program);
 			if (isUniformLocationValid(programHandle.viewSizeLocation))
 			{
 				GL.uniform2f(programHandle.viewSizeLocation, 1.0, 1.0);
@@ -8430,13 +8489,8 @@ void main() {
 			succeeded = false;
 		}
 
-		if (programHandle != null)
-		{
-			if (programHandle.positionLocation >= 0) GL.disableVertexAttribArray(programHandle.positionLocation);
-			if (programHandle.texCoordLocation >= 0) GL.disableVertexAttribArray(programHandle.texCoordLocation);
-			if (programHandle.colorLocation >= 0) GL.disableVertexAttribArray(programHandle.colorLocation);
-			if (programHandle.selectorLocation >= 0) GL.disableVertexAttribArray(programHandle.selectorLocation);
-		}
+		state.restore();
+		if (vertexArray != null) GL.deleteVertexArray(vertexArray);
 
 		if (vertexTestBuffer != null) GL.deleteBuffer(vertexTestBuffer);
 		if (selectorTestBuffer != null) GL.deleteBuffer(selectorTestBuffer);
@@ -8445,25 +8499,6 @@ void main() {
 		if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
 		if (colorTexture != null) GL.deleteTexture(colorTexture);
 		if (arrayTexture != null) GL.deleteTexture(arrayTexture);
-
-		GL.bindFramebuffer(GL.FRAMEBUFFER, previousFramebuffer);
-		if (previousViewport != null)
-		{
-			GL.viewport(Std.int(previousViewport[0]), Std.int(previousViewport[1]), Std.int(previousViewport[2]), Std.int(previousViewport[3]));
-		}
-		GL.bindBuffer(GL.ARRAY_BUFFER, null);
-		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, null);
-		GL.bindTexture(GL.TEXTURE_2D, null);
-		GL.bindTexture(GL.TEXTURE_2D_ARRAY, null);
-
-		currentProgramBinding = null;
-		activeVertexBuffer = null;
-		activeSelectorBuffer = null;
-		activeIndexBuffer = null;
-		currentTexture0 = null;
-		currentActiveTextureUnit = -1;
-		currentBoundTextures.resize(0);
-		currentBoundTextureTargets.resize(0);
 
 		return succeeded;
 	}

@@ -10,13 +10,14 @@ class GPUViewGLState
 	private static var snapshots:Array<GPUViewGLSnapshot> = [];
 	private static var depth:Int = 0;
 
-	public static function capture():GPUViewGLSnapshot
+	public static function capture(?captureVertexArray:Bool):GPUViewGLSnapshot
 	{
 		#if !lime
 		return null;
 		#else
 		var state = depth < snapshots.length ? snapshots[depth] : null;
 		if (state == null) { state = new GPUViewGLSnapshot(); snapshots.push(state); }
+		state.captureVertexArray = captureVertexArray != null ? captureVertexArray : #if (js && html5) false #else true #end;
 		try captureValues(state) catch (error:Dynamic) { state.release(); throw error; }
 		depth++;
 		return state;
@@ -44,9 +45,7 @@ class GPUViewGLState
 		state.stencilEnabled = GL.isEnabled(GL.STENCIL_TEST);
 		state.texture2D = GL.getParameter(GL.TEXTURE_BINDING_2D);
 		state.activeTexture = Std.int(GL.getParameter(GL.ACTIVE_TEXTURE));
-		#if !(js && html5)
-		state.vertexArray = GL.getParameter(GL.VERTEX_ARRAY_BINDING);
-		#end
+		if (state.captureVertexArray) state.vertexArray = gx._internal.lime.rendering.GLBindings.vertexArray();
 		writeIntState(state.viewport, GL.getParameter(GL.VIEWPORT), 4);
 		#end
 	}
@@ -67,9 +66,7 @@ class GPUViewGLState
 
 		GL.useProgram(cast state.currentProgram);
 		GL.bindFramebuffer(GL.FRAMEBUFFER, cast state.framebuffer);
-		#if !(js && html5)
-		GL.bindVertexArray(cast state.vertexArray);
-		#end
+		if (state.captureVertexArray) GL.bindVertexArray(cast state.vertexArray);
 		GL.bindBuffer(GL.ARRAY_BUFFER, cast state.arrayBuffer);
 		GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, cast state.elementArrayBuffer);
 		GL.activeTexture(state.activeTexture);
@@ -135,16 +132,13 @@ private class GPUViewGLSnapshot
 	public var scissorEnabled:Bool = false;
 	public var stencilEnabled:Bool = false;
 	public var texture2D:Dynamic;
-	#if !(js && html5)
+	public var captureVertexArray:Bool = false;
 	public var vertexArray:Dynamic;
-	#end
 	public var viewport:Array<Int> = [0, 0, 0, 0];
 
 	public function new() {}
 	public function release():Void {
 		arrayBuffer = currentProgram = elementArrayBuffer = framebuffer = texture2D = null;
-		#if !(js && html5)
 		vertexArray = null;
-		#end
 	}
 }

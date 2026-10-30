@@ -37,8 +37,8 @@ class RetainedAllocationFaults
 		fault.trackPrograms = trackPrograms;
 		#if (js && html5)
 		var native:Dynamic = GL.context, originals:Map<String,Dynamic> = [];
-		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation"]) {
-			var original:Dynamic=Reflect.field(native,name); originals.set(name,original);
+		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation", "createVertexArray", "deleteVertexArray", "bindVertexArray", "vertexAttribPointer", "drawElements"]) {
+			var original:Dynamic=Reflect.field(native,name);if(!Reflect.isFunction(original))continue; originals.set(name,original);
 			Reflect.setField(native,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
 				if (fault.fail(name)) return null;
 				var value:Dynamic=Reflect.callMethod(native,original,args);
@@ -46,6 +46,8 @@ class RetainedAllocationFaults
 				if(name=="deleteBuffer" && args[0]!=null)fault.deletedBuffers.push(args[0]);
 				if(fault.trackPrograms && name=="createProgram" && value!=null)fault.programs.push(value);
 				if(fault.trackPrograms && name=="deleteProgram" && args[0]!=null)fault.deletedPrograms.push(args[0]);
+				if(name=="createVertexArray" && value!=null)fault.arrays.push(value);
+				if(name=="deleteVertexArray" && args[0]!=null)fault.deletedArrays.push(args[0]);
 				return value;
 			}));
 		}
@@ -93,6 +95,7 @@ private class RetainedFaultNativeContext extends lime._internal.backend.native.N
 	override public function deleteProgram(program:GLProgram):Void {if(fault.trackPrograms && program!=null)fault.deletedPrograms.push(program);super.deleteProgram(program);}
 	override public function getUniformLocation(program:GLProgram,name:String):GLUniformLocation {fault.fail("getUniformLocation");return super.getUniformLocation(program,name);}
 	override public function getAttribLocation(program:GLProgram,name:String):Int {fault.fail("getAttribLocation");return super.getAttribLocation(program,name);}
+	override public function drawElements(mode:Int,count:Int,type:Int,offset:lime.utils.DataPointer):Void {fault.fail("drawElements");super.drawElements(mode,count,type,offset);}
 	override public function createVertexArray():GLVertexArrayObject {
 		if(fault.fail("createVertexArray"))return null;
 		var value=super.createVertexArray();if(value!=null)fault.arrays.push(value);return value;
