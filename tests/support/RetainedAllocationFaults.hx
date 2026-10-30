@@ -31,13 +31,13 @@ class RetainedAllocationFaults
 		if (!nullResult) throw error;
 		return true;
 	}
-	public static function install(method:String, failCall:Int, nullResult:Bool, trackPrograms:Bool = false):RetainedAllocationFaults
+	public static function install(method:String, failCall:Int, nullResult:Bool, trackPrograms:Bool = false, ?instancingExtension:Dynamic):RetainedAllocationFaults
 	{
 		var fault = new RetainedAllocationFaults(method, failCall, nullResult);
 		fault.trackPrograms = trackPrograms;
 		#if (js && html5)
 		var native:Dynamic = GL.context, originals:Map<String,Dynamic> = [];
-		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation", "createVertexArray", "deleteVertexArray", "bindVertexArray", "vertexAttribPointer", "drawElements"]) {
+		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation", "createVertexArray", "deleteVertexArray", "bindVertexArray", "enableVertexAttribArray", "vertexAttribPointer", "vertexAttribDivisor", "drawArraysInstanced", "drawElements"]) {
 			var original:Dynamic=Reflect.field(native,name);if(!Reflect.isFunction(original))continue; originals.set(name,original);
 			Reflect.setField(native,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
 				if (fault.fail(name)) return null;
@@ -51,7 +51,20 @@ class RetainedAllocationFaults
 				return value;
 			}));
 		}
-		fault.restore=function()for(name=>original in originals)Reflect.setField(native,name,original);
+		var extensionOriginals:Map<String,Dynamic> = [];
+		if (instancingExtension != null) for (base in ["vertexAttribDivisor", "drawArraysInstanced"]) for (suffix in ["ANGLE", "EXT", ""]) {
+			var name=base+suffix,original:Dynamic=Reflect.field(instancingExtension,name);
+			if (!Reflect.isFunction(original)) continue;
+			extensionOriginals.set(name,original);
+			Reflect.setField(instancingExtension,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
+				if(fault.fail(base))return null;
+				return Reflect.callMethod(instancingExtension,original,args);
+			}));
+		}
+		fault.restore=function() {
+			for(name=>original in originals)Reflect.setField(native,name,original);
+			for(name=>original in extensionOriginals)Reflect.setField(instancingExtension,name,original);
+		};
 		#elseif (cpp && lime_cffi && !macro)
 		var previous=GL.context;
 		GL.context=new RetainedFaultNativeContext(fault);
@@ -104,6 +117,11 @@ private class RetainedFaultNativeContext extends lime._internal.backend.native.N
 	override public function bindVertexArray(array:GLVertexArrayObject):Void {fault.fail("bindVertexArray");super.bindVertexArray(array);}
 	override public function vertexAttribPointer(index:Int,size:Int,type:Int,normalized:Bool,stride:Int,offset:lime.utils.DataPointer):Void {
 		fault.fail("vertexAttribPointer");super.vertexAttribPointer(index,size,type,normalized,stride,offset);
+	}
+	override public function enableVertexAttribArray(index:Int):Void {fault.fail("enableVertexAttribArray");super.enableVertexAttribArray(index);}
+	override public function vertexAttribDivisor(index:Int,divisor:Int):Void {fault.fail("vertexAttribDivisor");super.vertexAttribDivisor(index,divisor);}
+	override public function drawArraysInstanced(mode:Int,first:Int,count:Int,instanceCount:Int):Void {
+		fault.fail("drawArraysInstanced");super.drawArraysInstanced(mode,first,count,instanceCount);
 	}
 }
 #end

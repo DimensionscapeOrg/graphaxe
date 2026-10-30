@@ -3612,12 +3612,10 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		uploadParticleInstanceData(instanceData, instanceCount);
-		configureParticleAttributes(programHandle);
-		var drawStartUs = profilingEnabled ? nowUs() : 0.0;
-		glDrawArraysInstancedCompat(GL.TRIANGLE_FAN, 0, 4, instanceCount);
+		var drawSubmitUs = submitParticleDraw(programHandle, instanceCount);
 		if (profilingEnabled)
 		{
-			frameMetrics.drawSubmitUs += nowUs() - drawStartUs;
+			frameMetrics.drawSubmitUs += drawSubmitUs;
 			frameMetrics.batchSubmitUs += nowUs() - batchStartUs;
 			frameMetrics.meshBatchDrawCalls++;
 			frameMetrics.singleTextureBatchDrawCalls++;
@@ -3625,7 +3623,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		recordDraw();
 		renderedQuadCount += instanceCount;
-		resetParticleAttributeDivisors(programHandle);
+		resetParticleAttributes(programHandle);
 		restoreMainProgram();
 	}
 
@@ -3684,12 +3682,10 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		uploadParticleInstanceData(instanceData, instanceCount);
-		configureParticleAttributes(programHandle);
-		var drawStartUs = profilingEnabled ? nowUs() : 0.0;
-		glDrawArraysInstancedCompat(GL.TRIANGLE_FAN, 0, 4, instanceCount);
+		var drawSubmitUs = submitParticleDraw(programHandle, instanceCount);
 		if (profilingEnabled)
 		{
-			frameMetrics.drawSubmitUs += nowUs() - drawStartUs;
+			frameMetrics.drawSubmitUs += drawSubmitUs;
 			frameMetrics.batchSubmitUs += nowUs() - batchStartUs;
 			frameMetrics.meshBatchDrawCalls++;
 			frameMetrics.multiTextureBatchDrawCalls++;
@@ -3697,7 +3693,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		recordDraw();
 		renderedQuadCount += instanceCount;
-		resetParticleAttributeDivisors(programHandle);
+		resetParticleAttributes(programHandle);
 		restoreMainProgram();
 	}
 
@@ -3747,12 +3743,10 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		uploadParticleInstanceData(instanceData, instanceCount);
-		configureParticleAttributes(programHandle);
-		var drawStartUs = profilingEnabled ? nowUs() : 0.0;
-		glDrawArraysInstancedCompat(GL.TRIANGLE_FAN, 0, 4, instanceCount);
+		var drawSubmitUs = submitParticleDraw(programHandle, instanceCount);
 		if (profilingEnabled)
 		{
-			frameMetrics.drawSubmitUs += nowUs() - drawStartUs;
+			frameMetrics.drawSubmitUs += drawSubmitUs;
 			frameMetrics.batchSubmitUs += nowUs() - batchStartUs;
 			frameMetrics.meshBatchDrawCalls++;
 			frameMetrics.arrayTextureBatchDrawCalls++;
@@ -3760,7 +3754,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		recordDraw();
 		renderedQuadCount += instanceCount;
-		resetParticleAttributeDivisors(programHandle);
+		resetParticleAttributes(programHandle);
 		restoreMainProgram();
 	}
 
@@ -4655,11 +4649,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		disableActiveCustomVertexAttributes();
 		bindArrayBuffer(simpleQuadVertexBuffer);
-		activeVertexBuffer = simpleQuadVertexBuffer;
+		activeVertexBuffer = null;
 		GL.enableVertexAttribArray(positionLocation);
 		GL.enableVertexAttribArray(texCoordLocation);
 		GL.vertexAttribPointer(positionLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, 0);
 		GL.vertexAttribPointer(texCoordLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, Float32Array.BYTES_PER_ELEMENT * 2);
+		activeVertexBuffer = simpleQuadVertexBuffer;
 	}
 
 	private inline function bindParticleInstanceBuffer(buffer:GLBuffer):Void
@@ -5168,6 +5163,25 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 	}
 
+	private function submitParticleDraw(programHandle:ParticleProgramHandle, instanceCount:Int):Float
+	{
+		try
+		{
+			configureParticleAttributes(programHandle);
+			var drawStartUs = profilingEnabled ? nowUs() : 0.0;
+			glDrawArraysInstancedCompat(GL.TRIANGLE_FAN, 0, 4, instanceCount);
+			return profilingEnabled ? nowUs() - drawStartUs : 0.0;
+		}
+		catch (error:Dynamic)
+		{
+			// An interrupted setup or draw must not leave per-instance divisors on
+			// the shared vertex layout. Preserve the original failure if GL is lost.
+			try resetParticleAttributes(programHandle) catch (_:Dynamic) {}
+			recoverVertexAttributeSetup();
+			throw error;
+		}
+	}
+
 	private function configureParticleAttributes(programHandle:ParticleProgramHandle):Void
 	{
 		bindUnitQuadVertexBuffer(programHandle.positionLocation, programHandle.texCoordLocation);
@@ -5191,18 +5205,22 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		glVertexAttribDivisorCompat(location, 1);
 	}
 
-	private function resetParticleAttributeDivisors(programHandle:ParticleProgramHandle):Void
+	private function resetParticleAttributes(programHandle:ParticleProgramHandle):Void
 	{
-		resetParticleAttribDivisor(programHandle.instanceBasisLocation);
-		resetParticleAttribDivisor(programHandle.instanceTranslateSelectorLocation);
-		resetParticleAttribDivisor(programHandle.instanceLocalRectLocation);
-		resetParticleAttribDivisor(programHandle.instanceUvRectLocation);
-		resetParticleAttribDivisor(programHandle.instanceColorLocation);
+		resetParticleAttribute(programHandle.instanceBasisLocation);
+		resetParticleAttribute(programHandle.instanceTranslateSelectorLocation);
+		resetParticleAttribute(programHandle.instanceLocalRectLocation);
+		resetParticleAttribute(programHandle.instanceUvRectLocation);
+		resetParticleAttribute(programHandle.instanceColorLocation);
 	}
 
-	private inline function resetParticleAttribDivisor(location:Int):Void
+	private inline function resetParticleAttribute(location:Int):Void
 	{
-		if (location >= 0) glVertexAttribDivisorCompat(location, 0);
+		if (location >= 0)
+		{
+			glVertexAttribDivisorCompat(location, 0);
+			GL.disableVertexAttribArray(location);
+		}
 	}
 
 	private function bindStandaloneMeshBatchGeometry(handle:StandaloneMeshBatchHandle, programHandle:DirectMeshProgramHandle):Void
@@ -7939,6 +7957,16 @@ void main() {
 
 	private function configureShaderMaterialAttributes(programHandle:ShaderMaterialProgramHandle, format:VertexDataFormat):Void
 	{
+		try configureShaderMaterialAttributeLayout(programHandle, format)
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
+	}
+
+	private function configureShaderMaterialAttributeLayout(programHandle:ShaderMaterialProgramHandle, format:VertexDataFormat):Void
+	{
 		bindVertexBuffer(uploadedVertexBuffer != null ? uploadedVertexBuffer : vertexBuffer);
 		disableActiveCustomVertexAttributes();
 
@@ -7974,10 +8002,23 @@ void main() {
 			var location = getCachedShaderMaterialAttributeLocation(programHandle, attribute.getShaderAttributeName());
 			if (location < 0) continue;
 
-			GL.enableVertexAttribArray(location);
-			GL.vertexAttribPointer(location, attribute.size, GL.FLOAT, false, stride, attribute.offset * Float32Array.BYTES_PER_ELEMENT);
-			activeCustomVertexAttributeLocations.push(location);
+			configureCustomVertexAttribute(location, attribute.size, stride, attribute.offset * Float32Array.BYTES_PER_ELEMENT);
 		}
+	}
+
+	private inline function configureCustomVertexAttribute(location:Int, size:Int, stride:Int, offset:Int):Void
+	{
+		// Track before either GL operation: pointer setup can throw after enabling.
+		activeCustomVertexAttributeLocations.push(location);
+		GL.enableVertexAttribArray(location);
+		GL.vertexAttribPointer(location, size, GL.FLOAT, false, stride, offset);
+	}
+
+	private function recoverVertexAttributeSetup():Void
+	{
+		activeVertexBuffer = null;
+		try disableActiveCustomVertexAttributes() catch (_:Dynamic) {}
+		try restoreMainProgram() catch (_:Dynamic) {}
 	}
 
 	private inline function disableActiveCustomVertexAttributes():Void
@@ -9087,15 +9128,12 @@ void main() {
 		}
 		GL.bufferSubData(GL.ARRAY_BUFFER, 0, count * Float32Array.BYTES_PER_ELEMENT, resolveNativeFloatUploadData(info.samplingData, count));
 		#end
-		if (handle.sampleBoundsLocation >= 0) {
-			GL.enableVertexAttribArray(handle.sampleBoundsLocation);
-			GL.vertexAttribPointer(handle.sampleBoundsLocation, 4, GL.FLOAT, false, 24, 0);
-			activeCustomVertexAttributeLocations.push(handle.sampleBoundsLocation);
-		}
-		if (handle.sampleScaleLocation >= 0) {
-			GL.enableVertexAttribArray(handle.sampleScaleLocation);
-			GL.vertexAttribPointer(handle.sampleScaleLocation, 2, GL.FLOAT, false, 24, 16);
-			activeCustomVertexAttributeLocations.push(handle.sampleScaleLocation);
+		try {
+			if (handle.sampleBoundsLocation >= 0) configureCustomVertexAttribute(handle.sampleBoundsLocation, 4, 24, 0);
+			if (handle.sampleScaleLocation >= 0) configureCustomVertexAttribute(handle.sampleScaleLocation, 2, 24, 16);
+		} catch (error:Dynamic) {
+			recoverVertexAttributeSetup();
+			throw error;
 		}
 	}
 	private static function buildSourceSamplingVertexShader(source:String, modern:Bool):String {
