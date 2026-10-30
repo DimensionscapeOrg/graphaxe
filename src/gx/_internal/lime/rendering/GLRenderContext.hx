@@ -5357,16 +5357,18 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (particleInstanceBuffer == null)
 		{
 			particleInstanceBuffer = GL.createBuffer();
+			if (particleInstanceBuffer == null) throw new RenderError('Could not allocate particle instance buffer.');
 			activeParticleInstanceBuffer = null;
 			currentParticleInstanceCapacity = 0;
 		}
 
 		if (requiredInstances <= currentParticleInstanceCapacity) return;
 
-		currentParticleInstanceCapacity = expandCapacity(currentParticleInstanceCapacity, requiredInstances);
-		var capacityData = new Float32Array(currentParticleInstanceCapacity * ParticleEmitter.INSTANCE_FLOATS);
+		var capacity = expandCapacity(currentParticleInstanceCapacity, requiredInstances);
+		var capacityData = new Float32Array(capacity * ParticleEmitter.INSTANCE_FLOATS);
 		bindParticleInstanceBuffer(particleInstanceBuffer);
 		glBufferDataCompat(GL.ARRAY_BUFFER, capacityData, GL.STREAM_DRAW);
+		currentParticleInstanceCapacity = capacity;
 		dynamicParticleInstanceBufferOrphaned = true;
 	}
 
@@ -5603,28 +5605,32 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (requiredSelectors <= currentSelectorCapacity) return;
 
-		currentSelectorCapacity = expandCapacity(currentSelectorCapacity, requiredSelectors);
-		var capacitySelectors = new Float32Array(currentSelectorCapacity);
+		var capacity = expandCapacity(currentSelectorCapacity, requiredSelectors);
+		var capacitySelectors = new Float32Array(capacity);
 		bindSelectorBuffer(selectorBuffer);
 		#if (js && html5)
 		GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacitySelectors, GL.STREAM_DRAW);
 		#else
 		GL.bufferData(GL.ARRAY_BUFFER, capacitySelectors.byteLength, capacitySelectors, GL.STREAM_DRAW);
 		#end
+		currentSelectorCapacity = capacity;
+		dynamicSelectorBufferOrphaned = true;
 	}
 
 	private function ensureSecondarySelectorCapacity(requiredSelectors:Int):Void
 	{
 		if (requiredSelectors <= currentSecondarySelectorCapacity) return;
 
-		currentSecondarySelectorCapacity = expandCapacity(currentSecondarySelectorCapacity, requiredSelectors);
-		var capacitySelectors = new Float32Array(currentSecondarySelectorCapacity);
+		var capacity = expandCapacity(currentSecondarySelectorCapacity, requiredSelectors);
+		var capacitySelectors = new Float32Array(capacity);
 		bindSecondarySelectorBuffer(secondarySelectorBuffer);
 		#if (js && html5)
 		GL.bufferDataWEBGL(GL.ARRAY_BUFFER, capacitySelectors, GL.STREAM_DRAW);
 		#else
 		GL.bufferData(GL.ARRAY_BUFFER, capacitySelectors.byteLength, capacitySelectors, GL.STREAM_DRAW);
 		#end
+		currentSecondarySelectorCapacity = capacity;
+		dynamicSecondarySelectorBufferOrphaned = true;
 	}
 
 	private function expandCapacity(current:Int, required:Int):Int
