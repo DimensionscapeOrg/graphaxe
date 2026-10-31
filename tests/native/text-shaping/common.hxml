@@ -1,0 +1,14 @@
+# Run from the Graphaxe repository root. Supply a TrueType font path at runtime.
+-cp src
+-cp tests/native/text-shaping
+-lib lime
+-lib emitter
+-D graphaxe_generated_project_runtime
+-D lime-cffi
+-D lime-harfbuzz
+-D lime-opengl
+-D lime-openal
+-D lime-vorbis
+-D lime_sdl_sound
+-D native
+-D windows

@@ -41,7 +41,14 @@ final class TextShaper {
 		var buffer:HBBuffer = _getBuffer();
 		buffer.reset();
 		buffer.clusterLevel = CHARACTERS;
+		#if cpp
+		// Keep UTF-16 cluster offsets even when hxcpp stores a compact string.
 		buffer.addUTF16(untyped __cpp__('(uintptr_t){0}', chars.wc_str()), chars.length, 0, -1);
+		#else
+		// Lime passes HashLink strings directly as UTF-16, without a copy or
+		// conversion to UTF-8 byte offsets (which are not GX character indices).
+		buffer.addString(chars, 0, -1);
+		#end
 		buffer.guessSegmentProperties();
 		var requestedDirection = shapingSettings.resolveRequestedHarfbuzzDirection();
 		if (requestedDirection != null) {

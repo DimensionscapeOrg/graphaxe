@@ -209,6 +209,7 @@ class TextFormat extends EventDispatcher
 	private static function normalizeHorizontalAlign(value:Dynamic):TextAlign
 	{
 		if (value == null) return TextAlign.CENTER;
+		if (Std.isOfType(value, TextAlign)) return cast value;
 
 		if ((value is String))
 		{
@@ -220,12 +221,7 @@ class TextFormat extends EventDispatcher
 			};
 		}
 
-		return switch (cast value)
-		{
-			case Align.LEFT: TextAlign.LEFT;
-			case Align.RIGHT: TextAlign.RIGHT;
-			default: TextAlign.CENTER;
-		};
+		return TextAlign.CENTER;
 	}
 
 	private static function normalizeVerticalAlign(value:Dynamic):Align

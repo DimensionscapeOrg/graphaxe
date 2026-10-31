@@ -11,6 +11,18 @@ import utest.Test;
 
 class TextShapingAndEventTest extends Test
 {
+	public function testTextFormatAcceptsEnumAndStringAlignment():Void
+	{
+		for (alignment in [gx.text.TextAlign.LEFT, gx.text.TextAlign.CENTER, gx.text.TextAlign.RIGHT, gx.text.TextAlign.JUSTIFY]) {
+			var format = new gx.text.TextFormat("Arial", 18, 0, alignment);
+			Assert.equals(alignment, format.align);
+		}
+		for (alignment in ["left", "center", "right"]) {
+			var format = new gx.text.TextFormat("Arial", 18, 0, alignment);
+			Assert.equals(alignment, format.horizontalAlign);
+		}
+	}
+
 	public function testTextShapingSettingsResolveEqualityAndDirectionHelpers():Void
 	{
 		var defaults = TextShapingSettings.resolve(null);
