@@ -866,7 +866,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	}
 	private function residentCompressedCopy(data:TextureData,level:Int):Bool return residentCompressedCopyHandle(data,level)!=null;
 	private function copyCompressedArrayRegion(region:gx.textures._internal.TextureArrayPreparation.TextureArrayPreparationRegion,target:TextureHandle):Bool {
-		#if (gx_gl_copy_image && lime_cffi && !macro && (cpp || neko || hl) && !html5)
+		#if (lime_cffi && !macro && (cpp || neko || hl) && !html5)
 		var sourceHandle=residentCompressedCopyHandle(region.data,region.level);if(sourceHandle==null)return false;
 		var source:GLTexture=cast sourceHandle.native,destination:GLTexture=cast target.native,rect=region.rect;
 		GL.copyImageSubData(source,GL.TEXTURE_2D,region.level,0,Std.int(rect.y),0,
@@ -7883,7 +7883,7 @@ void main() {
 	private function resolveBlockUploadSupport():Void
 	{
 		copyImageSupported=false;
-		#if (gx_gl_copy_image && lime_cffi && !macro && (cpp || neko || hl) && !html5)
+		#if (lime_cffi && !macro && (cpp || neko || hl) && !html5)
 		var copyVersion=~/^\s*(\d+)\.(\d+)/;
 		var copyCore=copyVersion.match(contextVersionSummary) && (Std.parseInt(copyVersion.matched(1))>4
 			|| (Std.parseInt(copyVersion.matched(1))==4 && Std.parseInt(copyVersion.matched(2))>=3));

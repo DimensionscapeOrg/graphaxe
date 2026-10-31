@@ -35,7 +35,7 @@ class LinkContextMenu {
 			var menu = new Menu();
 			for (action in actions) {
 				if (action.separatorBefore) menu.addSeparator();
-				var item = menu.addItem(new MenuItem(action.label));
+				var item = menu.add(new MenuItem(action.label));
 				item.enabled = action.enabled;
 				item.onSelect.add(() -> { if (valid() && action.enabled) action.run(); });
 			}

@@ -4575,16 +4575,16 @@ class VulkanRenderContext implements RenderContext
 
 	private function resolveSwapchainPresentMode():Int
 	{
-		var mode = nativeWindow != null ? nativeWindow.vsyncMode : VSyncMode.Off;
+		var mode = nativeWindow != null ? nativeWindow.vsyncMode : VSyncMode.OFF;
 		return switch (mode)
 		{
-			case VSyncMode.Off:
+			case VSyncMode.OFF:
 				VK.PRESENT_MODE_IMMEDIATE_KHR;
-			case VSyncMode.Adaptive:
+			case VSyncMode.ADAPTIVE:
 				VK.PRESENT_MODE_FIFO_RELAXED_KHR;
-			case VSyncMode.Auto:
+			case VSyncMode.AUTO:
 				VK.PRESENT_MODE_MAILBOX_KHR;
-			case VSyncMode.On:
+			case VSyncMode.ON:
 				VK.PRESENT_MODE_FIFO_KHR;
 			default:
 				VK.PRESENT_MODE_FIFO_KHR;

@@ -7,14 +7,15 @@ changing source ownership, publication, deadlines or byte allowances.
 
 ## Enabling
 
-Build with `-D gx_gl_copy_image` and a Lime build providing `GL.copyImageSubData`, including
-the matching native library. Without the define GX builds
-against older Lime versions and retains its bounded upload/reload implementation. The native
-binding is required only for this opt-in build; it is not shipped in GX's native library.
+Lime 8.4 provides `GL.copyImageSubData`; use its matching native library. No extra
+compile flag is required. GX uses Lime's standard void-returning binding and checks
+GL errors after submission rather than relying on a private boolean CFFI signature.
+The binding belongs to Lime, not GX's native library. The former experimental
+`gx_gl_copy_image` flag is no longer used.
 
 At runtime the adapter requires desktop OpenGL 4.3 or `GL_ARB_copy_image`, and compressed array
-storage support. Browser, GLES, Vulkan and builds without
-native CFFI keep the existing path. They are not made capable by the define.
+storage support. Browser, GLES, Vulkan and builds without native CFFI keep the
+existing bounded upload/reload path.
 
 `GLRenderContext.compressedTextureCopiesEnabled` defaults to true; set it false to compare
 with bounded uploads. `supportsCompressedTextureCopy()` reports detected capability, not
