@@ -179,6 +179,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var activeVertexBuffer:GLBuffer;
 	private var captureRetainedFrame:Bool = false;
 	private var captureRetainedSupported:Bool = true;
+	private var captureDrawCallStart:Int = 0;
 	private var captureSceneRevision:Int = -1;
 	private var clipStateStack:Array<ClipState> = [];
 	private var colorMaskDirty:Bool = true;
@@ -440,6 +441,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		frameActive = false;
 		captureRetainedFrame = false;
 		captureRetainedSupported = true;
+		captureDrawCallStart = 0;
 		captureSceneRevision = -1;
 		currentVertexCapacity = 0;
 		currentIndexCapacity = 0;
@@ -1398,6 +1400,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		captureRetainedFrame = true;
 		captureRetainedSupported = true;
+		captureDrawCallStart = drawCallCount;
 		captureSceneRevision = sceneRevision;
 		retainedSceneRevision = -1;
 		clearRetainedBatches();
@@ -1727,7 +1730,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		bindSimpleQuadVertexBuffer();
-		GL.drawArrays(GL.TRIANGLE_FAN, 0, 4);
+		drawUnitQuadGeometry();
 		recordDraw();
 		if (profilingEnabled) frameMetrics.fastQuadDrawCalls++;
 		renderedQuadCount++;
@@ -1922,7 +1925,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		bindTexture0(texture, false, GL.TEXTURE_2D);
 		applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
 		bindSimpleQuadVertexBuffer();
-		GL.drawArrays(GL.TRIANGLE_FAN, 0, 4);
+		drawUnitQuadGeometry();
 		recordDraw();
 		renderedQuadCount++;
 		restoreMainProgram();
@@ -2185,7 +2188,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		GL.uniform1i(videoYuvSamplerYLocation, 0);
 		GL.uniform1i(videoYuvSamplerUvLocation, 1);
 		bindUnitQuadVertexBuffer(videoYuvPositionLocation, videoYuvTexCoordLocation);
-		GL.drawArrays(GL.TRIANGLE_FAN, 0, 4);
+		drawUnitQuadGeometry();
 		recordDraw();
 		renderedQuadCount++;
 		restoreMainProgram();
@@ -2634,14 +2637,14 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		if (filterProgram.usesUnitQuadVertex)
 		{
 			bindUnitQuadVertexBuffer(filterProgram.positionLocation, filterProgram.texCoordLocation);
-			GL.drawArrays(GL.TRIANGLE_FAN, 0, 4);
+			drawUnitQuadGeometry();
 		}
 		else
 		{
 			uploadVertexData(vertices, 4, VertexDataFormat.STANDARD.stride);
 			configureAttributesFor(filterProgram.positionLocation, filterProgram.texCoordLocation, filterProgram.colorLocation);
 			uploadIndexData(filteredQuadIndices, 6);
-			GL.drawElements(GL.TRIANGLES, 6, GL.UNSIGNED_SHORT, 0);
+			drawIndexedGeometry(6);
 		}
 
 		recordDraw();
@@ -2679,7 +2682,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		uploadVertexData(vertices, 4, VertexDataFormat.STANDARD.stride);
 		configureAttributes();
 		uploadIndexData(filteredQuadIndices, 6);
-		GL.drawElements(GL.TRIANGLES, 6, GL.UNSIGNED_SHORT, 0);
+		drawIndexedGeometry(6);
 
 		recordDraw();
 		if (profilingEnabled) frameMetrics.texturedQuadDrawCalls++;
@@ -2734,7 +2737,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		uploadVertexData(vertices, 4, VertexDataFormat.STANDARD.stride);
 		configureAttributes();
 		uploadIndexData(filteredQuadIndices, 6);
-		GL.drawElements(GL.TRIANGLES, 6, GL.UNSIGNED_SHORT, 0);
+		drawIndexedGeometry(6);
 
 		recordDraw();
 		if (profilingEnabled) frameMetrics.texturedQuadDrawCalls++;
@@ -3775,7 +3778,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private function submitBatchDraw(indexCount:Int, quadCount:Int, batchStartUs:Float, mode:TextureBatchMode):Void
 	{
 		var drawStartUs = profilingEnabled ? nowUs() : 0.0;
-		GL.drawElements(GL.TRIANGLES, indexCount, GL.UNSIGNED_SHORT, 0);
+		drawIndexedGeometry(indexCount);
 		if (profilingEnabled)
 		{
 			frameMetrics.drawSubmitUs += nowUs() - drawStartUs;
@@ -3800,7 +3803,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		if (captureRetainedFrame)
 		{
-			if (captureRetainedSupported)
+			// Capture records are created before upload/setup/submission. A failed
+			// draw must not become a ready frame even if callers catch and continue.
+			if (captureRetainedSupported && drawCallCount - captureDrawCallStart == retainedBatches.length)
 			{
 				retainedSceneRevision = captureSceneRevision;
 			}
@@ -3811,6 +3816,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 			captureRetainedFrame = false;
 			captureRetainedSupported = true;
+			captureDrawCallStart = 0;
 			captureSceneRevision = -1;
 		}
 
@@ -4176,7 +4182,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			#if benchmark_phase_metrics
 			var batchStartUs = profilingEnabled ? nowUs() : 0.0;
 			#end
-			if (profilingEnabled) frameMetrics.retainedReplayDrawCalls++;
 			applyBlendMode(batch.blendMode);
 			if (batch.textured)
 			{
@@ -4193,7 +4198,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			#if benchmark_phase_metrics
 			var drawStartUs = profilingEnabled ? nowUs() : 0.0;
 			#end
-			GL.drawElements(GL.TRIANGLES, batch.indexCount, GL.UNSIGNED_SHORT, 0);
+			drawIndexedGeometry(batch.indexCount);
 			#if benchmark_phase_metrics
 			if (profilingEnabled)
 			{
@@ -4201,6 +4206,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				frameMetrics.batchSubmitUs += nowUs() - batchStartUs;
 			}
 			#end
+			if (profilingEnabled) frameMetrics.retainedReplayDrawCalls++;
 			recordDraw();
 			renderedQuadCount += batch.quadCount;
 		}
@@ -5155,7 +5161,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			// An interrupted setup or draw must not leave per-instance divisors on
 			// the shared vertex layout. Preserve the original failure if GL is lost.
 			try resetParticleAttributes(programHandle) catch (_:Dynamic) {}
-			recoverVertexAttributeSetup();
+			recoverDrawSubmissionFailure();
 			throw error;
 		}
 	}
@@ -8029,6 +8035,38 @@ void main() {
 		activeVertexBuffer = null;
 		try disableActiveCustomVertexAttributes() catch (_:Dynamic) {}
 		try restoreMainProgram() catch (_:Dynamic) {}
+	}
+
+	private function recoverDrawSubmissionFailure():Void
+	{
+		if (captureRetainedFrame)
+		{
+			// Recorded geometry is not proof that its draw was submitted. Never
+			// publish a failed capture or keep its partially recorded buffers.
+			captureRetainedSupported = false;
+			try clearRetainedBatches() catch (_:Dynamic) {}
+		}
+		recoverVertexAttributeSetup();
+	}
+
+	private inline function drawIndexedGeometry(indexCount:Int):Void
+	{
+		try GL.drawElements(GL.TRIANGLES, indexCount, GL.UNSIGNED_SHORT, 0)
+		catch (error:Dynamic)
+		{
+			recoverDrawSubmissionFailure();
+			throw error;
+		}
+	}
+
+	private inline function drawUnitQuadGeometry():Void
+	{
+		try GL.drawArrays(GL.TRIANGLE_FAN, 0, 4)
+		catch (error:Dynamic)
+		{
+			recoverDrawSubmissionFailure();
+			throw error;
+		}
 	}
 
 	private inline function disableActiveCustomVertexAttributes():Void

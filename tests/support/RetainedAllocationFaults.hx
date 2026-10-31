@@ -37,7 +37,7 @@ class RetainedAllocationFaults
 		fault.trackPrograms = trackPrograms;
 		#if (js && html5)
 		var native:Dynamic = GL.context, originals:Map<String,Dynamic> = [];
-		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation", "createVertexArray", "deleteVertexArray", "bindVertexArray", "enableVertexAttribArray", "vertexAttribPointer", "vertexAttribDivisor", "drawArraysInstanced", "drawElements"]) {
+		for (name in ["createBuffer", "deleteBuffer", "bindBuffer", "bufferData", "bufferSubData", "createProgram", "deleteProgram", "getUniformLocation", "getAttribLocation", "createVertexArray", "deleteVertexArray", "bindVertexArray", "enableVertexAttribArray", "vertexAttribPointer", "vertexAttribDivisor", "drawArrays", "drawArraysInstanced", "drawElements"]) {
 			var original:Dynamic=Reflect.field(native,name);if(!Reflect.isFunction(original))continue; originals.set(name,original);
 			Reflect.setField(native,name,Reflect.makeVarArgs(function(args:Array<Dynamic>):Dynamic {
 				if (fault.fail(name)) return null;
@@ -109,6 +109,7 @@ private class RetainedFaultNativeContext extends lime._internal.backend.native.N
 	override public function getUniformLocation(program:GLProgram,name:String):GLUniformLocation {fault.fail("getUniformLocation");return super.getUniformLocation(program,name);}
 	override public function getAttribLocation(program:GLProgram,name:String):Int {fault.fail("getAttribLocation");return super.getAttribLocation(program,name);}
 	override public function drawElements(mode:Int,count:Int,type:Int,offset:lime.utils.DataPointer):Void {fault.fail("drawElements");super.drawElements(mode,count,type,offset);}
+	override public function drawArrays(mode:Int,first:Int,count:Int):Void {fault.fail("drawArrays");super.drawArrays(mode,first,count);}
 	override public function createVertexArray():GLVertexArrayObject {
 		if(fault.fail("createVertexArray"))return null;
 		var value=super.createVertexArray();if(value!=null)fault.arrays.push(value);return value;

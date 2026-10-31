@@ -33,7 +33,7 @@ class RenderPhaseMetrics
 	public var renderTargetClearCount:Int = 0;
 	/** Render-target texture binds performed this frame. */
 	public var renderTargetTextureBindCount:Int = 0;
-	/** Draw calls replayed from retained-frame capture. */
+	/** Successfully submitted draw calls replayed from retained-frame capture. */
 	public var retainedReplayDrawCalls:Int = 0;
 	/** Scene-build time in microseconds. */
 	public var sceneBuildUs:Float = 0.0;
