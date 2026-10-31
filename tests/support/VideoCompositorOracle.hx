@@ -1,6 +1,6 @@
 package support;
 
-#if (cpp && lime_cffi && !macro)
+#if ((cpp || hl) && lime_cffi && !macro)
 import gx._internal.lime.rendering.GLRenderContext;
 import gx._internal.lime.rendering.GLBindings;
 import gx.display.BlendMode;

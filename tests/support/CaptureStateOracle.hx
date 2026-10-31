@@ -1,6 +1,7 @@
 package support;
 
 import gx._internal.lime.rendering.GLRenderContext;
+import gx._internal.lime.rendering.GLBindings;
 import gx.display.Quad;
 import gx.math.Matrix;
 import gx.math.Rectangle;
@@ -26,7 +27,7 @@ class CaptureStateOracle
 		function bindRead():Void { if (readFramebuffer != null) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, readFramebuffer); }
 		function checkBindings(framebuffer:Dynamic, label:String):Void {
 			check(GL.getParameter(GL.FRAMEBUFFER_BINDING) == framebuffer && context.currentFramebuffer == framebuffer, label + ": draw binding/cache");
-			if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, label + ": independent read binding");
+			if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, label + ": independent read binding");
 			check(context.isFrameActive() && context.frameStateStack.length == 1 && context.clipStateStack.length == 1, label + ": parent scope");
 			check(GL.isEnabled(GL.SCISSOR_TEST) && context.currentScissorEnabled, label + ": parent scissor");
 		}
@@ -79,7 +80,7 @@ class CaptureStateOracle
 				var activePixels = context.captureRenderTarget(target.renderTarget);
 				check(activePixels.getPixel32(4, 4) == 0xFFCC4422 && activePixels.getPixel32(4, 12) == 0xFF2244CC, "capture currently bound target reads its attachment"); activePixels.dispose();
 				check(GL.getParameter(GL.FRAMEBUFFER_BINDING) == activeFramebuffer && context.currentFramebuffer == activeFramebuffer, "active target draw binding/cache");
-				if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "active target independent read binding");
+				if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "active target independent read binding");
 				check(GL.getError() == GL.NO_ERROR, "active target capture has no GL errors"); context.endFrame();
 				var framebuffer = beginParent();
 				if (samples > 1) {

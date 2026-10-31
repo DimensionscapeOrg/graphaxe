@@ -1,6 +1,7 @@
 package support;
 
 import gx._internal.lime.rendering.GLRenderContext;
+import gx._internal.lime.rendering.GLBindings;
 import gx.display.Quad;
 import gx.math.Matrix;
 import gx.math.Rectangle;
@@ -49,7 +50,7 @@ class RenderTargetFailureOracle
 				check(context.frameStateStack.length == depth && context.clipStateStack.length == clips, label + ": target and clip stacks are unchanged");
 				check(GL.getParameter(GL.FRAMEBUFFER_BINDING) == framebuffer && context.currentFramebuffer == framebuffer, label + ": framebuffer state restored");
 				check(GL.getParameter(GL.RENDERBUFFER_BINDING) == sentinel, label + ": renderbuffer binding restored");
-				if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, label + ": separate read framebuffer restored");
+				if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, label + ": separate read framebuffer restored");
 				check(failed.__nativeHandle == null && !context.renderTargetHandles.exists(failed), label + ": failed target remains unpublished");
 				check(context.getTextureMemoryStats().totalBytes == memory, label + ": failed allocation is not accounted as resident");
 				if (scope == "nested") {
@@ -60,9 +61,9 @@ class RenderTargetFailureOracle
 				}
 				// Correct only the fixture metadata, proving no failed handle was cached.
 				failed.width = 16;
-				var previousRead:Dynamic = readFramebuffer != null ? GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+				var previousRead:Dynamic = readFramebuffer != null ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 				context.ensureRenderTarget(failed);
-				if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == previousRead, label + ": successful allocation preserves read framebuffer");
+				if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == previousRead, label + ": successful allocation preserves read framebuffer");
 				context.beginFrame(new Viewport(0, 0, 16, 16), new Matrix(), 0x336699, 1, true, failed);
 				context.endFrame();
 				var pixels = context.captureRenderTarget(failed);

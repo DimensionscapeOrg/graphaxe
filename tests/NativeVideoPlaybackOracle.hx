@@ -1,6 +1,6 @@
 package;
 
-#if (cpp && lime_cffi && !macro)
+#if ((cpp || hl) && lime_cffi && !macro)
 import gx._internal.lime.rendering.GLRenderContext;
 import gx.display.BlendMode;
 import gx.display.Quad;
@@ -64,7 +64,10 @@ class NativeVideoPlaybackOracle extends Sprite
 	function check(value:Bool,message:String):Void {checks++;if(!value)throw message;}
 	function releaseVideo():Void {
 		if(video==null)return;
-		context.releaseVideo(video);video.dispose();video=null;
+		var texture=video.nativeVideo!=null ? video.nativeVideo.__getRGBATexture() : null;
+		context.releaseVideo(video);
+		if(texture!=null)check(GL.isTexture(cast texture),"releasing the display surfaces does not delete a Lime-owned texture");
+		video.dispose();video=null;
 	}
 	function next():Void
 	{
@@ -99,6 +102,11 @@ class NativeVideoPlaybackOracle extends Sprite
 			var red=pixels.getPixel32(62,11),blue=pixels.getPixel32(11,35);
 			check(((red>>16)&255)>200 && ((red>>8)&255)<55 && (red&255)<55,"red block and top-row orientation");
 			check((blue&255)>200 && ((blue>>16)&255)<55 && ((blue>>8)&255)<55,"blue block and channel order");
+		}
+		if(phase==0 && profiles[index].file=="video-rotated.mp4") {
+			var red=pixels.getPixel32(62,35),blue=pixels.getPixel32(11,11);
+			check(((red>>16)&255)>200 && ((red>>8)&255)<55 && (red&255)<55,"rotated red block is bottom right");
+			check((blue&255)>200 && ((blue>>16)&255)<55 && ((blue>>8)&255)<55,"rotated blue block is top left");
 		}
 		pixels.dispose();return true;
 	}

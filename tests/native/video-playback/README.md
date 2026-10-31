@@ -1,0 +1,63 @@
+# Native OpenGL video validation
+
+An opt-in standalone GX application, using the normal Lime host and real OpenGL
+window. It does not load game assets, accounts, settings or server connections.
+Its `graphaxe_video_playback_tests` compile flag and explicit output directory
+enable application-owned capture and results. It closes its own window afterward.
+
+Use matching Lime 8.4 Haxe sources/native libraries and these existing Lime
+`tests/unit/assets` fixtures: `video.mp4`, `video-rotated.mp4`,
+`video-anamorphic.mp4`, `video-odd.mp4`, `video-noaudio.mp4`.
+Media and generated artifacts are not copied into the GX repository.
+
+From the GX repository root, on Windows:
+
+```powershell
+$gxSource = Join-Path $PWD 'src'
+$limeRoot = 'C:/path/to/current/lime'
+$env:GRAPHAXE_VIDEO_TEST_FIXTURES = "$limeRoot/tests/unit/assets"
+$env:GRAPHAXE_VIDEO_TEST_SCENARIO = 'playback'
+$env:GRAPHAXE_VIDEO_TEST_OUTPUT = Join-Path $PWD 'bin/test/video-review-hl'
+New-Item -ItemType Directory -Path $env:GRAPHAXE_VIDEO_TEST_OUTPUT -Force | Out-Null
+
+haxe tests/native/video-playback/build.hxml -cp $gxSource
+# Use a matching lime.hdll. An isolated rebuild output can replace this search path.
+$env:PATH = "$limeRoot/ndll/Windows64;$env:PATH"
+& "$limeRoot/templates/bin/hl/Windows64/hl.exe" bin/test/video-playback.hl
+
+$result = Get-Content "$env:GRAPHAXE_VIDEO_TEST_OUTPUT/result.json" -Raw | ConvertFrom-Json
+if (!$result.complete -or !$result.success -or !$result.hostFrameVerified) { throw 'Video validation failed' }
+```
+
+For C++:
+
+```powershell
+haxe tests/native/video-playback/build-cpp.hxml -cp $gxSource
+Copy-Item "$limeRoot/ndll/Windows64/lime.ndll" bin/test/video-playback-cpp/lime.ndll
+Push-Location bin/test/video-playback-cpp
+haxelib run hxcpp Build.xml -DHXCPP_M64 -Dwindows -Drelease -DHXCPP_CONSOLE
+# Set GRAPHAXE_VIDEO_TEST_OUTPUT to a different existing directory for each run.
+./Main.exe
+Pop-Location
+```
+
+`playback` runs eight real-file profiles, alternating ordinary/projected drawing.
+It checks GPU-frame borrowing, pixel orientation including rotated red/blue
+markers, clipping and immediate UI continuation, mute/gain/pan, pause/seek/reload,
+loop/completion/error separation, generation reopen, missing-file cleanup and
+shared external ownership. Releasing GX video surfaces must not delete Lime's
+borrowed texture. The host's own capture additionally verifies red/blue pixels
+from a scene-tree video and renders a text status afterward.
+
+For focused renderer regressions, select one of `video_compositor`, `capture`,
+`target_failures`, `target_lifetime`, `copy_lifetime`, `backdrop_copy` using
+`GRAPHAXE_VIDEO_TEST_SCENARIO`. C++ also supports `capability_probe`; its allocation
+fault injector does not currently support HL. Run each in a fresh process/window
+with a distinct output directory. These low-level probes deliberately manipulate
+or retire the host's render state; they are not freely interleavable renderers.
+Their JSON results need `complete` and `success`, but not `hostFrameVerified`.
+
+`review.png` comes from the application's capture API, not desktop/window scraping.
+Inspect the JSON result as well as the image; process exit or window appearance
+alone is not a pass. The runner is not a perceptual A/V-sync test, a real device-loss
+test, a sleep/wake test, a cross-driver certification or a Vulkan test.

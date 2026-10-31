@@ -1153,7 +1153,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		activeSecondarySelectorBuffer = null;
 		activeParticleInstanceBuffer = null;
 		activeIndexBuffer = null;
-		currentFramebuffer = cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		currentFramebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 		currentMaskDrawMode = false;
 		currentBlendMode = null;
 		currentProgramBinding = null;
@@ -1442,8 +1442,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			requestedHeight
 		);
 
-		var sourceFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var sourceFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var sourceHandle = currentRenderTargetHandle;
 		var scopeDepth = frameStateStack.length;
 		try
@@ -1505,8 +1505,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		flushCommands();
 		var handle = ensureRenderTarget(target);
-		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var pixels = new UInt8Array(target.width * target.height * 4);
 		try
 		{
@@ -1546,8 +1546,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			throw new RenderError("captureTextureData currently requires a live 2D texture.");
 		}
 
-		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var framebuffer = GL.createFramebuffer();
 		if (framebuffer == null)
 		{
@@ -1636,7 +1636,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 		}
 
-		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 		pushRenderTarget(null, new Viewport(0, 0, targetData.width, targetData.height, 1.0), 0x000000, 0.0, false);
 		var drawError:Dynamic = null;
 		try
@@ -4286,7 +4286,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			{
 				// External writer invalidation means unknown, not framebuffer 0 or
 				// a -1-sized view. Recover once before any draw or nested target push.
-				currentFramebuffer = cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+				currentFramebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 				var actualViewport:lime.utils.Int32Array = cast GL.getParameter(GL.VIEWPORT);
 				currentViewportX = Std.int(actualViewport[0]);
 				currentViewportY = Std.int(actualViewport[1]);
@@ -5005,7 +5005,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		// Deleting a current program defers its destruction until unbinding.
 		// Never leave that stale object for another renderer's state snapshot.
-		var bound:GLProgram = cast GL.getParameter(GL.CURRENT_PROGRAM);
+		var bound:GLProgram = GLBindings.program();
 		if (bound != null && ownsProgram(bound))
 		{
 			GL.useProgram(null);
@@ -5631,13 +5631,13 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 
 		var resolvedSamples = resolveRequestedRenderTargetSamples(target.sampleCount);
-		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousRenderbuffer:GLRenderbuffer = cast GL.getParameter(GL.RENDERBUFFER_BINDING);
+		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		var previousRenderbuffer:GLRenderbuffer = GLBindings.renderbuffer();
 		var separateReadFramebuffer = switch (detectedGLProfile) {
 			case GLProfile.WEBGL2, GLProfile.OPENGLES3, GLProfile.OPENGL3: true;
 			default: false;
 		};
-		var previousReadFramebuffer:GLFramebuffer = separateReadFramebuffer ? cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+		var previousReadFramebuffer:GLFramebuffer = separateReadFramebuffer ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 		var nativeTexture:GLTexture = null;
 		var framebuffer:GLFramebuffer = null;
 		var resolveFramebuffer:GLFramebuffer = null;
@@ -5794,8 +5794,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var width = handle.textureHandle.width;
 		var height = handle.textureHandle.height;
 		var restoreScissor = currentScissorEnabled;
-		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-		var previousReadFramebuffer:GLFramebuffer = cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING);
+		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		var previousReadFramebuffer:GLFramebuffer = GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING);
 		try
 		{
 			if (restoreScissor) GL.disable(GL.SCISSOR_TEST);
@@ -6250,9 +6250,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			}
 			else
 			{
-				previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
-				previousReadFramebuffer = cast GL.getParameter(GL.READ_FRAMEBUFFER_BINDING);
-				previousDrawFramebuffer = cast GL.getParameter(GL.DRAW_FRAMEBUFFER_BINDING);
+				previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+				previousReadFramebuffer = GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING);
+				previousDrawFramebuffer = GLBindings.framebuffer(GL.DRAW_FRAMEBUFFER_BINDING);
 				readFramebuffer = GL.createFramebuffer();
 				drawFramebuffer = GL.createFramebuffer();
 				if (readFramebuffer == null || drawFramebuffer == null)

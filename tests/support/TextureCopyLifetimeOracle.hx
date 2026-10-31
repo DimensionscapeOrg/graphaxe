@@ -1,6 +1,7 @@
 package support;
 
 import gx._internal.lime.rendering.GLRenderContext;
+import gx._internal.lime.rendering.GLBindings;
 import gx.display.Quad;
 import gx.math.Matrix;
 import gx.math.Rectangle;
@@ -26,7 +27,7 @@ class TextureCopyLifetimeOracle
 		var released = new RenderTexture(null, 4, 4, true, false, 1);
 		function checkDetached(label:String):Void {
 			var draw:Dynamic = GL.getParameter(GL.FRAMEBUFFER_BINDING);
-			var read:Dynamic = context.hasSeparateReadFramebuffer() ? GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) : null;
+			var read:Dynamic = context.hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
 			GL.bindFramebuffer(GL.FRAMEBUFFER, context.textureWriteFramebuffer);
 			check(GL.getFramebufferAttachmentParameter(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) == GL.NONE,
 				label + ": scratch framebuffer has no texture attachment");
@@ -47,7 +48,7 @@ class TextureCopyLifetimeOracle
 				var revision = destination.data.contentRevision;
 				context.drawTextureToTexture(destination, source, 1, 1);
 				check(GL.getParameter(GL.FRAMEBUFFER_BINDING) == framebuffer && context.currentFramebuffer == framebuffer, "copy restores draw binding/cache");
-				if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "copy preserves independent read binding");
+				if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "copy preserves independent read binding");
 				check(context.frameStateStack.length == 1 && context.clipStateStack.length == 1 && context.isFrameActive(), "copy restores parent scope");
 				check(GL.isEnabled(GL.SCISSOR_TEST) && context.currentScissorWidth == 10, "copy restores parent scissor");
 				check(destination.data.contentRevision == revision + 1 && destination.data.pixels == null, "successful copy publishes one GPU revision");
@@ -81,7 +82,7 @@ class TextureCopyLifetimeOracle
 			if (readFramebuffer != null) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, readFramebuffer);
 			context.drawTextureToTexture(destination, sources[0], 1, 1);
 			check(!context.isFrameActive() && context.frameStateStack.length == 0, "standalone copy leaves no active scope");
-			if (readFramebuffer != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "standalone copy preserves independent read binding");
+			if (readFramebuffer != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == readFramebuffer, "standalone copy preserves independent read binding");
 			check(context.textureWriteFramebuffer == scratch, "copy reuses scratch framebuffer"); checkDetached("standalone copy");
 			check(GL.getError() == GL.NO_ERROR, "standalone copy leaves no GL errors");
 		}

@@ -1,6 +1,7 @@
 package support;
 
 import gx._internal.lime.rendering.GLRenderContext;
+import gx._internal.lime.rendering.GLBindings;
 import gx.display.Quad;
 import gx.math.Matrix;
 import gx.math.Rectangle;
@@ -39,7 +40,7 @@ class BackdropCopyOracle
 				var out = new Rectangle(), result = context.copyCurrentRenderTargetToTexture(destination, rect, out);
 				check(result == out && out.x == viewX + rect.x && out.y == viewY + viewHeight - rect.y - 8 && out.width == 8 && out.height == 8, "copy preserves backdrop rectangle contract");
 				check(GL.getParameter(GL.FRAMEBUFFER_BINDING) == draw && context.currentFramebuffer == draw, "copy preserves draw binding/cache");
-				if (read != null) check(GL.getParameter(GL.READ_FRAMEBUFFER_BINDING) == read, "copy preserves independent read binding, including empty intersections");
+				if (read != null) check(GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) == read, "copy preserves independent read binding, including empty intersections");
 				check(context.frameStateStack.length == (nested ? 2 : 1) && context.clipStateStack.length == 1 && context.isFrameActive(), "copy retains parent scope");
 				check(GL.isEnabled(GL.SCISSOR_TEST) && context.currentScissorWidth == clipWidth, "copy retains parent clip");
 				check(context.currentViewportX == viewX && context.currentViewportY == viewY && context.currentViewportWidth == viewWidth && context.currentViewportHeight == viewHeight, "copy retains parent viewport");
@@ -65,7 +66,7 @@ class BackdropCopyOracle
 			check(pixels.getPixel32(4, 4) == 0xFF2244CC, "self-copy rejection leaves source pixels intact"); pixels.dispose(); context.endFrame();
 			check(GL.getError() == GL.NO_ERROR, "self-copy rejection leaves no GL errors");
 		}
-		catch (error:Dynamic) errors.push(Std.string(error));
+		catch (error:Dynamic) errors.push(Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
 		context.endFrame(); for (target in targets) target.dispose(); quad.dispose(); fill.dispose(); if (read != null) GL.deleteFramebuffer(read);
 		return {success:errors.length == 0, assertions:checks, errors:errors};
 	}

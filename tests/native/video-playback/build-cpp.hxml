@@ -1,0 +1,6 @@
+# Generate first, then link with hxcpp in bin/test/video-playback-cpp.
+tests/native/video-playback/common.hxml
+-D HXCPP_M64
+-D HXCPP_CONSOLE
+-D no-compilation
+-cpp bin/test/video-playback-cpp

@@ -1,0 +1,3 @@
+# Run from the Graphaxe repository root.
+tests/native/video-playback/common.hxml
+-hl bin/test/video-playback.hl

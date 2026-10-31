@@ -1,0 +1,21 @@
+# Standalone native OpenGL test; no generated application host or asset catalog.
+-cp src
+-cp tests
+-cp tests/native/video-playback
+-lib lime
+-lib emitter
+-main Main
+-D graphaxe_generated_project_runtime
+-D graphaxe_video_playback_tests
+-D lime-native
+-D lime-cffi
+-D lime-harfbuzz
+-D lime-opengl
+-D lime-openal
+-D lime-openalsoft
+-D lime-vorbis
+-D lime_sdl_sound
+-D lime-threads
+-D native
+-D desktop
+-D windows
