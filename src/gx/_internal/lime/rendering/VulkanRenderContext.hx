@@ -2292,6 +2292,8 @@ class VulkanRenderContext implements RenderContext
 
 		var nativeVideo = video.nativeVideo;
 		nativeVideo.__ensureContextGeneration(contextGeneration);
+		transform = nativeVideo.__frameTransform(transform, width, height);
+		if (nativeVideo.__getRotation() % 180 != 0) {var swap = width; width = height; height = swap;}
 
 		var surfaceKind = nativeVideo.__getSurfaceKind();
 		var renderPath = NativeVideoRenderSelector.resolvePreferredPath(surfaceKind, nativeVideoGpuCompositionSupported,
@@ -2424,8 +2426,8 @@ class VulkanRenderContext implements RenderContext
 		if (video == null || video.nativeVideo == null || video.nativeVideo.source == null) return null;
 
 		var nativeVideo = video.nativeVideo;
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0) return null;
 
 		nativeVideo.__ensureContextGeneration(contextGeneration);
@@ -2480,8 +2482,8 @@ class VulkanRenderContext implements RenderContext
 	{
 		if (video == null || nativeVideo == null || nativeVideo.source == null) return null;
 
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0) return null;
 
 		var planes = prepareNativeVideoYuvPlanes(video);
@@ -2534,8 +2536,8 @@ class VulkanRenderContext implements RenderContext
 		if (video == null || video.nativeVideo == null || video.nativeVideo.source == null) return null;
 
 		var nativeVideo = video.nativeVideo;
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0) return null;
 
 		nativeVideo.__ensureContextGeneration(contextGeneration);

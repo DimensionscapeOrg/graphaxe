@@ -19,9 +19,9 @@ class NativeVideoRenderSelector
 
 		return switch (surfaceKind)
 		{
-			case NativeVideoBackend.SURFACE_KIND_GL_RGBA_TEXTURE_2D:
+			case NativeVideoSurfaceKind.GL_RGBA_TEXTURE:
 				resolveRgbaPath();
-			case NativeVideoBackend.SURFACE_KIND_GL_YUV_PLANES:
+			case NativeVideoSurfaceKind.YUV_PLANES:
 				resolveYuvPath(supportsGpuComposite, supportsDirectYuv);
 			default:
 				NativeVideoRenderPath.CPU_UPLOAD;
@@ -38,9 +38,9 @@ class NativeVideoRenderSelector
 
 		return switch (surfaceKind)
 		{
-			case NativeVideoBackend.SURFACE_KIND_GL_RGBA_TEXTURE_2D:
+			case NativeVideoSurfaceKind.GL_RGBA_TEXTURE:
 				resolveRgbaFallbackPath(currentPath);
-			case NativeVideoBackend.SURFACE_KIND_GL_YUV_PLANES:
+			case NativeVideoSurfaceKind.YUV_PLANES:
 				resolveYuvFallbackPath(currentPath, supportsGpuComposite, supportsDirectYuv);
 			default:
 				resolveCpuFallbackPath(currentPath);

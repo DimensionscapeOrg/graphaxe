@@ -28,12 +28,12 @@ import js.html.VideoElement;
  */
 class Video extends DisplayObject
 {
+	/** Decode failure. Event data contains Lime's error message; COMPLETE is not dispatched. */
+	public static inline final ERROR:gx.events.EventType<Event> = "videoError";
 	/** Current playback position in seconds. */
 	public var currentTime(get, set):Float;
 	/** Total duration in seconds when known, or `0` when metadata is unavailable. */
 	public var duration(get, never):Float;
-	/** Enables or disables hardware decoding when the active backend supports it. */
-	public var hardwareDecodingEnabled(get, set):Bool;
 	/** Returns `true` while playback is actively running. */
 	public var isPlaying(get, never):Bool;
 	/** When `true`, playback restarts automatically after reaching the end. */
@@ -61,6 +61,8 @@ class Video extends DisplayObject
 	private var __nativePlaneTextureUV:Dynamic;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	private var __nativePlaneGeneration:Int = -1;
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	private var __nativePlaneSerial:Int = -1;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	private var __nativePlaneWidth:Int = 0;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
@@ -127,7 +129,7 @@ class Video extends DisplayObject
 	private var heightValue:Float;
 	private var widthValue:Float;
 	private var endedDispatched:Bool = false;
-	private var hardwareDecodingEnabledValue:Bool = true;
+	private var reportedError:String;
 	private var lastKnownRuntime:GraphaxeRuntime;
 	private var mutedValue:Bool = false;
 	private var volumeValue:Float = 1.0;
@@ -173,6 +175,8 @@ class Video extends DisplayObject
 	{
 		#if (cpp || hl)
 		if (nativeVideo == value) return;
+		var activeRuntime = runtime != null ? runtime : lastKnownRuntime;
+		if (activeRuntime != null) activeRuntime.releaseVideo(this);
 		if (ownsNativeVideo && nativeVideo != null)
 		{
 			nativeVideo.dispose();
@@ -182,10 +186,6 @@ class Video extends DisplayObject
 		if (nativeVideo == null) source = null;
 		else if (nativeVideo.source != null) source = nativeVideo.source;
 		endedDispatched = false;
-		if (nativeVideo != null)
-		{
-			nativeVideo.hardwareDecodingEnabled = hardwareDecodingEnabledValue;
-		}
 		applyNativeVideoSettings();
 		applyNaturalSize(videoWidth, videoHeight);
 		invalidateNativeRenderStateCache();
@@ -219,6 +219,7 @@ class Video extends DisplayObject
 
 		source = null;
 		endedDispatched = false;
+		reportedError = null;
 		lastKnownRuntime = null;
 	}
 
@@ -236,17 +237,19 @@ class Video extends DisplayObject
 			throw new ArgumentError("Video path must not be empty.");
 		}
 
-		source = path;
+		source = null;
 		endedDispatched = false;
+		reportedError = null;
 
 		#if (cpp || hl)
 		var player = ensureOwnedNativeVideo();
-		player.hardwareDecodingEnabled = hardwareDecodingEnabledValue;
 		player.load(path);
+		source = path;
 		applyNativeVideoSettings();
 		applyNaturalSize(player.videoWidth, player.videoHeight);
 		invalidateNativeRenderStateCache();
 		#elseif (js && html5)
+		source = path;
 		var element = ensureWebVideo();
 		element.pause();
 		element.src = path;
@@ -308,6 +311,7 @@ class Video extends DisplayObject
 	public function play():Void
 	{
 		endedDispatched = false;
+		reportedError = null;
 
 		#if (cpp || hl)
 		if (nativeVideo != null)
@@ -425,23 +429,6 @@ class Video extends DisplayObject
 		return false;
 	}
 
-	private function get_hardwareDecodingEnabled():Bool
-	{
-		return hardwareDecodingEnabledValue;
-	}
-
-	private function set_hardwareDecodingEnabled(value:Bool):Bool
-	{
-		hardwareDecodingEnabledValue = value;
-		#if (cpp || hl)
-		if (nativeVideo != null)
-		{
-			nativeVideo.hardwareDecodingEnabled = value;
-		}
-		#end
-		return value;
-	}
-
 	private function get_videoWidth():Int
 	{
 		#if (cpp || hl)
@@ -552,21 +539,23 @@ class Video extends DisplayObject
 		#if (cpp || hl)
 		if (nativeVideo != null)
 		{
-			var wasPlaying = nativeVideo.isPlaying;
 			nativeVideo.__updatePlaybackFrame();
-			if (wasPlaying || nativeVideo.isPlaying)
-			{
-				invalidateNativeRenderStateCache();
+			applyNaturalSize(nativeVideo.videoWidth, nativeVideo.videoHeight);
+			if (nativeVideo.lastError != null && nativeVideo.lastError != reportedError) {
+				reportedError = nativeVideo.lastError;
+				dispatchEventWith(ERROR, false, reportedError);
+				if (nativeVideo == null) return;
 			}
+			if (nativeVideo.lastError == null) reportedError = null;
 
-			if (loop && !nativeVideo.isPlaying && nativeVideo.duration > 0.0 && nativeVideo.currentTime >= nativeVideo.duration - 0.001)
+			if (loop && !nativeVideo.isPlaying && nativeVideo.__didReachEnd())
 			{
 				nativeVideo.currentTime = 0.0;
 				nativeVideo.play();
 				endedDispatched = false;
 				invalidateNativeRenderStateCache();
 			}
-			else if (!loop && wasPlaying && !nativeVideo.isPlaying && nativeVideo.__didReachEnd() && !endedDispatched)
+			else if (!loop && !nativeVideo.isPlaying && nativeVideo.__didReachEnd() && !endedDispatched)
 			{
 				endedDispatched = true;
 				dispatchEventWith(Event.COMPLETE);
@@ -615,7 +604,6 @@ class Video extends DisplayObject
 	{
 		if (nativeVideo == null) return;
 		if (ownsNativeVideo) nativeVideo.dispose();
-		else nativeVideo.unload(false);
 		nativeVideo = null;
 		ownsNativeVideo = false;
 	}

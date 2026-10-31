@@ -68,7 +68,6 @@ import gx.utils.TimeTools;
 import gx.telemetry.Profile;
 import gx.video.NativeVideo;
 import gx.video.Video;
-import gx.video._internal.NativeVideoBackend;
 import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
@@ -265,6 +264,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var simpleQuadVertexBuffer:GLBuffer;
 	private var simpleQuadViewSizeLocation:Null<GLUniformLocation>;
 	private var videoYuvColorLocation:Null<GLUniformLocation>;
+	private var videoYuvRedLocation:Null<GLUniformLocation>;
+	private var videoYuvGreenLocation:Null<GLUniformLocation>;
+	private var videoYuvBlueLocation:Null<GLUniformLocation>;
 	private var videoYuvLocalRectLocation:Null<GLUniformLocation>;
 	private var videoYuvMaskModeLocation:Null<GLUniformLocation>;
 	private var videoYuvModelXLocation:Null<GLUniformLocation>;
@@ -424,6 +426,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		videoYuvLocalRectLocation = null;
 		videoYuvUvRectLocation = null;
 		videoYuvColorLocation = null;
+		videoYuvRedLocation = videoYuvGreenLocation = videoYuvBlueLocation = null;
 		videoYuvModelXLocation = null;
 		videoYuvModelYLocation = null;
 		videoYuvPositionLocation = -1;
@@ -1801,6 +1804,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		{
 			var nativeVideo = video.nativeVideo;
 			nativeVideo.__ensureContextGeneration(contextGeneration);
+			transform = nativeVideo.__frameTransform(transform, width, height);
+			if (nativeVideo.__getRotation() % 180 != 0) {var swap = width; width = height; height = swap;}
 
 			var surfaceKind = nativeVideo.__getSurfaceKind();
 			var renderPath = NativeVideoRenderSelector.resolvePreferredPath(surfaceKind, nativeVideoGpuCompositionSupported, nativeVideoDirectYuvTargetSupported);
@@ -1855,16 +1860,15 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 					case NATIVE_RGBA_TEXTURE:
 						releaseNativeVideoPlaneSurfaces(video);
-						var outputTexture = ensureNativeVideoOutputSurface(video, nativeVideo.videoWidth, nativeVideo.videoHeight, false, video.smoothing);
-						if (outputTexture != null)
-						{
-							nativeVideo.__bindManagedRGBATexture(outputTexture);
-							nativeVideo.__setFrameMode(renderPath.getFrameMode());
-							nativeVideo.__ensureFrameReadyForRender(contextGeneration);
-							texture = outputTexture;
-							video.__nativeOutputSerial = nativeVideo.__getFrameSerial();
-							video.__nativeOutputPath = NativeVideoRenderPath.NATIVE_RGBA_TEXTURE;
-						}
+						releaseNativeVideoOutputSurface(video);
+						nativeVideo.__setFrameMode(renderPath.getFrameMode());
+						nativeVideo.__ensureFrameReadyForRender(contextGeneration);
+						// Borrowed until the decoder's next frame read; never publish it as
+						// a GX-owned output surface or delete it during video cleanup.
+						texture = cast nativeVideo.__getRGBATexture();
+						// A pending first frame is not a transport failure. Reopening
+						// for CPU fallback each frame would keep both decoders unready.
+						if (texture == null) return;
 
 					case CPU_UPLOAD:
 						releaseNativeVideoPlaneSurfaces(video);
@@ -1968,6 +1972,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#else
 		var nativeVideo = video.nativeVideo;
 		if (nativeVideo == null) return false;
+		transform = nativeVideo.__frameTransform(transform, width, height);
+		if (nativeVideo.__getRotation() % 180 != 0) {var swap = width; width = height; height = swap;}
 		var surfaceKind = nativeVideo.__getSurfaceKind();
 
 		var renderPath = NativeVideoRenderSelector.resolvePreferredPath(surfaceKind, nativeVideoGpuCompositionSupported, nativeVideoDirectYuvTargetSupported);
@@ -1985,7 +1991,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 						{
 							nativeVideo.__setFrameMode(renderPath.getFrameMode());
 							nativeVideo.__ensureFrameReadyForRender(contextGeneration);
-							drawNativeVideoQuad(cast video.__nativePlaneTextureY, cast video.__nativePlaneTextureUV, transform, width, height, alpha, blendMode, video.smoothing);
+							drawNativeVideoQuad(cast video.__nativePlaneTextureY, cast video.__nativePlaneTextureUV, transform, width, height, alpha, blendMode, video.smoothing, nativeVideo);
 							return true;
 						}
 						catch (_:Dynamic)
@@ -2019,16 +2025,11 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 				case NATIVE_RGBA_TEXTURE:
 					releaseNativeVideoPlaneSurfaces(video);
-					var outputTexture = ensureNativeVideoOutputSurface(video, nativeVideo.videoWidth, nativeVideo.videoHeight, false, video.smoothing);
-					if (outputTexture != null)
-					{
-						nativeVideo.__bindManagedRGBATexture(outputTexture);
-						nativeVideo.__setFrameMode(renderPath.getFrameMode());
-						nativeVideo.__ensureFrameReadyForRender(contextGeneration);
-						texture = outputTexture;
-						video.__nativeOutputSerial = nativeVideo.__getFrameSerial();
-						video.__nativeOutputPath = NativeVideoRenderPath.NATIVE_RGBA_TEXTURE;
-					}
+					releaseNativeVideoOutputSurface(video);
+					nativeVideo.__setFrameMode(renderPath.getFrameMode());
+					nativeVideo.__ensureFrameReadyForRender(contextGeneration);
+					texture = cast nativeVideo.__getRGBATexture();
+					if (texture == null) return false;
 
 				case CPU_UPLOAD:
 					releaseNativeVideoPlaneSurfaces(video);
@@ -2061,8 +2062,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#if !(cpp || hl)
 		return null;
 		#else
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0) return null;
 
 		var textureY:GLTexture = cast video.__nativePlaneTextureY;
@@ -2116,6 +2117,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			GL.uniform3f(videoYuvModelXLocation, 1.0, 0.0, 0.0);
 			GL.uniform3f(videoYuvModelYLocation, 0.0, 1.0, 0.0);
 			GL.uniform1f(videoYuvMaskModeLocation, 0.0);
+			applyNativeVideoColorTransform(nativeVideo);
 			bindExternalTextureAt(0, textureY, GL.TEXTURE_2D);
 			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
 			bindExternalTextureAt(1, textureUv, GL.TEXTURE_2D);
@@ -2159,8 +2161,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#if !(cpp || hl)
 		return null;
 		#else
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0) return null;
 
 		var rgbaView = nativeVideo.__getRGBAFrameView();
@@ -2190,7 +2192,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	}
 
 	private function drawNativeVideoQuad(textureY:GLTexture, textureUv:GLTexture, transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode,
-			smoothing:Bool):Void
+			smoothing:Bool, nativeVideo:NativeVideo):Void
 	{
 		ensureVideoYuvInitialized();
 		applyBlendMode(blendMode);
@@ -2202,6 +2204,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		GL.uniform3f(videoYuvModelXLocation, transform.a, transform.c, transform.tx);
 		GL.uniform3f(videoYuvModelYLocation, transform.b, transform.d, transform.ty);
 		GL.uniform1f(videoYuvMaskModeLocation, currentMaskDrawMode ? 1.0 : 0.0);
+		applyNativeVideoColorTransform(nativeVideo);
 		bindExternalTextureAt(0, textureY, GL.TEXTURE_2D);
 		applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
 		bindExternalTextureAt(1, textureUv, GL.TEXTURE_2D);
@@ -2221,6 +2224,23 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		GL.texParameteri(target, GL.TEXTURE_MAG_FILTER, smoothing ? GL.LINEAR : GL.NEAREST);
 		GL.texParameteri(target, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
 		GL.texParameteri(target, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
+	}
+
+	private function applyNativeVideoColorTransform(video:NativeVideo):Void
+	{
+		var kr = .2126, kb = .0722;
+		switch (video.__getColorMatrix()) {
+			case lime.media.VideoColorMatrix.BT601: kr = .299; kb = .114;
+			case lime.media.VideoColorMatrix.BT2020: kr = .2627; kb = .0593;
+			default:
+		}
+		var full = video.__isFullRange(), ys = full ? 1.0 : 255.0 / 219.0, cs = full ? 1.0 : 255.0 / 224.0;
+		var yOffset = full ? 0.0 : -16.0 / 219.0, center = 128.0 / 255.0;
+		var rv = 2 * (1 - kr) * cs, bu = 2 * (1 - kb) * cs;
+		var gu = -2 * kb * (1 - kb) / (1 - kr - kb) * cs, gv = -2 * kr * (1 - kr) / (1 - kr - kb) * cs;
+		GL.uniform4f(videoYuvRedLocation, ys, 0, rv, yOffset - rv * center);
+		GL.uniform4f(videoYuvGreenLocation, ys, gu, gv, yOffset - (gu + gv) * center);
+		GL.uniform4f(videoYuvBlueLocation, ys, bu, 0, yOffset - bu * center);
 	}
 
 	private inline function bindExternalTextureAt(unit:Int, texture:GLTexture, target:Int = GL.TEXTURE_2D):Void
@@ -2244,9 +2264,13 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		#else
 		if (video == null || nativeVideo == null) return false;
 
-		var width = nativeVideo.videoWidth;
-		var height = nativeVideo.videoHeight;
+		nativeVideo.__setFrameMode(NativeVideoFrameMode.CPU_YUV_UPLOAD);
+		nativeVideo.__ensureFrameReadyForRender(contextGeneration);
+		var width = nativeVideo.__getFrameWidth();
+		var height = nativeVideo.__getFrameHeight();
 		if (width <= 0 || height <= 0) return false;
+		var yView = nativeVideo.__getYFrameView(), uvView = nativeVideo.__getUVFrameView();
+		if (yView == null || uvView == null) return false;
 
 		var generationMismatch = video.__nativePlaneGeneration != contextGeneration;
 		var sizeMismatch = video.__nativePlaneWidth != width || video.__nativePlaneHeight != height;
@@ -2254,30 +2278,45 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		{
 			releaseNativeVideoPlaneSurfaces(video);
 
-			var textureY = GL.createTexture();
-			if (textureY == null) return false;
-			bindTexture0(textureY, false, GL.TEXTURE_2D);
-			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
-			glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RED, width, height, 0, GL.RED, GL.UNSIGNED_BYTE, null);
-
-			var textureUV = GL.createTexture();
-			if (textureUV == null)
+			var textureY:GLTexture = null, textureUV:GLTexture = null;
+			try
 			{
-				GL.deleteTexture(textureY);
-				return false;
+				textureY = GL.createTexture();
+				if (textureY == null) throw new RenderError("Cannot allocate video luma texture.");
+				bindTexture0(textureY, false, GL.TEXTURE_2D);
+				applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
+				glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RED, width, height, 0, GL.RED, GL.UNSIGNED_BYTE, null);
+				textureUV = GL.createTexture();
+				if (textureUV == null) throw new RenderError("Cannot allocate video chroma texture.");
+				bindTexture0(textureUV, false, GL.TEXTURE_2D);
+				applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
+				glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RG, (width + 1) >> 1, (height + 1) >> 1, 0, GL.RG, GL.UNSIGNED_BYTE, null);
 			}
-			bindTexture0(textureUV, false, GL.TEXTURE_2D);
-			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
-			glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RG, Std.int(width * 0.5), Std.int(height * 0.5), 0, GL.RG, GL.UNSIGNED_BYTE, null);
+			catch (error:Dynamic)
+			{
+				bindTexture0(null, false, GL.TEXTURE_2D);
+				if (textureY != null) GL.deleteTexture(textureY);
+				if (textureUV != null) GL.deleteTexture(textureUV);
+				throw error;
+			}
 
 			video.__nativePlaneTextureY = textureY;
 			video.__nativePlaneTextureUV = textureUV;
 			video.__nativePlaneGeneration = contextGeneration;
 			video.__nativePlaneWidth = width;
 			video.__nativePlaneHeight = height;
+			video.__nativePlaneSerial = -1;
 		}
 
-		nativeVideo.__bindManagedYUVTextures(video.__nativePlaneTextureY, video.__nativePlaneTextureUV);
+		if (video.__nativePlaneSerial != nativeVideo.__getFrameSerial())
+		{
+			GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
+			bindTexture0(cast video.__nativePlaneTextureY, false, GL.TEXTURE_2D);
+			glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, 0, width, height, GL.RED, GL.UNSIGNED_BYTE, yView);
+			bindTexture0(cast video.__nativePlaneTextureUV, false, GL.TEXTURE_2D);
+			glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, 0, (width + 1) >> 1, (height + 1) >> 1, GL.RG, GL.UNSIGNED_BYTE, uvView);
+			video.__nativePlaneSerial = nativeVideo.__getFrameSerial();
+		}
 		return video.__nativePlaneTextureY != null && video.__nativePlaneTextureUV != null;
 		#end
 	}
@@ -2360,10 +2399,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		return;
 		#else
 		if (video == null) return;
-		if (video.nativeVideo != null)
-		{
-			video.nativeVideo.__bindManagedRGBATexture(null);
-		}
 
 		var texture:GLTexture = cast video.__nativeOutputTexture;
 		var framebuffer:GLFramebuffer = cast video.__nativeOutputFramebuffer;
@@ -2405,10 +2440,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		return;
 		#else
 		if (video == null) return;
-		if (video.nativeVideo != null)
-		{
-			video.nativeVideo.__bindManagedYUVTextures(null, null);
-		}
 
 		var textureY:GLTexture = cast video.__nativePlaneTextureY;
 		var textureUV:GLTexture = cast video.__nativePlaneTextureUV;
@@ -2440,6 +2471,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		video.__nativePlaneGeneration = -1;
 		video.__nativePlaneWidth = 0;
 		video.__nativePlaneHeight = 0;
+		video.__nativePlaneSerial = -1;
 		#end
 	}
 
@@ -4434,6 +4466,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			var pendingVideoYuvLocalRectLocation = GL.getUniformLocation(compiledProgram, "u_localRect");
 			var pendingVideoYuvUvRectLocation = GL.getUniformLocation(compiledProgram, "u_uvRect");
 			var pendingVideoYuvColorLocation = GL.getUniformLocation(compiledProgram, "u_color");
+			var pendingRedLocation = GL.getUniformLocation(compiledProgram, "u_yuvRed");
+			var pendingGreenLocation = GL.getUniformLocation(compiledProgram, "u_yuvGreen");
+			var pendingBlueLocation = GL.getUniformLocation(compiledProgram, "u_yuvBlue");
 			var pendingVideoYuvModelXLocation = GL.getUniformLocation(compiledProgram, "u_modelX");
 			var pendingVideoYuvModelYLocation = GL.getUniformLocation(compiledProgram, "u_modelY");
 			var pendingVideoYuvPositionLocation = GL.getAttribLocation(compiledProgram, "a_positionUnit");
@@ -4445,6 +4480,9 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			videoYuvLocalRectLocation = pendingVideoYuvLocalRectLocation;
 			videoYuvUvRectLocation = pendingVideoYuvUvRectLocation;
 			videoYuvColorLocation = pendingVideoYuvColorLocation;
+			videoYuvRedLocation = pendingRedLocation;
+			videoYuvGreenLocation = pendingGreenLocation;
+			videoYuvBlueLocation = pendingBlueLocation;
 			videoYuvModelXLocation = pendingVideoYuvModelXLocation;
 			videoYuvModelYLocation = pendingVideoYuvModelYLocation;
 			videoYuvPositionLocation = pendingVideoYuvPositionLocation;
@@ -9898,16 +9936,17 @@ varying vec2 v_texCoord;
 uniform vec4 u_color;
 uniform sampler2D u_textureY;
 uniform sampler2D u_textureUV;
+uniform vec4 u_yuvRed;
+uniform vec4 u_yuvGreen;
+uniform vec4 u_yuvBlue;
 uniform float u_maskMode;
 void main() {
 	float sampleY = texture2D(u_textureY, v_texCoord).r;
 	vec2 sampleUV = texture2D(u_textureUV, v_texCoord).rg;
-	float y = clamp((sampleY * 255.0 - 16.0) / 219.0, 0.0, 1.0);
-	float u = (sampleUV.r * 255.0 - 128.0) / 224.0;
-	float v = (sampleUV.g * 255.0 - 128.0) / 224.0;
-	float r = y + 1.5748 * v;
-	float g = y - 0.1873 * u - 0.4681 * v;
-	float b = y + 1.8556 * u;
+	vec4 samples = vec4(sampleY, sampleUV, 1.0);
+	float r = dot(u_yuvRed, samples);
+	float g = dot(u_yuvGreen, samples);
+	float b = dot(u_yuvBlue, samples);
 	vec4 outputColor = vec4(r, g, b, 1.0) * u_color;
 	if (u_maskMode > 0.5 && outputColor.a <= 0.001) discard;
 	gl_FragColor = outputColor;

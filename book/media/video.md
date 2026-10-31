@@ -56,7 +56,6 @@ The main properties you will care about are:
 - `videoHeight`
 - `volume`
 - `muted`
-- `hardwareDecodingEnabled`
 - `isPlaying`
 
 Passing `0` for width or height in the constructor enables natural-size behavior until metadata is
@@ -109,7 +108,7 @@ Video is platform-sensitive, and the framework is honest about that.
 Today:
 
 - HTML5 uses a browser video element path
-- native targets can use a `NativeVideo` backend
+- native targets use a thin `NativeVideo` adapter over Lime 8.4's `VideoSource`
 - unsupported targets fail explicitly
 
 That is good API behavior. Video should be planned as a feature with target expectations, not
@@ -118,10 +117,28 @@ assumed to be identical everywhere.
 On the web, remember browser autoplay rules too. A `play()` call may still require a user gesture
 unless the video is muted.
 
+On native targets Lime owns codecs, audio output and playback timing. OpenGL borrows
+Lime's GPU frame textures; GX never owns or deletes them. Other render paths can
+request byte frames. Natural dimensions account for video rotation and pixel aspect
+ratio. GX keeps playback positions and durations in seconds.
+
+There is no GX hardware-decoding switch: Lime chooses its decoding strategy. The old
+platform decoder sources and separate `graphaxe_video` HashLink build are no longer
+required; use the native library matching your Lime source.
+
+Listen for `Event.COMPLETE` when non-looping playback ends, and `Video.ERROR` for a
+decode failure (the event data is an error message). A decode error does not count as
+completion. A failed synchronous `load` throws `NotSupportedError` and leaves no source.
+
 ## Native Attachment
 
 `attachNativeVideo(...)` is the advanced path for cases where another system already owns the native
 player lifecycle and Graphaxe should only handle placement and scene integration.
+
+Closing or disposing the display detaches an externally supplied player without
+unloading it. Its owner must dispose that player explicitly. Displays created with
+`load` own their player and release it on close. Share a player only within the same
+native rendering context, as required by Lime's borrowed texture-frame lifetime.
 
 Most projects should start with `load(...)` and only move to native attachment when they truly need
 that level of host control.
