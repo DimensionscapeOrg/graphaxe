@@ -3038,7 +3038,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		uploadSharedBatchGeometry(vertices, vertexCount, indices, indexCount, quadCount, usesCanonicalIndices, VertexDataFormat.STANDARD.stride);
 		uploadSelectorData(textureInfo.selectorData, textureInfo.selectorCount);
 		resetUnusedBatchSamplers(programHandle, activeTextureCount);
-		configureDistanceFieldAttributesWithSelector(programHandle);
+		configureAttributesWithSelector(programHandle);
 		configureSourceSampling(programHandle, textureInfo, vertexCount);
 		applyDistanceFieldUniforms(programHandle, material, materialScale, material.texture != null ? material.texture : textures[0]);
 		submitBatchDraw(indexCount, quadCount, batchStartUs, TextureBatchMode.MULTI_SAMPLER);
@@ -3095,7 +3095,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		uploadSharedBatchGeometry(vertices, vertexCount, indices, indexCount, quadCount, usesCanonicalIndices, VertexDataFormat.STANDARD.stride);
 		uploadSelectorData(textureInfo.selectorData, textureInfo.selectorCount);
-		configureDistanceFieldAttributesWithSelector(programHandle);
+		configureAttributesWithSelector(programHandle);
 		configureSourceSampling(programHandle, textureInfo, vertexCount);
 		applyDistanceFieldUniforms(programHandle, material, materialScale, material.texture);
 		submitBatchDraw(indexCount, quadCount, batchStartUs, TextureBatchMode.TEXTURE_ARRAY);
@@ -3248,14 +3248,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		uploadSharedBatchGeometry(vertices, vertexCount, indices, indexCount, quadCount, usesCanonicalIndices, vertexFormat.stride);
 		uploadSelectorData(textureInfo.selectorData, textureInfo.selectorCount);
-		configureShaderMaterialAttributes(programHandle, vertexFormat);
-		if (programHandle.selectorLocation >= 0)
-		{
-			bindArrayBuffer(selectorBuffer);
-			activeSelectorBuffer = selectorBuffer;
-			GL.enableVertexAttribArray(programHandle.selectorLocation);
-			GL.vertexAttribPointer(programHandle.selectorLocation, 1, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT, 0);
-		}
+		configureShaderMaterialAttributes(programHandle, vertexFormat, true);
 		submitBatchDraw(indexCount, quadCount, batchStartUs, TextureBatchMode.MULTI_SAMPLER);
 		restoreMainProgram();
 	}
@@ -3319,14 +3312,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 		uploadSharedBatchGeometry(vertices, vertexCount, indices, indexCount, quadCount, usesCanonicalIndices, vertexFormat.stride);
 		uploadSelectorData(textureInfo.selectorData, textureInfo.selectorCount);
-		configureShaderMaterialAttributes(programHandle, vertexFormat);
-		if (programHandle.selectorLocation >= 0)
-		{
-			bindArrayBuffer(selectorBuffer);
-			activeSelectorBuffer = selectorBuffer;
-			GL.enableVertexAttribArray(programHandle.selectorLocation);
-			GL.vertexAttribPointer(programHandle.selectorLocation, 1, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT, 0);
-		}
+		configureShaderMaterialAttributes(programHandle, vertexFormat, true);
 		submitBatchDraw(indexCount, quadCount, batchStartUs, TextureBatchMode.TEXTURE_ARRAY);
 		restoreMainProgram();
 	}
@@ -5101,34 +5087,32 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function configureAttributesWithSelector(programHandle:MeshProgramHandle):Void
 	{
-		bindVertexBuffer(uploadedVertexBuffer != null ? uploadedVertexBuffer : vertexBuffer);
-		configureAttributesFor(programHandle.positionLocation, programHandle.texCoordLocation, programHandle.colorLocation);
+		try
+		{
+			bindVertexBuffer(uploadedVertexBuffer != null ? uploadedVertexBuffer : vertexBuffer);
+			configureAttributesFor(programHandle.positionLocation, programHandle.texCoordLocation, programHandle.colorLocation);
+			configureSelectorAttributes(programHandle);
+		}
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
+	}
+
+	private function configureSelectorAttributes(programHandle:MeshProgramHandle):Void
+	{
 		if (programHandle.selectorLocation >= 0)
 		{
 			bindArrayBuffer(selectorBuffer);
+			configureCustomVertexAttribute(programHandle.selectorLocation, 1, Float32Array.BYTES_PER_ELEMENT, 0);
 			activeSelectorBuffer = selectorBuffer;
-			GL.enableVertexAttribArray(programHandle.selectorLocation);
-			GL.vertexAttribPointer(programHandle.selectorLocation, 1, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT, 0);
 		}
 		if (programHandle.secondarySelectorLocation >= 0)
 		{
 			bindArrayBuffer(secondarySelectorBuffer);
+			configureCustomVertexAttribute(programHandle.secondarySelectorLocation, 1, Float32Array.BYTES_PER_ELEMENT, 0);
 			activeSecondarySelectorBuffer = secondarySelectorBuffer;
-			GL.enableVertexAttribArray(programHandle.secondarySelectorLocation);
-			GL.vertexAttribPointer(programHandle.secondarySelectorLocation, 1, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT, 0);
-		}
-	}
-
-	private function configureDistanceFieldAttributesWithSelector(programHandle:DistanceFieldProgramHandle):Void
-	{
-		bindVertexBuffer(uploadedVertexBuffer != null ? uploadedVertexBuffer : vertexBuffer);
-		configureAttributesFor(programHandle.positionLocation, programHandle.texCoordLocation, programHandle.colorLocation);
-		if (programHandle.selectorLocation >= 0)
-		{
-			bindArrayBuffer(selectorBuffer);
-			activeSelectorBuffer = selectorBuffer;
-			GL.enableVertexAttribArray(programHandle.selectorLocation);
-			GL.vertexAttribPointer(programHandle.selectorLocation, 1, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT, 0);
 		}
 	}
 
@@ -7955,9 +7939,13 @@ void main() {
 		}
 	}
 
-	private function configureShaderMaterialAttributes(programHandle:ShaderMaterialProgramHandle, format:VertexDataFormat):Void
+	private function configureShaderMaterialAttributes(programHandle:ShaderMaterialProgramHandle, format:VertexDataFormat, withSelector:Bool = false):Void
 	{
-		try configureShaderMaterialAttributeLayout(programHandle, format)
+		try
+		{
+			configureShaderMaterialAttributeLayout(programHandle, format);
+			if (withSelector) configureSelectorAttributes(programHandle);
+		}
 		catch (error:Dynamic)
 		{
 			recoverVertexAttributeSetup();
@@ -9103,6 +9091,13 @@ void main() {
 	}
 	private function configureSourceSampling(handle:DistanceFieldProgramHandle, info:BatchTextureInfo, vertexCount:Int):Void {
 		if (!handle.sourceSampling) return;
+		try configureSourceSamplingLayout(handle, info, vertexCount)
+		catch (error:Dynamic) {
+			recoverVertexAttributeSetup();
+			throw error;
+		}
+	}
+	private function configureSourceSamplingLayout(handle:DistanceFieldProgramHandle, info:BatchTextureInfo, vertexCount:Int):Void {
 		if (samplingBuffer == null) {
 			samplingBuffer = GL.createBuffer();
 			if (samplingBuffer == null) throw new RenderError("Could not allocate source sampling buffer.");
@@ -9128,13 +9123,8 @@ void main() {
 		}
 		GL.bufferSubData(GL.ARRAY_BUFFER, 0, count * Float32Array.BYTES_PER_ELEMENT, resolveNativeFloatUploadData(info.samplingData, count));
 		#end
-		try {
-			if (handle.sampleBoundsLocation >= 0) configureCustomVertexAttribute(handle.sampleBoundsLocation, 4, 24, 0);
-			if (handle.sampleScaleLocation >= 0) configureCustomVertexAttribute(handle.sampleScaleLocation, 2, 24, 16);
-		} catch (error:Dynamic) {
-			recoverVertexAttributeSetup();
-			throw error;
-		}
+		if (handle.sampleBoundsLocation >= 0) configureCustomVertexAttribute(handle.sampleBoundsLocation, 4, 24, 0);
+		if (handle.sampleScaleLocation >= 0) configureCustomVertexAttribute(handle.sampleScaleLocation, 2, 24, 16);
 	}
 	private static function buildSourceSamplingVertexShader(source:String, modern:Bool):String {
 		var attribute = modern ? "in" : "attribute", varying = modern ? "out" : "varying";
