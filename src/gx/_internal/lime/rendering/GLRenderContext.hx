@@ -4189,17 +4189,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			{
 				if (isUniformLocationValid(texturedLocation)) GL.uniform1f(texturedLocation, 0.0);
 			}
-			#if !(js && html5)
-			if (batch.vertexArray != null)
-			{
-				bindVertexArray(batch.vertexArray);
-			}
-			else
-			#end
-			{
-				bindVertexBuffer(batch.vertexBuffer);
-				bindIndexBuffer(batch.indexBuffer);
-			}
+			bindRetainedBatchGeometry(batch);
 			#if benchmark_phase_metrics
 			var drawStartUs = profilingEnabled ? nowUs() : 0.0;
 			#end
@@ -4572,15 +4562,25 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private inline function bindVertexBuffer(buffer:GLBuffer):Void
 	{
 		if (activeVertexBuffer == buffer && currentArrayBufferBinding == buffer) return;
-		bindArrayBuffer(buffer);
-		configureAttributes();
-		activeVertexBuffer = buffer;
+		try
+		{
+			bindArrayBuffer(buffer);
+			configureAttributes();
+			activeVertexBuffer = buffer;
+		}
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
 	}
 
 	private inline function bindVertexArray(vertexArray:GLVertexArrayObject):Void
 	{
 		#if !(js && html5)
 		if (currentVertexArrayBinding == vertexArray) return;
+		// Extra attributes belong to the current layout, not the destination VAO.
+		disableActiveCustomVertexAttributes();
 		GL.bindVertexArray(vertexArray);
 		currentVertexArrayBinding = vertexArray;
 		currentArrayBufferBinding = null;
@@ -4623,24 +4623,27 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private inline function bindSimpleQuadVertexBuffer():Void
 	{
-		disableActiveCustomVertexAttributes();
-		bindArrayBuffer(simpleQuadVertexBuffer);
-		activeVertexBuffer = simpleQuadVertexBuffer;
-
-		configureSimpleQuadAttributes();
+		bindUnitQuadVertexBuffer(simpleQuadPositionLocation, simpleQuadTexCoordLocation);
 		GL.uniform1i(simpleQuadSamplerLocation, 0);
 	}
 
 	private inline function bindUnitQuadVertexBuffer(positionLocation:Int, texCoordLocation:Int):Void
 	{
-		disableActiveCustomVertexAttributes();
-		bindArrayBuffer(simpleQuadVertexBuffer);
-		activeVertexBuffer = null;
-		GL.enableVertexAttribArray(positionLocation);
-		GL.enableVertexAttribArray(texCoordLocation);
-		GL.vertexAttribPointer(positionLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, 0);
-		GL.vertexAttribPointer(texCoordLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, Float32Array.BYTES_PER_ELEMENT * 2);
-		activeVertexBuffer = simpleQuadVertexBuffer;
+		try
+		{
+			disableActiveCustomVertexAttributes();
+			bindArrayBuffer(simpleQuadVertexBuffer);
+			GL.enableVertexAttribArray(positionLocation);
+			GL.enableVertexAttribArray(texCoordLocation);
+			GL.vertexAttribPointer(positionLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, 0);
+			GL.vertexAttribPointer(texCoordLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, Float32Array.BYTES_PER_ELEMENT * 2);
+			activeVertexBuffer = simpleQuadVertexBuffer;
+		}
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
 	}
 
 	private inline function bindParticleInstanceBuffer(buffer:GLBuffer):Void
@@ -5116,15 +5119,6 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 	}
 
-	private function configureSimpleQuadAttributes():Void
-	{
-		disableActiveCustomVertexAttributes();
-		GL.enableVertexAttribArray(simpleQuadPositionLocation);
-		GL.enableVertexAttribArray(simpleQuadTexCoordLocation);
-		GL.vertexAttribPointer(simpleQuadPositionLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, 0);
-		GL.vertexAttribPointer(simpleQuadTexCoordLocation, 2, GL.FLOAT, false, Float32Array.BYTES_PER_ELEMENT * 4, Float32Array.BYTES_PER_ELEMENT * 2);
-	}
-
 	private function configureAttributesFor(position:Int, texCoord:Int, color:Int):Void
 	{
 		disableActiveCustomVertexAttributes();
@@ -5209,10 +5203,38 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function bindStandaloneMeshBatchGeometry(handle:StandaloneMeshBatchHandle, programHandle:DirectMeshProgramHandle):Void
 	{
-		bindArrayBuffer(handle.vertexBuffer);
-		activeVertexBuffer = handle.vertexBuffer;
-		configureAttributesFor(programHandle.positionLocation, programHandle.texCoordLocation, programHandle.colorLocation);
-		bindIndexBuffer(handle.indexBuffer);
+		try
+		{
+			bindArrayBuffer(handle.vertexBuffer);
+			configureAttributesFor(programHandle.positionLocation, programHandle.texCoordLocation, programHandle.colorLocation);
+			bindIndexBuffer(handle.indexBuffer);
+			activeVertexBuffer = handle.vertexBuffer;
+		}
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
+	}
+
+	private function bindRetainedBatchGeometry(batch:RetainedBatch):Void
+	{
+		try
+		{
+			#if !(js && html5)
+			if (batch.vertexArray != null) bindVertexArray(batch.vertexArray);
+			else
+			#end
+			{
+				bindVertexBuffer(batch.vertexBuffer);
+				bindIndexBuffer(batch.indexBuffer);
+			}
+		}
+		catch (error:Dynamic)
+		{
+			recoverVertexAttributeSetup();
+			throw error;
+		}
 	}
 
 	private function createRetainedBatchFromMesh(meshBatch:MeshBatch, transform:Matrix, alpha:Float, textureHandle:TextureHandle, texture:Texture, textured:Bool,
