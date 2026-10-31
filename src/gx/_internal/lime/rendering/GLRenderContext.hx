@@ -2092,39 +2092,60 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		var previousScissorWidth = currentScissorWidth;
 		var previousScissorHeight = currentScissorHeight;
 		var previousStencilReference = stencilReference;
+		var previousBlendEnabled = currentBlendMode != null ? currentBlendMode != BlendMode.NONE : GL.isEnabled(GL.BLEND);
+		var previousColorMaskR = currentColorMaskR, previousColorMaskG = currentColorMaskG;
+		var previousColorMaskB = currentColorMaskB, previousColorMaskA = currentColorMaskA;
+		var framebufferTarget = hasSeparateReadFramebuffer() ? GL.DRAW_FRAMEBUFFER : GL.FRAMEBUFFER;
+		var failed = false, failure:Dynamic = null;
+		try
+		{
+			applyFramebuffer(outputFramebuffer, framebufferTarget);
+			applyViewport(0, 0, width, height);
+			setScissorState(false, 0, 0, 0, 0);
+			restoreStencilState(0);
+			setColorMask(true, true, true, true);
+			GL.disable(GL.BLEND);
+			GL.clearColor(0.0, 0.0, 0.0, 0.0);
+			GL.clear(GL.COLOR_BUFFER_BIT);
 
-		applyFramebuffer(outputFramebuffer);
-		applyViewport(0, 0, width, height);
-		setScissorState(false, 0, 0, 0, 0);
-		restoreStencilState(0);
-		GL.disable(GL.BLEND);
-		GL.clearColor(0.0, 0.0, 0.0, 0.0);
-		GL.clear(GL.COLOR_BUFFER_BIT);
+			useProgram(videoYuvProgram);
+			GL.uniform2f(videoYuvViewSizeLocation, width, height);
+			GL.uniform4f(videoYuvLocalRectLocation, 0.0, 0.0, width, height);
+			GL.uniform4f(videoYuvUvRectLocation, 0.0, 0.0, 1.0, 1.0);
+			GL.uniform4f(videoYuvColorLocation, 1.0, 1.0, 1.0, 1.0);
+			GL.uniform3f(videoYuvModelXLocation, 1.0, 0.0, 0.0);
+			GL.uniform3f(videoYuvModelYLocation, 0.0, 1.0, 0.0);
+			GL.uniform1f(videoYuvMaskModeLocation, 0.0);
+			bindExternalTextureAt(0, textureY, GL.TEXTURE_2D);
+			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
+			bindExternalTextureAt(1, textureUv, GL.TEXTURE_2D);
+			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
+			GL.uniform1i(videoYuvSamplerYLocation, 0);
+			GL.uniform1i(videoYuvSamplerUvLocation, 1);
+			bindUnitQuadVertexBuffer(videoYuvPositionLocation, videoYuvTexCoordLocation);
+			drawUnitQuadGeometry();
+			recordDraw();
+			renderedQuadCount++;
+		}
+		catch (error:Dynamic)
+		{
+			failed = true;
+			failure = error;
+		}
 
-		useProgram(videoYuvProgram);
-		GL.uniform2f(videoYuvViewSizeLocation, width, height);
-		GL.uniform4f(videoYuvLocalRectLocation, 0.0, 0.0, width, height);
-		GL.uniform4f(videoYuvUvRectLocation, 0.0, 0.0, 1.0, 1.0);
-		GL.uniform4f(videoYuvColorLocation, 1.0, 1.0, 1.0, 1.0);
-		GL.uniform3f(videoYuvModelXLocation, 1.0, 0.0, 0.0);
-		GL.uniform3f(videoYuvModelYLocation, 0.0, 1.0, 0.0);
-		GL.uniform1f(videoYuvMaskModeLocation, 0.0);
-		bindExternalTextureAt(0, textureY, GL.TEXTURE_2D);
-		applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
-		bindExternalTextureAt(1, textureUv, GL.TEXTURE_2D);
-		applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
-		GL.uniform1i(videoYuvSamplerYLocation, 0);
-		GL.uniform1i(videoYuvSamplerUvLocation, 1);
-		bindUnitQuadVertexBuffer(videoYuvPositionLocation, videoYuvTexCoordLocation);
-		GL.drawArrays(GL.TRIANGLE_FAN, 0, 4);
-		recordDraw();
-		renderedQuadCount++;
-
-		applyFramebuffer(previousFramebuffer);
+		// This pass borrows the parent's draw target, never its separate read target.
+		// Restore the scope even when allocation/setup/submission is rejected.
+		applyFramebuffer(previousFramebuffer, framebufferTarget);
 		applyViewport(previousViewportX, previousViewportY, previousViewportWidth, previousViewportHeight);
 		setScissorState(previousScissorEnabled, previousScissorX, previousScissorY, previousScissorWidth, previousScissorHeight);
 		restoreStencilState(previousStencilReference);
-		GL.enable(GL.BLEND);
+		setColorMask(previousColorMaskR, previousColorMaskG, previousColorMaskB, previousColorMaskA);
+		if (previousBlendEnabled) GL.enable(GL.BLEND); else GL.disable(GL.BLEND);
+		if (failed)
+		{
+			recoverDrawSubmissionFailure();
+			throw failure;
+		}
 		restoreMainProgram();
 
 		video.__nativeOutputSerial = frameSerial;
@@ -2275,45 +2296,58 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		{
 			releaseNativeVideoOutputSurface(video);
 
-			var nativeTexture = GL.createTexture();
-			if (nativeTexture == null) return null;
+			var previousFramebuffer = currentFramebuffer;
+			var framebufferTarget = hasSeparateReadFramebuffer() ? GL.DRAW_FRAMEBUFFER : GL.FRAMEBUFFER;
+			var nativeTexture:GLTexture = null, framebuffer:GLFramebuffer = null;
+			var complete = false, failed = false, failure:Dynamic = null;
+			try
+			{
+				nativeTexture = GL.createTexture();
+				if (nativeTexture != null)
+				{
+					bindTexture0(nativeTexture, false, GL.TEXTURE_2D);
+					applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
+					glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
+					if (requiresFramebuffer)
+					{
+						framebuffer = GL.createFramebuffer();
+						if (framebuffer != null)
+						{
+							applyFramebuffer(framebuffer, framebufferTarget);
+							GL.framebufferTexture2D(framebufferTarget, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, nativeTexture, 0);
+							complete = GL.checkFramebufferStatus(framebufferTarget) == GL.FRAMEBUFFER_COMPLETE;
+						}
+					}
+					else complete = true;
+				}
+			}
+			catch (error:Dynamic)
+			{
+				failed = true;
+				failure = error;
+			}
+			applyFramebuffer(previousFramebuffer, framebufferTarget);
+			if (!complete || failed)
+			{
+				if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
+				if (nativeTexture != null)
+				{
+					bindTexture0(null, false, GL.TEXTURE_2D);
+					GL.deleteTexture(nativeTexture);
+				}
+				if (failed) throw failure;
+				return null;
+			}
 
-			bindTexture0(nativeTexture, false, GL.TEXTURE_2D);
-			applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
-			glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
-
+			// Only complete surfaces are visible to reuse/retry. Texture bindings above
+			// are tracked normally; invalidating every cache would lose the parent scope.
 			video.__nativeOutputTexture = nativeTexture;
+			video.__nativeOutputFramebuffer = framebuffer;
 			video.__nativeOutputGeneration = contextGeneration;
 			video.__nativeOutputWidth = width;
 			video.__nativeOutputHeight = height;
 			video.__nativeOutputSerial = -1;
 			video.__nativeOutputPath = null;
-
-			if (requiresFramebuffer)
-			{
-				var previousFramebuffer = currentFramebuffer;
-				var framebuffer = GL.createFramebuffer();
-				if (framebuffer == null)
-				{
-					releaseNativeVideoOutputSurface(video);
-					return null;
-				}
-
-				GL.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
-				GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, nativeTexture, 0);
-				var status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
-				GL.bindFramebuffer(GL.FRAMEBUFFER, previousFramebuffer);
-				if (status != GL.FRAMEBUFFER_COMPLETE)
-				{
-					GL.deleteFramebuffer(framebuffer);
-					releaseNativeVideoOutputSurface(video);
-					return null;
-				}
-
-				video.__nativeOutputFramebuffer = framebuffer;
-			}
-
-			invalidateRenderStateCache();
 		}
 
 		return cast video.__nativeOutputTexture;
@@ -4500,12 +4534,12 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		}
 	}
 
-	private inline function applyFramebuffer(framebuffer:GLFramebuffer):Void
+	private inline function applyFramebuffer(framebuffer:GLFramebuffer, target:Int = GL.FRAMEBUFFER):Void
 	{
 		if (currentFramebuffer == framebuffer) return;
 
 		currentFramebuffer = framebuffer;
-		GL.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
+		GL.bindFramebuffer(target, framebuffer);
 		if (profilingEnabled) frameMetrics.framebufferSwitchCount++;
 	}
 
