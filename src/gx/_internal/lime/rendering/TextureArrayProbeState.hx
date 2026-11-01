@@ -111,7 +111,7 @@ private class ProbeAttributeState
 	var divisors:Bool;
 	public function new(context:GLRenderContext,location:Int,divisors:Bool) {
 		this.context=context;this.location=location;this.divisors=divisors;
-		buffer=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+		buffer=GLBindings.vertexBuffer(location);
 		size=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_SIZE);type=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_TYPE);
 		stride=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_STRIDE);
 		normalized=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_NORMALIZED)!=0;enabled=GL.getVertexAttribi(location,GL.VERTEX_ATTRIB_ARRAY_ENABLED)!=0;

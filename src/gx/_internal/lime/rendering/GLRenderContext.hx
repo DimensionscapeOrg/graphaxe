@@ -5141,10 +5141,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 				&& (hasSupportedExtension("GL_ARB_vertex_array_object") || hasSupportedExtension("ARB_vertex_array_object")
 					|| hasSupportedExtension("GL_APPLE_vertex_array_object") || hasSupportedExtension("APPLE_vertex_array_object")));
 		if (hasVertexArrays) {
-			var previousId = GL.getInteger(GL.VERTEX_ARRAY_BINDING);
-			if (previousId != 0) {
-				// A query must not register an external raw ID for Lime-owned GC.
-				var previous:GLVertexArrayObject = @:privateAccess new lime.graphics.opengl.GL.GLObject(previousId);
+			var previous = GLBindings.vertexArray();
+			if (previous != null) {
 				GL.bindVertexArray(null);restore = function() GL.bindVertexArray(previous);
 			}
 		}

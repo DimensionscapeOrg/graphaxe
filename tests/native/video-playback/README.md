@@ -64,6 +64,11 @@ owned versus foreign buffers/VAOs/divisors, retained-buffer fallback and live
 survivor continuation. Both scenarios run on C++ and HL. C++ also provides
 `geometry_layout`, `vertex_attributes` and `draw_submission` fault/recovery cases.
 
+`binding_ownership` checks all six native GL object types without letting binding
+queries adopt raw resources. It covers registered identity, borrowed restoration,
+nested GPUView snapshots, legacy/core texture-array probe state, teardown and full
+GC; C++ also exercises NanoVG's snapshot functions. It runs on C++ and HL.
+
 `review.png` comes from the application's capture API, not desktop/window scraping.
 Inspect the JSON result as well as the image; process exit or window appearance
 alone is not a pass. The runner is not a perceptual A/V-sync test, a real device-loss

@@ -2,6 +2,7 @@ package gx.display._internal;
 
 import haxe.ds.IntMap;
 #if (cpp && windows)
+import gx._internal.lime.rendering.GLBindings;
 import lime.graphics.opengl.GL;
 import lime.graphics.opengl.GLBuffer;
 import lime.graphics.opengl.GLFramebuffer;
@@ -256,7 +257,7 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 	{
 		if (sharedGLState == null) sharedGLState = new NanoVGGLState();
 		var state = sharedGLState;
-		state.arrayBuffer = cast GL.getParameter(GL.ARRAY_BUFFER_BINDING);
+		state.arrayBuffer = GLBindings.buffer(GL.ARRAY_BUFFER_BINDING);
 		state.blendDstAlpha = Std.int(GL.getParameter(GL.BLEND_DST_ALPHA));
 		state.blendDstRGB = Std.int(GL.getParameter(GL.BLEND_DST_RGB));
 		state.blendEnabled = GL.isEnabled(GL.BLEND);
@@ -266,16 +267,16 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		state.blendSrcRGB = Std.int(GL.getParameter(GL.BLEND_SRC_RGB));
 		writeBoolState(state.colorMask, GL.getParameter(GL.COLOR_WRITEMASK), 4);
 		state.cullEnabled = GL.isEnabled(GL.CULL_FACE);
-		state.currentProgram = cast GL.getParameter(GL.CURRENT_PROGRAM);
+		state.currentProgram = GLBindings.program();
 		state.depthEnabled = GL.isEnabled(GL.DEPTH_TEST);
-		state.elementArrayBuffer = cast GL.getParameter(GL.ELEMENT_ARRAY_BUFFER_BINDING);
-		state.framebuffer = cast GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		state.elementArrayBuffer = GLBindings.buffer(GL.ELEMENT_ARRAY_BUFFER_BINDING);
+		state.framebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 		writeIntState(state.scissorBox, GL.getParameter(GL.SCISSOR_BOX), 4);
 		state.scissorEnabled = GL.isEnabled(GL.SCISSOR_TEST);
 		state.stencilEnabled = GL.isEnabled(GL.STENCIL_TEST);
-		state.texture2D = cast GL.getParameter(GL.TEXTURE_BINDING_2D);
+		state.texture2D = GLBindings.texture(GL.TEXTURE_BINDING_2D);
 		state.activeTexture = Std.int(GL.getParameter(GL.ACTIVE_TEXTURE));
-		state.vertexArray = cast GL.getParameter(GL.VERTEX_ARRAY_BINDING);
+		state.vertexArray = GLBindings.vertexArray();
 		writeIntState(state.viewport, GL.getParameter(GL.VIEWPORT), 4);
 		return state;
 	}

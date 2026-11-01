@@ -1,6 +1,7 @@
 package gx.display._internal;
 
 #if lime
+import gx._internal.lime.rendering.GLBindings;
 import lime.graphics.opengl.GL;
 #end
 
@@ -26,7 +27,7 @@ class GPUViewGLState
 
 	private static function captureValues(state:GPUViewGLSnapshot):Void {
 		#if lime
-		state.arrayBuffer = GL.getParameter(GL.ARRAY_BUFFER_BINDING);
+		state.arrayBuffer = GLBindings.buffer(GL.ARRAY_BUFFER_BINDING);
 		state.blendDstAlpha = Std.int(GL.getParameter(GL.BLEND_DST_ALPHA));
 		state.blendDstRGB = Std.int(GL.getParameter(GL.BLEND_DST_RGB));
 		state.blendEnabled = GL.isEnabled(GL.BLEND);
@@ -36,16 +37,16 @@ class GPUViewGLState
 		state.blendSrcRGB = Std.int(GL.getParameter(GL.BLEND_SRC_RGB));
 		writeBoolState(state.colorMask, GL.getParameter(GL.COLOR_WRITEMASK), 4);
 		state.cullEnabled = GL.isEnabled(GL.CULL_FACE);
-		state.currentProgram = GL.getParameter(GL.CURRENT_PROGRAM);
+		state.currentProgram = GLBindings.program();
 		state.depthEnabled = GL.isEnabled(GL.DEPTH_TEST);
-		state.elementArrayBuffer = GL.getParameter(GL.ELEMENT_ARRAY_BUFFER_BINDING);
-		state.framebuffer = GL.getParameter(GL.FRAMEBUFFER_BINDING);
+		state.elementArrayBuffer = GLBindings.buffer(GL.ELEMENT_ARRAY_BUFFER_BINDING);
+		state.framebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 		writeIntState(state.scissorBox, GL.getParameter(GL.SCISSOR_BOX), 4);
 		state.scissorEnabled = GL.isEnabled(GL.SCISSOR_TEST);
 		state.stencilEnabled = GL.isEnabled(GL.STENCIL_TEST);
-		state.texture2D = GL.getParameter(GL.TEXTURE_BINDING_2D);
+		state.texture2D = GLBindings.texture(GL.TEXTURE_BINDING_2D);
 		state.activeTexture = Std.int(GL.getParameter(GL.ACTIVE_TEXTURE));
-		if (state.captureVertexArray) state.vertexArray = gx._internal.lime.rendering.GLBindings.vertexArray();
+		if (state.captureVertexArray) state.vertexArray = GLBindings.vertexArray();
 		writeIntState(state.viewport, GL.getParameter(GL.VIEWPORT), 4);
 		#end
 	}
