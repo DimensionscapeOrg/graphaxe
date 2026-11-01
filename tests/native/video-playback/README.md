@@ -57,6 +57,13 @@ with a distinct output directory. These low-level probes deliberately manipulate
 or retire the host's render state; they are not freely interleavable renderers.
 Their JSON results need `complete` and `success`, but not `hostFrameVerified`.
 
+`renderer_chain` deliberately chains six separately cached renderers on the same
+native GL context, recording attribute state at draw/disposal boundaries. It
+regresses the dangling default-VAO attribute crash. `vertex_retirement` checks
+owned versus foreign buffers/VAOs/divisors, retained-buffer fallback and live
+survivor continuation. Both scenarios run on C++ and HL. C++ also provides
+`geometry_layout`, `vertex_attributes` and `draw_submission` fault/recovery cases.
+
 `review.png` comes from the application's capture API, not desktop/window scraping.
 Inspect the JSON result as well as the image; process exit or window appearance
 alone is not a pass. The runner is not a perceptual A/V-sync test, a real device-loss

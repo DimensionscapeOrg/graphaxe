@@ -370,6 +370,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function invalidate():Void
 	{
+		detachVertexBufferAttributes(ownedVertexBuffers());
 		detachOwnedProgram();
 		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
@@ -576,6 +577,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	public function dispose():Void
 	{
+		detachVertexBufferAttributes(ownedVertexBuffers());
 		detachOwnedProgram();
 		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
@@ -5110,8 +5112,75 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		textureHandles = new ObjectMap();
 	}
 
+	/** Cold retirement only: attribute pointers retain buffer references on the shared default VAO. */
+	private function detachVertexBufferAttributes(buffers:Array<GLBuffer>):Void
+	{
+		var hasBuffer = false;
+		for (buffer in buffers) if (buffer != null) {hasBuffer = true;break;}
+		if (!hasBuffer) return;
+		#if !(js && html5)
+		var ownedIds = [for (buffer in buffers) if (buffer != null) @:privateAccess buffer.id];
+		#end
+
+		var restore:Void->Void = null;
+		#if (js && html5)
+		var webgl:Dynamic = GL.context;
+		if (detectedGLProfile == GLProfile.WEBGL2) {
+			var previous = webgl.getParameter(GL.VERTEX_ARRAY_BINDING);
+			if (previous != null) {webgl.bindVertexArray(null);restore = function() webgl.bindVertexArray(previous);}
+		} else if (detectedGLProfile == GLProfile.WEBGL1) {
+			var extension:Dynamic = webgl.getExtension("OES_vertex_array_object");
+			if (extension != null) {
+				var previous = webgl.getParameter(extension.VERTEX_ARRAY_BINDING_OES);
+				if (previous != null) {extension.bindVertexArrayOES(null);restore = function() extension.bindVertexArrayOES(previous);}
+			}
+		}
+		#else
+		var hasVertexArrays = detectedGLProfile.supportsCoreTextureArrays()
+			|| (detectedGLProfile == GLProfile.OPENGL_LEGACY_EXT
+				&& (hasSupportedExtension("GL_ARB_vertex_array_object") || hasSupportedExtension("ARB_vertex_array_object")
+					|| hasSupportedExtension("GL_APPLE_vertex_array_object") || hasSupportedExtension("APPLE_vertex_array_object")));
+		if (hasVertexArrays) {
+			var previousId = GL.getInteger(GL.VERTEX_ARRAY_BINDING);
+			if (previousId != 0) {
+				// A query must not register an external raw ID for Lime-owned GC.
+				var previous:GLVertexArrayObject = @:privateAccess new lime.graphics.opengl.GL.GLObject(previousId);
+				GL.bindVertexArray(null);restore = function() GL.bindVertexArray(previous);
+			}
+		}
+		#end
+		try {
+			var count = Std.int(GL.getParameter(GL.MAX_VERTEX_ATTRIBS));
+			for (location in 0...count) {
+				#if (js && html5)
+				var buffer:GLBuffer = cast GL.getVertexAttrib(location, GL.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+				if (buffer == null || buffers.indexOf(buffer) < 0) continue;
+				#else
+				var bufferId = GL.getVertexAttribi(location, GL.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+				if (bufferId == 0 || ownedIds.indexOf(bufferId) < 0) continue;
+				#end
+				GL.disableVertexAttribArray(location);
+				if (particlesInstancingSupported) glVertexAttribDivisorCompat(location, 0);
+				activeVertexBuffer = null;
+			}
+		} catch (error:Dynamic) {
+			if (restore != null) try restore() catch (_:Dynamic) {}
+			throw error;
+		}
+		if (restore != null) restore();
+	}
+
+	private function ownedVertexBuffers():Array<GLBuffer>
+	{
+		var buffers = [vertexBuffer, selectorBuffer, samplingBuffer, secondarySelectorBuffer, particleInstanceBuffer, simpleQuadVertexBuffer];
+		for (stream in geometryStreams) buffers.push(stream.buffer);
+		for (batch in retainedBatches) buffers.push(batch.vertexBuffer);
+		return buffers;
+	}
+
 	private function clearRetainedBatches():Void
 	{
+		if (retainedBatches.length > 0) detachVertexBufferAttributes([for (batch in retainedBatches) batch.vertexBuffer]);
 		for (batch in retainedBatches)
 		{
 			#if !(js && html5)

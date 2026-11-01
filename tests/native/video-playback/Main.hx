@@ -78,8 +78,13 @@ private class PlaybackRoot extends Sprite {
 				case "target_lifetime": support.RenderTargetLifetimeOracle.run;
 				case "copy_lifetime": support.TextureCopyLifetimeOracle.run;
 				case "backdrop_copy": support.BackdropCopyOracle.run;
+				case "renderer_chain": support.RendererInterleavingOracle.run;
+				case "vertex_retirement": support.VertexBufferRetirementOracle.run;
 				#if cpp
 				case "capability_probe": support.CapabilityProbeStateOracle.run;
+				case "geometry_layout": support.GeometryLayoutFailureOracle.run;
+				case "vertex_attributes": support.VertexAttributeFailureOracle.run;
+				case "draw_submission": support.DrawSubmissionFailureOracle.run;
 				#end
 				default: throw "Unknown native video test scenario: " + scenario;
 			};
