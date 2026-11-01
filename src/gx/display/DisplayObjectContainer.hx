@@ -14,6 +14,8 @@ class DisplayObjectContainer extends DisplayObject
 	private var children:Array<DisplayObject> = [];
 	@:allow(gx.rendering.Painter)
 	private var _cacheMode:CacheMode = CacheMode.NONE;
+	private var _sourceCacheContext:gx.rendering.ITextureGenerationContext;
+	private var _sourceCacheGeneration:Int = -1;
 	@:allow(gx.rendering.Painter)
 	private var _sourceCacheBounds:Rectangle = new Rectangle();
 	@:allow(gx.rendering.Painter)
@@ -591,6 +593,8 @@ class DisplayObjectContainer extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __markSourceCacheClean(bounds:Rectangle):Void
 	{
+		_sourceCacheContext = runtime != null ? runtime.getTextureGenerationContext() : null;
+		_sourceCacheGeneration = _sourceCacheContext != null ? _sourceCacheContext.getTextureGeneration() : -1;
 		if (bounds != null)
 		{
 			_sourceCacheBounds.copyFrom(bounds);
@@ -602,6 +606,8 @@ class DisplayObjectContainer extends DisplayObject
 	private function __matchesSourceCacheBounds(bounds:Rectangle, runtimeScale:Float):Bool
 	{
 		if (_sourceCacheTexture == null || bounds == null) return false;
+		var context = runtime != null ? runtime.getTextureGenerationContext() : null;
+		if (context != _sourceCacheContext || (context != null && context.getTextureGeneration() != _sourceCacheGeneration)) return false;
 		if (_sourceCacheTexture.runtime != runtime) return false;
 		if (_sourceCacheTexture.scale != runtimeScale) return false;
 		return _sourceCacheBounds.x == bounds.x
@@ -685,6 +691,8 @@ class DisplayObjectContainer extends DisplayObject
 
 	private function disposeSourceCache():Void
 	{
+		_sourceCacheContext = null;
+		_sourceCacheGeneration = -1;
 		if (_sourceCacheTexture != null)
 		{
 			_sourceCacheTexture.dispose();

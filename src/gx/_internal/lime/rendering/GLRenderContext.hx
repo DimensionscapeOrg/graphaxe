@@ -72,7 +72,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext
+class GLRenderContext implements gx.rendering.IContextLossContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext
 {
 	private static final ZONE_ARRAY_ALLOCATION=Profile.zone("texture.array.allocate");
 	private static final ZONE_ARRAY_VALIDATE=Profile.zone("texture.array.validate");
@@ -236,6 +236,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	private var arrayProgram:MeshProgramHandle;
 	private var arrayShaderFlavor:Int = ARRAY_SHADER_FLAVOR_LEGACY;
 	private var contextGeneration:Int = 1;
+	private var abandoningContext:Bool = false;
 	private var contextProfileSummary:String = "uninitialized";
 	private var contextRendererSummary:String = "";
 	private var contextVersionSummary:String = "";
@@ -368,11 +369,26 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		whiteTexture = Texture.sharedWhitePixel();
 	}
 
+	public function abandonContext():Bool {
+		#if (js && html5)
+		if (GL.context == null || !GL.context.isContextLost()) return false;
+		abandoningContext = true;
+		try invalidate() catch (error:Dynamic) {abandoningContext = false;throw error;}
+		abandoningContext = false;
+		return true;
+		#else
+		// Native name registries and external producers require a distinct loss-time protocol.
+		return false;
+		#end
+	}
+
 	public function invalidate():Void
 	{
-		detachVertexBufferAttributes(ownedVertexBuffers());
-		detachOwnedProgram();
-		detachOwnedTextures();
+		if (!abandoningContext) {
+			detachVertexBufferAttributes(ownedVertexBuffers());
+			detachOwnedProgram();
+			detachOwnedTextures();
+		}
 		for (state in managedDrawStates) state.release();
 		managedDrawDepth = 0;
 		#if (cpp && windows)
@@ -5040,7 +5056,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		for (filterProgram in filterPrograms)
 		{
-			if (filterProgram.program != null) GL.deleteProgram(filterProgram.program);
+			if (!abandoningContext && filterProgram.program != null) GL.deleteProgram(filterProgram.program);
 		}
 
 		filterPrograms = new StringMap();
@@ -5050,7 +5066,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		for (programHandle in shaderMaterialPrograms)
 		{
-			if (programHandle.program != null) GL.deleteProgram(programHandle.program);
+			if (!abandoningContext && programHandle.program != null) GL.deleteProgram(programHandle.program);
 		}
 
 		shaderMaterialPrograms = new StringMap();
@@ -5060,7 +5076,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 	{
 		for (programHandle in distanceFieldPrograms)
 		{
-			if (programHandle.program != null) GL.deleteProgram(programHandle.program);
+			if (!abandoningContext && programHandle.program != null) GL.deleteProgram(programHandle.program);
 		}
 
 		distanceFieldPrograms = new StringMap();
@@ -5101,7 +5117,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		for (data in textureHandles.keys())
 		{
 			var handle = textureHandles.get(data);
-			if (handle != null && handle.native != null)
+			if (!abandoningContext && handle != null && handle.native != null)
 			{
 				GL.deleteTexture(cast handle.native);
 			}
@@ -5178,7 +5194,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function clearRetainedBatches():Void
 	{
-		if (retainedBatches.length > 0) detachVertexBufferAttributes([for (batch in retainedBatches) batch.vertexBuffer]);
+		if (!abandoningContext && retainedBatches.length > 0) detachVertexBufferAttributes([for (batch in retainedBatches) batch.vertexBuffer]);
 		for (batch in retainedBatches)
 		{
 			#if !(js && html5)
@@ -5188,8 +5204,8 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 			if (currentArrayBufferBinding == batch.vertexBuffer) currentArrayBufferBinding = null;
 			if (activeVertexBuffer == batch.vertexBuffer) activeVertexBuffer = null;
 			if (activeIndexBuffer == batch.indexBuffer) activeIndexBuffer = null;
-			if (batch.vertexBuffer != null) GL.deleteBuffer(batch.vertexBuffer);
-			if (batch.indexBuffer != null) GL.deleteBuffer(batch.indexBuffer);
+			if (!abandoningContext && batch.vertexBuffer != null) GL.deleteBuffer(batch.vertexBuffer);
+			if (!abandoningContext && batch.indexBuffer != null) GL.deleteBuffer(batch.indexBuffer);
 		}
 
 		retainedBatches.resize(0);
@@ -6524,6 +6540,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 
 	private function deleteRenderTargetHandle(handle:RenderTargetHandle):Void
 	{
+		if (abandoningContext) {if (handle != null) textureMemory.remove(handle);return;}
 		if (handle != null)
 		{
 			if (handle.textureHandle != null && handle.textureHandle.native != null)
@@ -6589,7 +6606,7 @@ class GLRenderContext implements RenderContext implements gx.rendering.ITextureA
 		invalidateRetainedTextureHandle(handle);
 		if(handle.preparation!=null){handle.preparation.dispose();handle.preparation=null;}
 
-		if (handle.native != null)
+		if (!abandoningContext && handle.native != null)
 		{
 			for (unit in 0...currentBoundTextures.length)
 			{

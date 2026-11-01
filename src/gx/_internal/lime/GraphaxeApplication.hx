@@ -197,6 +197,14 @@ class GraphaxeApplication extends Application
 		});
 	}
 
+	public override function onRenderContextLost():Void
+	{
+		runManagedHostCallback(function() {
+			try {if (runtime != null) runtime.suspendContext();}
+			catch (error:Dynamic) handleUncaughtError(UncaughtErrorPhase.CONTEXT_LOSS, error);
+		});
+	}
+
 	public override function onRenderContextRestored(context:RenderContext):Void
 	{
 		if (runtime != null) runtime.requestPresent(); // the window's contents may be stale: draw the next frame
@@ -206,9 +214,7 @@ class GraphaxeApplication extends Application
 			try
 			{
 				if (runtimeWindow != null) runtimeWindow.activate(true);
-				if (device != null) device.invalidate();
-				runtime.invalidateContext();
-				runtime.primeGraphicsCapabilities();
+				runtime.restoreContext();
 			}
 			catch (error:Dynamic)
 			{

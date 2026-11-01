@@ -69,6 +69,13 @@ queries adopt raw resources. It covers registered identity, borrowed restoration
 nested GPUView snapshots, legacy/core texture-array probe state, teardown and full
 GC; C++ also exercises NanoVG's snapshot functions. It runs on C++ and HL.
 
+`context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
+abandoned open bundles, one generation advance and recovered texture/cache/text
+pixels. It deliberately keeps the native GL context alive; its JSON explicitly
+reports `physicalContextLoss:false`. For real browser context loss, run the GX
+runtime suite's `ContextRestoreWebGlTest`. Neither test certifies native device loss
+or sleep/wake; see `docs/rendering/context-recovery-validation-2026-11-06.md`.
+
 `review.png` comes from the application's capture API, not desktop/window scraping.
 Inspect the JSON result as well as the image; process exit or window appearance
 alone is not a pass. The runner is not a perceptual A/V-sync test, a real device-loss

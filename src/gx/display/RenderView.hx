@@ -60,6 +60,8 @@ class RenderView extends DisplayObject
 	public var viewWidth(get, set):Float;
 
 	private var dirty:Bool = true;
+	private var surfaceContext:gx.rendering.ITextureGenerationContext;
+	private var surfaceGeneration:Int = -1;
 	private var aaPresentationImage:Image;
 	private var aaPresentationTexture:RenderTexture;
 	private var fxaaFilter:FXAAFilter;
@@ -177,6 +179,7 @@ class RenderView extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float, ?viewport:Viewport):Void
 	{
+		checkSurfaceGeneration();
 		if (viewport != null && __supportsDirectRender())
 		{
 			renderDirect(context, viewport);
@@ -195,8 +198,9 @@ class RenderView extends DisplayObject
 
 	private function syncOffscreen(force:Bool, deferUntilActiveFrame:Bool):Void
 	{
+		if (runtime == null || runtime.contextLost) return;
+		checkSurfaceGeneration();
 		if (((!dirty && !_continuous) && !force) || _renderCallback == null) return;
-		if (runtime == null) return;
 
 		if (runtime.getGPUBackend() == GPUBackend.UNKNOWN)
 		{
@@ -248,6 +252,8 @@ class RenderView extends DisplayObject
 		if (error == null)
 		{
 			refreshPresentationTexture(mode, pixelWidth, pixelHeight);
+			surfaceContext = runtime.getTextureGenerationContext();
+			surfaceGeneration = surfaceContext != null ? surfaceContext.getTextureGeneration() : -1;
 		}
 		else
 		{
@@ -298,6 +304,12 @@ class RenderView extends DisplayObject
 		if (error != null) throw error;
 	}
 
+	private function checkSurfaceGeneration():Void {
+		if (runtime == null || runtime.contextLost) return;
+		var context = runtime.getTextureGenerationContext();
+		if (context != surfaceContext || (context != null && context.getTextureGeneration() != surfaceGeneration)) dirty = true;
+	}
+
 	private function onAddedToStage(_):Void
 	{
 		scheduleSync();
@@ -346,6 +358,7 @@ class RenderView extends DisplayObject
 
 	private function disposeTexture():Void
 	{
+		surfaceContext = null;surfaceGeneration = -1;
 		disposePresentationTexture();
 		disposeSourceTexture();
 	}

@@ -81,6 +81,7 @@ private class PlaybackRoot extends Sprite {
 				case "renderer_chain": support.RendererInterleavingOracle.run;
 				case "vertex_retirement": support.VertexBufferRetirementOracle.run;
 				case "binding_ownership": support.NativeBindingOwnershipOracle.run;
+				case "context_lifecycle": support.ContextLifecycleOracle.run;
 				#if cpp
 				case "capability_probe": support.CapabilityProbeStateOracle.run;
 				case "geometry_layout": support.GeometryLayoutFailureOracle.run;

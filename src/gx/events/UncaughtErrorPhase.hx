@@ -20,4 +20,6 @@ enum abstract UncaughtErrorPhase(String) from String to String
 
 	/** Error during render-context restoration. */
 	public static inline final CONTEXT_RESTORE:UncaughtErrorPhase = "contextRestore";
+	/** Error while abandoning resources after host graphics loss. */
+	public static inline final CONTEXT_LOSS:UncaughtErrorPhase = "contextLoss";
 }

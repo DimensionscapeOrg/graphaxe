@@ -99,6 +99,9 @@ class GraphaxeRuntime extends EventDispatcher
 
 	/** Set to `true` after an uncaught error faults the runtime. */
 	public var faulted(default, null):Bool = false;
+	/** Host graphics are unavailable between loss and successful restoration; simulation may continue. */
+	public var contextLost(default, null):Bool = false;
+	private var contextAbandoned:Bool = false;
 
 	/** Shared juggler for Graphaxe tweens and animations. */
 	public var juggler(default, null):Juggler;
@@ -523,6 +526,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function needsFrame():Bool
 	{
+		if (contextLost) return false;
 		if (!skipUnchangedFrames || presentRequested || renderTexturesDirtySinceLastRender || stage == null) return true;
 		if (@:privateAccess stage._renderDirty) return true;
 		keepAliveFrame = TimeTools.nowSeconds() - lastPresentedAt >= unchangedFrameKeepAlive;
@@ -567,7 +571,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function render(?hostTransform:Matrix, ?clear:Bool, allowRetainedReuse:Bool = true):RenderStats
 	{
-		if (disposed || faulted) return new RenderStats();
+		if (disposed || faulted || contextLost) return new RenderStats();
 		Profile.begin(ZONE_RENDER);
 		var observer=workObserver,workStart=observer!=null ? TimeTools.nowSeconds() : 0;
 		var endStart=painter.frameEndSeconds;
@@ -1027,7 +1031,7 @@ class GraphaxeRuntime extends EventDispatcher
 	**/
 	public function capture(scale:Float = -1.0):BitmapData
 	{
-		if (disposed || faulted || stage == null) return null;
+		if (disposed || faulted || contextLost || stage == null) return null;
 
 		var width:Float = stage.stageWidth;
 		var height:Float = stage.stageHeight;
@@ -1072,7 +1076,7 @@ class GraphaxeRuntime extends EventDispatcher
 	public function renderToTexture(texture:RenderTexture, object:DisplayObject, ?transform:Matrix, alpha:Float = 1.0, clear:Bool = true, clearColor:Int = 0x000000,
 			clearAlpha:Float = 0.0):RenderStats
 	{
-		if (disposed || faulted) return new RenderStats();
+		if (disposed || faulted || contextLost) return new RenderStats();
 		finalizePendingRenderTextureBundle();
 		renderTexturesDirtySinceLastRender = true;
 		var resolvedTransform = getRenderTextureTransform(texture, transform);
@@ -1107,7 +1111,7 @@ class GraphaxeRuntime extends EventDispatcher
 	public function renderToTextureInline(texture:RenderTexture, object:DisplayObject, ?transform:Matrix, alpha:Float = 1.0, clear:Bool = true, clearColor:Int = 0x000000,
 			clearAlpha:Float = 0.0):Void
 	{
-		if (disposed || faulted) return;
+		if (disposed || faulted || contextLost) return;
 		finalizePendingRenderTextureBundle();
 		renderTexturesDirtySinceLastRender = true;
 		var beforeDrawCalls = context.getDrawCallCount();
@@ -1143,7 +1147,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function clearRenderTextureInline(texture:RenderTexture, clearColor:Int = 0x000000, clearAlpha:Float = 0.0):Void
 	{
-		if (disposed || faulted || texture == null) return;
+		if (disposed || faulted || contextLost || texture == null) return;
 
 		var activeFrame = getActiveRenderTextureBundleFrame();
 		if (activeFrame != null && activeFrame.texture == texture)
@@ -1180,7 +1184,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function drawTextureToRenderTextureInline(texture:RenderTexture, sourceTexture:Texture, x:Float = 0.0, y:Float = 0.0, ?samplerState:SamplerState):Void
 	{
-		if (disposed || faulted || texture == null || sourceTexture == null) return;
+		if (disposed || faulted || contextLost || texture == null || sourceTexture == null) return;
 
 		var activeFrame = getActiveRenderTextureBundleFrame();
 		if (!canDirectDrawTextureIntoRenderTexture(sourceTexture) || (activeFrame != null && activeFrame.texture == texture))
@@ -1219,7 +1223,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function drawTextureToTextureInline(texture:Texture, sourceTexture:Texture, x:Float = 0.0, y:Float = 0.0, ?samplerState:SamplerState):Void
 	{
-		if (disposed || faulted || texture == null || sourceTexture == null) return;
+		if (disposed || faulted || contextLost || texture == null || sourceTexture == null) return;
 		if (Std.isOfType(texture, RenderTexture))
 		{
 			drawTextureToRenderTextureInline(cast texture, sourceTexture, x, y, samplerState);
@@ -1253,7 +1257,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function beginRenderTextureBundle(texture:RenderTexture, clear:Bool = true, clearColor:Int = 0x000000, clearAlpha:Float = 0.0, interop:Bool = false):Void
 	{
-		if (disposed || faulted) return;
+		if (disposed || faulted || contextLost) return;
 		var activeFrame = getActiveRenderTextureBundleFrame();
 		if (activeFrame != null && activeFrame.texture == texture) return;
 
@@ -1284,7 +1288,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function drawToRenderTextureBundle(texture:RenderTexture, object:DisplayObject, ?transform:Matrix, alpha:Float = 1.0):Void
 	{
-		if (disposed || faulted) return;
+		if (disposed || faulted || contextLost) return;
 		var activeFrame = getActiveRenderTextureBundleFrame();
 		if (activeFrame == null || activeFrame.texture != texture)
 		{
@@ -1302,7 +1306,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function endRenderTextureBundle(texture:RenderTexture):Void
 	{
-		if (disposed || faulted) return;
+		if (disposed || faulted || contextLost) return;
 		var activeFrame = getActiveRenderTextureBundleFrame();
 		if (activeFrame == null || activeFrame.texture != texture) return;
 		renderTextureBundleStack.pop();
@@ -1758,35 +1762,35 @@ class GraphaxeRuntime extends EventDispatcher
 	/** @return Maximum number of textures Graphaxe can bind in a single batch. */
 	public function getMaxBatchTextureSlots():Int
 	{
-		if (disposed || context == null) return 1;
+		if (disposed || contextLost || context == null) return 1;
 		return context.getMaxBatchTextureSlots();
 	}
 
 	/** @return Maximum texture slot count allowed by the resolved graphics profile. */
 	public function getProfileTextureSlotCap():Int
 	{
-		if (disposed || context == null) return 1;
+		if (disposed || contextLost || context == null) return 1;
 		return context.getProfileTextureSlotCap();
 	}
 
 	/** @return Maximum supported texture edge size, or `-1` when unavailable. */
 	public function getMaxTextureSize():Int
 	{
-		if (disposed || context == null) return -1;
+		if (disposed || contextLost || context == null) return -1;
 		return context.getMaxTextureSize();
 	}
 
 	/** @return Texture slot count reported directly by the host backend. */
 	public function getReportedTextureSlots():Int
 	{
-		if (disposed || context == null) return 1;
+		if (disposed || contextLost || context == null) return 1;
 		return context.getReportedTextureSlots();
 	}
 
 	/** Forces Graphaxe to probe and cache renderer capability summaries. */
 	public function primeGraphicsCapabilities():Void
 	{
-		if (disposed || faulted || context == null || graphicsCapabilitiesPrimed) return;
+		if (disposed || faulted || contextLost || context == null || graphicsCapabilitiesPrimed) return;
 		context.getMaxTextureSize();
 		context.getMaxBatchTextureSlots();
 		context.getReportedTextureSlots();
@@ -1799,7 +1803,7 @@ class GraphaxeRuntime extends EventDispatcher
 	/** @return `true` when the active renderer supports texture arrays. */
 	public function supportsTextureArrays():Bool
 	{
-		if (disposed || faulted || context == null) return false;
+		if (disposed || faulted || contextLost || context == null) return false;
 		return context.supportsTextureArrays();
 	}
 
@@ -1812,42 +1816,42 @@ class GraphaxeRuntime extends EventDispatcher
 	public function supportsPackedTextureFamily(family:PackedTextureVariantFamily):Bool
 	{
 		if (family == null || family == PackedTextureVariantFamily.RAW) return true;
-		if (disposed || faulted || context == null) return false;
+		if (disposed || faulted || contextLost || context == null) return false;
 		return context.supportsPackedTextureFamily(family);
 	}
 
 	/** @return `true` when particle instancing is supported. */
 	public function supportsParticleInstancing():Bool
 	{
-		if (disposed || faulted || context == null) return false;
+		if (disposed || faulted || contextLost || context == null) return false;
 		return context.supportsParticleInstancing();
 	}
 
 	/** @return The hardware profile detected from the live renderer. */
 	public function getDetectedGraphicsProfile():GraphicsProfile
 	{
-		if (disposed || faulted || context == null) return GraphicsProfile.BASELINE_CONSTRAINED;
+		if (disposed || faulted || contextLost || context == null) return GraphicsProfile.BASELINE_CONSTRAINED;
 		return context.getDetectedGraphicsProfile();
 	}
 
 	/** @return A short human-readable graphics profile summary. */
 	public function getGraphicsProfileSummary():String
 	{
-		if (disposed || faulted || context == null) return "profile unavailable";
+		if (disposed || faulted || contextLost || context == null) return "profile unavailable";
 		return context.getGraphicsProfileSummary();
 	}
 
 	/** @return The resolved graphics profile currently enforced by Graphaxe. */
 	public function getResolvedGraphicsProfile():GraphicsProfile
 	{
-		if (disposed || faulted || context == null) return GraphicsProfile.BASELINE_CONSTRAINED;
+		if (disposed || faulted || contextLost || context == null) return GraphicsProfile.BASELINE_CONSTRAINED;
 		return context.getResolvedGraphicsProfile();
 	}
 
 	/** @return Why texture arrays are or are not available on the active renderer. */
 	public function getTextureArraySupportReason():String
 	{
-		if (disposed || faulted || context == null) return "context unavailable";
+		if (disposed || faulted || contextLost || context == null) return "context unavailable";
 		return context.getTextureArraySupportReason();
 	}
 
@@ -1860,7 +1864,7 @@ class GraphaxeRuntime extends EventDispatcher
 	/** @return Approximate GPU memory use, or `-1` when unavailable. */
 	public function getVideoMemoryBytes():Float
 	{
-		if (disposed || faulted || context == null) return -1.0;
+		if (disposed || faulted || contextLost || context == null) return -1.0;
 		return context.getVideoMemoryBytes();
 	}
 
@@ -2006,15 +2010,43 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Invalidates the current render context and its cached capabilities. */
 	public function invalidateContext():Void
 	{
-		if (disposed || faulted) return;
+		if (disposed || faulted || contextLost) return;
 		finalizePendingRenderTextureBundle();
 		context.flushCommands();
 		graphicsCapabilitiesPrimed = false;
 		context.invalidate();
+		painter.invalidateRetainedScene();
+	}
+
+	/** Called by a host after graphics loss. Do not flush commands into a lost context. */
+	public function suspendContext():Void {
+		if (disposed || faulted || contextLost) return;
+		contextLost = true;
+		pendingRenderTextureBundleRestore = false;
+		renderTextureBundleStack.resize(0);
+		painter.abandonContextState();
+		graphicsCapabilitiesPrimed = false;
+		contextAbandoned = Std.isOfType(context, gx.rendering.IContextLossContext)
+			&& (cast context:gx.rendering.IContextLossContext).abandonContext();
+	}
+
+	/** Called only after the host has made the restored context current. */
+	public function restoreContext():Void {
+		if (disposed || faulted) return;
+		if (!contextAbandoned) {
+			// The old command/scope state was discarded at loss; do not flush it here.
+			graphicsCapabilitiesPrimed = false;
+			context.invalidate();
+			painter.invalidateRetainedScene();
+		}
+		contextAbandoned = false;
+		contextLost = false;
+		requestPresent();
+		primeGraphicsCapabilities();
 	}
 
 	/** True while a frame or offscreen scope owns rendering state. Resource policy must defer mutation then. */
-	public function isRenderScopeActive():Bool { return context != null && context.isFrameActive(); }
+	public function isRenderScopeActive():Bool { return !contextLost && context != null && context.isFrameActive(); }
 
 	/** Invalidates only the context's render-state cache. */
 	public function invalidateRenderStateCache():Void
@@ -2027,7 +2059,7 @@ class GraphaxeRuntime extends EventDispatcher
 	@:dox(hide)
 	public function prepareTexture(texture:Texture):TextureHandle
 	{
-		if (disposed || faulted || context == null || texture == null) return null;
+		if (disposed || faulted || contextLost || context == null || texture == null) return null;
 		finalizePendingRenderTextureBundle();
 		context.flushCommands();
 		return context.prepareTexture(texture);
@@ -2035,17 +2067,17 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Optional raw GL indexed-instancing transport for an external renderer. */
 	@:dox(hide)
 	public function getGLInstancingContext():gx.rendering.IGLInstancingContext {
-		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLInstancingContext) ? cast context : null;
+		return !disposed && !faulted && !contextLost && Std.isOfType(context,gx.rendering.IGLInstancingContext) ? cast context : null;
 	}
 	/** Query-free state handoff for cooperating RenderView callbacks; null on unsupported backends. */
 	public function getGLManagedDrawContext():gx.rendering.IGLManagedDrawContext {
-		return !disposed && !faulted && Std.isOfType(context,gx.rendering.IGLManagedDrawContext) ? cast context : null;
+		return !disposed && !faulted && !contextLost && Std.isOfType(context,gx.rendering.IGLManagedDrawContext) ? cast context : null;
 	}
 	/** Optional allocation-free invalidation signal for external resource caches.
 	 * Compare both adapter identity and generation. No preparation or recovery policy.
 	 */
 	public function getTextureGenerationContext():gx.rendering.ITextureGenerationContext {
-		return !disposed && !faulted && Std.isOfType(context,gx.rendering.ITextureGenerationContext) ? cast context : null;
+		return !disposed && !faulted && !contextLost && Std.isOfType(context,gx.rendering.ITextureGenerationContext) ? cast context : null;
 	}
 	/** Explicit draw-local placement/array transport. Does not change legacy raw prepareTexture.
 	 * Passing a scratch binding avoids allocation. Source usage is reported, but no batching
@@ -2054,7 +2086,7 @@ class GraphaxeRuntime extends EventDispatcher
 	@:dox(hide)
 	public function prepareTextureBinding(texture:Texture,?binding:gx.rendering.TextureBinding,allowArrays:Bool=false,allowRegions:Bool=false,repeat:Bool=false):gx.rendering.TextureBinding {
 		if(binding==null)binding=new gx.rendering.TextureBinding();
-		if(disposed || faulted || context==null || texture==null || texture.data==null || texture.data.disposed)return binding.resolve(null);
+		if(disposed || faulted || contextLost || context==null || texture==null || texture.data==null || texture.data.disposed)return binding.resolve(null);
 		finalizePendingRenderTextureBundle();context.flushCommands();
 		if(painter.textureUsageObserver!=null)painter.textureUsageObserver.observeTexture(texture);
 		// An observer or pending-bundle finalization may invalidate the source. Resolve
@@ -2079,7 +2111,7 @@ class GraphaxeRuntime extends EventDispatcher
 	public function clearCurrentRenderTarget(clearColor:Int = 0x000000, clearAlpha:Float = 0.0, includeDepthStencil:Bool = true,
 			premultiplyColor:Bool = false):Void
 	{
-		if (disposed || faulted || context == null) return;
+		if (disposed || faulted || contextLost || context == null) return;
 		context.clearCurrentRenderTarget(clearColor, clearAlpha, includeDepthStencil, premultiplyColor);
 	}
 

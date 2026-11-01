@@ -1420,7 +1420,10 @@ class Window extends EventDispatcher
 
 	private function onWindowRenderContextLost():Void
 	{
-		// Nothing to do here yet; we wait for the restore callback.
+		runManagedHostCallback(function() {
+			try {if (runtime != null) runtime.suspendContext();}
+			catch (error:Dynamic) handleUncaughtError(UncaughtErrorPhase.CONTEXT_LOSS, error);
+		});
 	}
 
 	private function onWindowRenderContextRestored(context:LimeRenderContext):Void
@@ -1429,9 +1432,7 @@ class Window extends EventDispatcher
 		try
 		{
 			activate(true);
-			if (device != null) device.invalidate();
-			runtime.invalidateContext();
-			runtime.primeGraphicsCapabilities();
+			runtime.restoreContext();
 		}
 		catch (error:Dynamic)
 		{

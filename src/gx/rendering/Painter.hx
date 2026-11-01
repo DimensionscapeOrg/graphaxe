@@ -47,6 +47,13 @@ class Painter
 
 	/** Rebuilds bindings after a residency change without discarding glyph geometry. */
 	public function invalidateRetainedScene():Void { lastRenderedSceneRevision = -1; }
+	/** Discard unfinished CPU draw state after host loss; never submit or restore old GL scopes. */
+	public function abandonContextState():Void {
+		batchProcessor.reset();
+		resetInlineTargetState();
+		inlineTargetFinalizeInterop = false;
+		invalidateRetainedScene();
+	}
 
 	private var batchProcessor:BatchProcessor;
 	private var inlineTargetActive:Bool = false;
