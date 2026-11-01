@@ -69,6 +69,18 @@ queries adopt raw resources. It covers registered identity, borrowed restoration
 nested GPUView snapshots, legacy/core texture-array probe state, teardown and full
 GC; C++ also exercises NanoVG's snapshot functions. It runs on C++ and HL.
 
+`native_context_ownership` is C++ / Windows only. It creates, destroys and replaces
+unshared WGL test contexts without destroying the application's original context.
+It checks loss-time native wrapper/finalizer abandonment with no current GL
+context, seven object types, deliberately reused IDs, GC, explicit retirement,
+late-registration rejection and a surviving foreign host texture. The JSON reports
+`physicalContextLoss:true` only after three actual context replacements and labels
+the scope as object ownership, **not full renderer recovery**. To reproduce the
+unsafe baseline, compile with `-D graphaxe_test_skip_gl_abandonment`; that opt-in
+test-only variant is expected to fail. Run each variant in a fresh process.
+See [the ownership contract](../../../docs/rendering/native-context-ownership.md)
+for the remaining renderer/producer integration work.
+
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text
 pixels. It deliberately keeps the native GL context alive; its JSON explicitly
