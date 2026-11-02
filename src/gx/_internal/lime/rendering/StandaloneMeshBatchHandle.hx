@@ -1,6 +1,5 @@
 package gx._internal.lime.rendering;
 
-import lime.graphics.opengl.GL;
 import lime.graphics.opengl.GLBuffer;
 
 class StandaloneMeshBatchHandle
@@ -14,9 +13,11 @@ class StandaloneMeshBatchHandle
 	public var vertexFloatCapacity:Int;
 	public var vertexRevision:Int;
 	public var geometryStream = new gx.rendering.GeometryStream();
+	private var resources:GLResources;
 
-	public function new(contextToken:Int, contextGeneration:Int)
+	public function new(contextToken:Int, contextGeneration:Int, resources:GLResources)
 	{
+		this.resources = resources;
 		this.contextToken = contextToken;
 		this.contextGeneration = contextGeneration;
 		vertexBuffer = null;
@@ -34,7 +35,7 @@ class StandaloneMeshBatchHandle
 		{
 			try
 			{
-				GL.deleteBuffer(vertexBuffer);
+				resources.deleteBuffer(vertexBuffer);
 			}
 			catch (_:Dynamic) {}
 			vertexBuffer = null;
@@ -44,7 +45,7 @@ class StandaloneMeshBatchHandle
 		{
 			try
 			{
-				GL.deleteBuffer(indexBuffer);
+				resources.deleteBuffer(indexBuffer);
 			}
 			catch (_:Dynamic) {}
 			indexBuffer = null;
@@ -62,11 +63,12 @@ class StandaloneMeshBatchHandle
 		return ret;
 	}
 
-	public function resetForContext(contextToken:Int, contextGeneration:Int):Void
+	public function resetForContext(contextToken:Int, contextGeneration:Int, resources:GLResources):Void
 	{
 		// Release any driver objects that still belong to the previous context before
 		// we start caching buffers for the new one.
 		dispose();
+		this.resources = resources;
 		this.contextToken = contextToken;
 		this.contextGeneration = contextGeneration;
 	}

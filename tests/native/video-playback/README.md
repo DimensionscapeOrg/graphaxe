@@ -81,6 +81,15 @@ test-only variant is expected to fail. Run each variant in a fresh process.
 See [the ownership contract](../../../docs/rendering/native-context-ownership.md)
 for the remaining renderer/producer integration work.
 
+`native_renderer_ownership` extends the physical recreation test to GX-owned
+renderer allocations: textures, source caches, glyph pages and standalone meshes
+must recover identical pixels. It checks GC survival of unrelated replacement
+GPU objects, normal disposal, mesh-buffer retirement and texture upload failure/
+retry. This C++ Windows-only fixture enables private native abandonment in an
+opt-in test subclass; production still uses its native fallback until external
+GXE/NanoVG/video ownership is handled. It does not certify those external owners,
+GPU-only snapshot preservation, driver-reset recovery or sleep/wake behavior.
+
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text
 pixels. It deliberately keeps the native GL context alive; its JSON explicitly

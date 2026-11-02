@@ -237,6 +237,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var arrayShaderFlavor:Int = ARRAY_SHADER_FLAVOR_LEGACY;
 	private var contextGeneration:Int = 1;
 	private var abandoningContext:Bool = false;
+	private var resources = new GLResources();
 	private var contextProfileSummary:String = "uninitialized";
 	private var contextRendererSummary:String = "";
 	private var contextVersionSummary:String = "";
@@ -382,6 +383,18 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		#end
 	}
 
+	#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+	/** GX-owned names only. Hosts must also abandon external producers before
+	 * enabling this native path; NanoVG/GXE ownership is not covered here yet.
+	 */
+	private function abandonNativeResources():Void {
+		resources.abandon();
+		abandoningContext = true;
+		try invalidate() catch (error:Dynamic) {abandoningContext = false;throw error;}
+		abandoningContext = false;
+	}
+	#end
+
 	public function invalidate():Void
 	{
 		if (!abandoningContext) {
@@ -392,7 +405,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		for (state in managedDrawStates) state.release();
 		managedDrawDepth = 0;
 		#if (cpp && windows)
-		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
+		if (!abandoningContext) gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
 		#end
 		contextGeneration++;
 		geometryStreams.resize(0); uploadedVertexBuffer = null;
@@ -403,6 +416,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		clearShaderMaterialPrograms();
 		clearTextureArrayHandles();
 		clearTextureHandles();
+		#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+		if (!abandoningContext) resources.dispose();
+		#end
 		indexBuffer = null;
 		canonicalQuadIndexBuffer = null;
 		canonicalQuadIndexCapacity = 0;
@@ -598,7 +614,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
 		managedDrawStates.resize(0); managedDrawDepth = 0;
-		for (handle in geometryStreams) if (handle.buffer != null) GL.deleteBuffer(handle.buffer);
+		for (handle in geometryStreams) if (handle.buffer != null) resources.deleteBuffer(handle.buffer);
 		geometryStreams.resize(0); uploadedVertexBuffer = null;
 		#if (cpp && windows)
 		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
@@ -613,87 +629,87 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		if (program != null)
 		{
-			GL.deleteProgram(program);
+			resources.deleteProgram(program);
 		}
 		if (simpleQuadProgram != null)
 		{
-			GL.deleteProgram(simpleQuadProgram);
+			resources.deleteProgram(simpleQuadProgram);
 		}
 		if (videoYuvProgram != null)
 		{
-			GL.deleteProgram(videoYuvProgram);
+			resources.deleteProgram(videoYuvProgram);
 		}
 		if (directMeshProgram != null && directMeshProgram.program != null)
 		{
-			GL.deleteProgram(directMeshProgram.program);
+			resources.deleteProgram(directMeshProgram.program);
 		}
 		if (arrayProgram != null && arrayProgram.program != null)
 		{
-			GL.deleteProgram(arrayProgram.program);
+			resources.deleteProgram(arrayProgram.program);
 		}
 		if (particleProgram != null && particleProgram.program != null)
 		{
-			GL.deleteProgram(particleProgram.program);
+			resources.deleteProgram(particleProgram.program);
 		}
 		if (particleArrayProgram != null && particleArrayProgram.program != null)
 		{
-			GL.deleteProgram(particleArrayProgram.program);
+			resources.deleteProgram(particleArrayProgram.program);
 		}
 		for (programHandle in particleMultiSamplerPrograms)
 		{
 			if (programHandle != null && programHandle.program != null)
 			{
-				GL.deleteProgram(programHandle.program);
+				resources.deleteProgram(programHandle.program);
 			}
 		}
 		for (programHandle in multiSamplerPrograms)
 		{
 			if (programHandle != null && programHandle.program != null)
 			{
-				GL.deleteProgram(programHandle.program);
+				resources.deleteProgram(programHandle.program);
 			}
 		}
 		for (programHandle in multiArraySamplerPrograms)
 		{
 			if (programHandle != null && programHandle.program != null)
 			{
-				GL.deleteProgram(programHandle.program);
+				resources.deleteProgram(programHandle.program);
 			}
 		}
 
 		if (vertexBuffer != null)
 		{
-			GL.deleteBuffer(vertexBuffer);
+			resources.deleteBuffer(vertexBuffer);
 		}
-		if (samplingBuffer != null) GL.deleteBuffer(samplingBuffer);
+		if (samplingBuffer != null) resources.deleteBuffer(samplingBuffer);
 		if (selectorBuffer != null)
 		{
-			GL.deleteBuffer(selectorBuffer);
+			resources.deleteBuffer(selectorBuffer);
 		}
 		if (secondarySelectorBuffer != null)
 		{
-			GL.deleteBuffer(secondarySelectorBuffer);
+			resources.deleteBuffer(secondarySelectorBuffer);
 		}
 		if (particleInstanceBuffer != null)
 		{
-			GL.deleteBuffer(particleInstanceBuffer);
+			resources.deleteBuffer(particleInstanceBuffer);
 		}
 		if (simpleQuadVertexBuffer != null)
 		{
-			GL.deleteBuffer(simpleQuadVertexBuffer);
+			resources.deleteBuffer(simpleQuadVertexBuffer);
 		}
 		if (textureWriteFramebuffer != null)
 		{
-			GL.deleteFramebuffer(textureWriteFramebuffer);
+			resources.deleteFramebuffer(textureWriteFramebuffer);
 		}
 
 		if (indexBuffer != null)
 		{
-			GL.deleteBuffer(indexBuffer);
+			resources.deleteBuffer(indexBuffer);
 		}
 		if (canonicalQuadIndexBuffer != null)
 		{
-			GL.deleteBuffer(canonicalQuadIndexBuffer);
+			resources.deleteBuffer(canonicalQuadIndexBuffer);
 		}
 
 		invalidate();
@@ -765,7 +781,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		data.uploadOnly = true;
 		data.uploadSpec = spec;
 		var texture = new Texture(data);
-		var native = GL.createTexture();
+		var native = resources.createTexture();
 		try
 		{
 			drainGlErrors(); bindTexture0(native); GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
@@ -786,7 +802,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteTexture(native); texture.dispose(); invalidateRenderStateCache();
+			resources.deleteTexture(native); texture.dispose(); invalidateRenderStateCache();
 			throw error;
 		}
 		var handle = createTextureHandle(native, spec.width, spec.height, false, false, false, GL.TEXTURE_2D);
@@ -822,13 +838,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if(handle==null) {
 			var plan=new gx.textures._internal.TexturePixelPreparation(data);
 			if(maxUploadBytes<data.width*4)return new gx.textures.TextureArrayPreparationStep(false);
-			var nativeTexture=GL.createTexture();drainGlErrors();bindTexture0(nativeTexture);
+			var nativeTexture=resources.createTexture();drainGlErrors();bindTexture0(nativeTexture);
 			GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
 			GL.texParameteri(GL.TEXTURE_2D,GL.TEXTURE_MIN_FILTER,GL.LINEAR);GL.texParameteri(GL.TEXTURE_2D,GL.TEXTURE_MAG_FILTER,GL.LINEAR);
 			GL.texParameteri(GL.TEXTURE_2D,GL.TEXTURE_WRAP_S,GL.CLAMP_TO_EDGE);GL.texParameteri(GL.TEXTURE_2D,GL.TEXTURE_WRAP_T,GL.CLAMP_TO_EDGE);
 			glTexImage2DCompat(GL.TEXTURE_2D,0,GL.RGBA,data.width,data.height,0,GL.RGBA,GL.UNSIGNED_BYTE,null);
 			var error=GL.getError();
-			if(error!=GL.NO_ERROR){GL.deleteTexture(nativeTexture);invalidateRenderStateCache();throw new RenderError("Texture preparation allocation failed: "+error);}
+			if(error!=GL.NO_ERROR){resources.deleteTexture(nativeTexture);invalidateRenderStateCache();throw new RenderError("Texture preparation allocation failed: "+error);}
 			handle=createTextureHandle(nativeTexture,data.width,data.height,false,false,false,GL.TEXTURE_2D);
 			handle.pixelPreparation=plan;textureHandles.set(data,handle);data.__registerContext(this,handle);
 			var allocated=data.width*1.0*data.height*4;
@@ -978,7 +994,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			if(maxUploadBytes<plan.minimumRowBytes || (deadline!=null && TimeTools.nowSeconds()>=deadline))return new gx.textures.TextureArrayPreparationStep(false,0,0,0,handle!=null);
 			if(handle==null) {
 				phase=ZONE_ARRAY_CREATE;Profile.begin(phase);
-				var nativeTexture=GL.createTexture();
+				var nativeTexture=resources.createTexture();
 				Profile.end(phase);phase=ZONE_ARRAY_REGISTER;Profile.begin(phase);
 				if(nativeTexture==null)throw new RenderError("Array preparation could not create a texture.");
 				handle=createTextureHandle(nativeTexture,family.width,family.height,family.mipMapping,false,false,GL.TEXTURE_2D_ARRAY,family.layerCount);
@@ -1102,7 +1118,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					bindTextureAt(unit, null, false, GL.TEXTURE_2D);
 				}
 			}
-			GL.deleteTexture(cast video.__webTexture);
+			resources.deleteTexture(cast video.__webTexture);
 		}
 		video.__webTexture = null;
 		video.__webTextureGeneration = -1;
@@ -1566,7 +1582,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		var previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 		var previousReadFramebuffer:GLFramebuffer = hasSeparateReadFramebuffer() ? GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING) : null;
-		var framebuffer = GL.createFramebuffer();
+		var framebuffer = resources.createFramebuffer();
 		if (framebuffer == null)
 		{
 			throw new RenderError("Failed to create capture framebuffer for texture readback.");
@@ -1589,11 +1605,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		catch (error:Dynamic)
 		{
 			restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
-			GL.deleteFramebuffer(framebuffer);
+			resources.deleteFramebuffer(framebuffer);
 			throw error;
 		}
 		restoreFramebufferBindings(previousFramebuffer, previousReadFramebuffer);
-		GL.deleteFramebuffer(framebuffer);
+		resources.deleteFramebuffer(framebuffer);
 		// Regular sampled textures are already stored in Graphaxe's top-left texture space.
 		// Unlike render targets, readback from a texture-attached FBO should not be vertically
 		// flipped again here or any repacked/captured copies will come back upside down.
@@ -1647,7 +1663,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		if (textureWriteFramebuffer == null)
 		{
-			textureWriteFramebuffer = GL.createFramebuffer();
+			textureWriteFramebuffer = resources.createFramebuffer();
 			if (textureWriteFramebuffer == null)
 			{
 				throw new RenderError("drawTextureToTexture could not allocate a scratch framebuffer.");
@@ -1687,7 +1703,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteFramebuffer(textureWriteFramebuffer);
+			resources.deleteFramebuffer(textureWriteFramebuffer);
 			textureWriteFramebuffer = null;
 			if (drawError == null) drawError = error;
 		}
@@ -2299,12 +2315,12 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var textureY:GLTexture = null, textureUV:GLTexture = null;
 			try
 			{
-				textureY = GL.createTexture();
+				textureY = resources.createTexture();
 				if (textureY == null) throw new RenderError("Cannot allocate video luma texture.");
 				bindTexture0(textureY, false, GL.TEXTURE_2D);
 				applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
 				glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RED, width, height, 0, GL.RED, GL.UNSIGNED_BYTE, null);
-				textureUV = GL.createTexture();
+				textureUV = resources.createTexture();
 				if (textureUV == null) throw new RenderError("Cannot allocate video chroma texture.");
 				bindTexture0(textureUV, false, GL.TEXTURE_2D);
 				applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
@@ -2313,8 +2329,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			catch (error:Dynamic)
 			{
 				bindTexture0(null, false, GL.TEXTURE_2D);
-				if (textureY != null) GL.deleteTexture(textureY);
-				if (textureUV != null) GL.deleteTexture(textureUV);
+				if (textureY != null) resources.deleteTexture(textureY);
+				if (textureUV != null) resources.deleteTexture(textureUV);
 				throw error;
 			}
 
@@ -2359,7 +2375,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var complete = false, failed = false, failure:Dynamic = null;
 			try
 			{
-				nativeTexture = GL.createTexture();
+				nativeTexture = resources.createTexture();
 				if (nativeTexture != null)
 				{
 					bindTexture0(nativeTexture, false, GL.TEXTURE_2D);
@@ -2367,7 +2383,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, width, height, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 					if (requiresFramebuffer)
 					{
-						framebuffer = GL.createFramebuffer();
+						framebuffer = resources.createFramebuffer();
 						if (framebuffer != null)
 						{
 							applyFramebuffer(framebuffer, framebufferTarget);
@@ -2386,11 +2402,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			applyFramebuffer(previousFramebuffer, framebufferTarget);
 			if (!complete || failed)
 			{
-				if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
+				if (framebuffer != null) resources.deleteFramebuffer(framebuffer);
 				if (nativeTexture != null)
 				{
 					bindTexture0(null, false, GL.TEXTURE_2D);
-					GL.deleteTexture(nativeTexture);
+					resources.deleteTexture(nativeTexture);
 				}
 				if (failed) throw failure;
 				return null;
@@ -2429,7 +2445,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					bindTextureAt(unit, null, false, GL.TEXTURE_2D);
 				}
 			}
-			GL.deleteTexture(texture);
+			resources.deleteTexture(texture);
 		}
 
 		if (framebuffer != null)
@@ -2439,7 +2455,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				GL.bindFramebuffer(GL.FRAMEBUFFER, null);
 				currentFramebuffer = null;
 			}
-			GL.deleteFramebuffer(framebuffer);
+			resources.deleteFramebuffer(framebuffer);
 		}
 
 		video.__nativeOutputTexture = null;
@@ -2470,7 +2486,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					bindTextureAt(unit, null, false, GL.TEXTURE_2D);
 				}
 			}
-			GL.deleteTexture(textureY);
+			resources.deleteTexture(textureY);
 		}
 		if (textureUV != null)
 		{
@@ -2481,7 +2497,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					bindTextureAt(unit, null, false, GL.TEXTURE_2D);
 				}
 			}
-			GL.deleteTexture(textureUV);
+			resources.deleteTexture(textureUV);
 		}
 
 		video.__nativePlaneTextureY = null;
@@ -2500,7 +2516,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		if (video.__webTexture == null || video.__webTextureGeneration != contextGeneration)
 		{
-			video.__webTexture = GL.createTexture();
+			video.__webTexture = resources.createTexture();
 			video.__webTextureGeneration = contextGeneration;
 			video.__webTextureWidth = 0;
 			video.__webTextureHeight = 0;
@@ -4330,13 +4346,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var pendingIndexBuffer:GLBuffer = null;
 		try
 		{
-			pendingVertexBuffer = GL.createBuffer();
+			pendingVertexBuffer = resources.createBuffer();
 			if (pendingVertexBuffer == null) throw new RenderError("Could not allocate core vertex buffer.");
-			pendingSelectorBuffer = GL.createBuffer();
+			pendingSelectorBuffer = resources.createBuffer();
 			if (pendingSelectorBuffer == null) throw new RenderError("Could not allocate core selector buffer.");
-			pendingSecondarySelectorBuffer = GL.createBuffer();
+			pendingSecondarySelectorBuffer = resources.createBuffer();
 			if (pendingSecondarySelectorBuffer == null) throw new RenderError("Could not allocate core secondary selector buffer.");
-			pendingIndexBuffer = GL.createBuffer();
+			pendingIndexBuffer = resources.createBuffer();
 			if (pendingIndexBuffer == null) throw new RenderError("Could not allocate core index buffer.");
 			var pendingViewSizeLocation = GL.getUniformLocation(pendingProgram, "u_viewSize");
 			var pendingSamplerLocation = GL.getUniformLocation(pendingProgram, "u_texture");
@@ -4381,11 +4397,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		}
 		catch (error:Dynamic)
 		{
-			if (pendingVertexBuffer != null) GL.deleteBuffer(pendingVertexBuffer);
-			if (pendingSelectorBuffer != null) GL.deleteBuffer(pendingSelectorBuffer);
-			if (pendingSecondarySelectorBuffer != null) GL.deleteBuffer(pendingSecondarySelectorBuffer);
-			if (pendingIndexBuffer != null) GL.deleteBuffer(pendingIndexBuffer);
-			GL.deleteProgram(pendingProgram);
+			if (pendingVertexBuffer != null) resources.deleteBuffer(pendingVertexBuffer);
+			if (pendingSelectorBuffer != null) resources.deleteBuffer(pendingSelectorBuffer);
+			if (pendingSecondarySelectorBuffer != null) resources.deleteBuffer(pendingSecondarySelectorBuffer);
+			if (pendingIndexBuffer != null) resources.deleteBuffer(pendingIndexBuffer);
+			resources.deleteProgram(pendingProgram);
 			throw error;
 		}
 	}
@@ -4401,7 +4417,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		if (simpleQuadVertexBuffer != null) return;
 
-		var pendingBuffer = GL.createBuffer();
+		var pendingBuffer = resources.createBuffer();
 		if (pendingBuffer == null) throw new RenderError('Could not allocate unit-quad vertex buffer.');
 		try
 		{
@@ -4421,7 +4437,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		catch (error:Dynamic)
 		{
 			if (currentArrayBufferBinding == pendingBuffer) currentArrayBufferBinding = null;
-			GL.deleteBuffer(pendingBuffer);
+			resources.deleteBuffer(pendingBuffer);
 			throw error;
 		}
 	}
@@ -4462,7 +4478,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			}
 			catch (error:Dynamic)
 			{
-				GL.deleteProgram(pendingProgram);
+				resources.deleteProgram(pendingProgram);
 				throw error;
 			}
 			if(batchShaderObserver!=null)batchShaderObserver.batchFastQuadCompiled((gx.utils.TimeTools.nowSeconds()-started)*1000);
@@ -4509,7 +4525,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 	}
@@ -4950,17 +4966,17 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var vertexShader = compileShader(GL.VERTEX_SHADER, vertexSource);
 		var fragmentShader:GLShader=null,result:GLProgram=null;
 		try {
-			fragmentShader=compileShader(GL.FRAGMENT_SHADER,fragmentSource);result=GL.createProgram();
+			fragmentShader=compileShader(GL.FRAGMENT_SHADER,fragmentSource);result=resources.createProgram();
 			if(result==null)throw new RenderError("Could not allocate Graphaxe GL program.");
 			GL.attachShader(result,vertexShader);GL.attachShader(result,fragmentShader);GL.linkProgram(result);
 			if(GL.getProgramParameter(result,GL.LINK_STATUS)==0)
 				throw new RenderError("Failed to link Graphaxe GL program: "+GL.getProgramInfoLog(result));
 			GL.detachShader(result,vertexShader);GL.detachShader(result,fragmentShader);
 		} catch(error:Dynamic) {
-			if(result!=null)GL.deleteProgram(result);
-			GL.deleteShader(vertexShader);if(fragmentShader!=null)GL.deleteShader(fragmentShader);throw error;
+			if(result!=null)resources.deleteProgram(result);
+			resources.deleteShader(vertexShader);if(fragmentShader!=null)resources.deleteShader(fragmentShader);throw error;
 		}
-		GL.deleteShader(vertexShader);GL.deleteShader(fragmentShader);
+		resources.deleteShader(vertexShader);resources.deleteShader(fragmentShader);
 		shaderProgramCompilations++;
 		return result;
 	}
@@ -5056,7 +5072,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		for (filterProgram in filterPrograms)
 		{
-			if (!abandoningContext && filterProgram.program != null) GL.deleteProgram(filterProgram.program);
+			if (!abandoningContext && filterProgram.program != null) resources.deleteProgram(filterProgram.program);
 		}
 
 		filterPrograms = new StringMap();
@@ -5066,7 +5082,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		for (programHandle in shaderMaterialPrograms)
 		{
-			if (!abandoningContext && programHandle.program != null) GL.deleteProgram(programHandle.program);
+			if (!abandoningContext && programHandle.program != null) resources.deleteProgram(programHandle.program);
 		}
 
 		shaderMaterialPrograms = new StringMap();
@@ -5076,7 +5092,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		for (programHandle in distanceFieldPrograms)
 		{
-			if (!abandoningContext && programHandle.program != null) GL.deleteProgram(programHandle.program);
+			if (!abandoningContext && programHandle.program != null) resources.deleteProgram(programHandle.program);
 		}
 
 		distanceFieldPrograms = new StringMap();
@@ -5119,7 +5135,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var handle = textureHandles.get(data);
 			if (!abandoningContext && handle != null && handle.native != null)
 			{
-				GL.deleteTexture(cast handle.native);
+				resources.deleteTexture(cast handle.native);
 			}
 			data.__unregisterContext(this, handle);
 			textureMemory.remove(handle);
@@ -5186,10 +5202,14 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	private function ownedVertexBuffers():Array<GLBuffer>
 	{
+		#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+		return resources.buffers();
+		#else
 		var buffers = [vertexBuffer, selectorBuffer, samplingBuffer, secondarySelectorBuffer, particleInstanceBuffer, simpleQuadVertexBuffer];
 		for (stream in geometryStreams) buffers.push(stream.buffer);
 		for (batch in retainedBatches) buffers.push(batch.vertexBuffer);
 		return buffers;
+		#end
 	}
 
 	private function clearRetainedBatches():Void
@@ -5198,14 +5218,14 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		for (batch in retainedBatches)
 		{
 			#if !(js && html5)
-			if (batch.vertexArray != null && currentVertexArrayBinding == batch.vertexArray) bindVertexArray(null);
-			if (batch.vertexArray != null) GL.deleteVertexArray(batch.vertexArray);
+			if (!abandoningContext && batch.vertexArray != null && currentVertexArrayBinding == batch.vertexArray) bindVertexArray(null);
+			if (!abandoningContext && batch.vertexArray != null) resources.deleteVertexArray(batch.vertexArray);
 			#end
 			if (currentArrayBufferBinding == batch.vertexBuffer) currentArrayBufferBinding = null;
 			if (activeVertexBuffer == batch.vertexBuffer) activeVertexBuffer = null;
 			if (activeIndexBuffer == batch.indexBuffer) activeIndexBuffer = null;
-			if (!abandoningContext && batch.vertexBuffer != null) GL.deleteBuffer(batch.vertexBuffer);
-			if (!abandoningContext && batch.indexBuffer != null) GL.deleteBuffer(batch.indexBuffer);
+			if (!abandoningContext && batch.vertexBuffer != null) resources.deleteBuffer(batch.vertexBuffer);
+			if (!abandoningContext && batch.indexBuffer != null) resources.deleteBuffer(batch.indexBuffer);
 		}
 
 		retainedBatches.resize(0);
@@ -5234,13 +5254,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	private function compileShader(type:Int, source:String):GLShader
 	{
-		var shader = GL.createShader(type);
+		var shader = resources.createShader(type);
 		if(shader==null)throw new RenderError("Could not allocate Graphaxe GL shader.");
 		try {
 			GL.shaderSource(shader,source);GL.compileShader(shader);
 			if(GL.getShaderParameter(shader,GL.COMPILE_STATUS)==0)
 				throw new RenderError("Failed to compile Graphaxe shader: "+GL.getShaderInfoLog(shader));
-		} catch(error:Dynamic){GL.deleteShader(shader);throw error;}
+		} catch(error:Dynamic){resources.deleteShader(shader);throw error;}
 		return shader;
 	}
 
@@ -5460,7 +5480,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var retainedVertexArray:GLVertexArrayObject = null;
 		try
 		{
-			retainedVertexBuffer = GL.createBuffer();
+			retainedVertexBuffer = resources.createBuffer();
 			if (retainedVertexBuffer == null) throw new RenderError("Failed to allocate retained vertex buffer.");
 			bindArrayBuffer(retainedVertexBuffer);
 			#if (js && html5)
@@ -5469,7 +5489,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			GL.bufferData(GL.ARRAY_BUFFER, retainedVertices.byteLength, retainedVertices, GL.STATIC_DRAW);
 			#end
 
-			retainedIndexBuffer = GL.createBuffer();
+			retainedIndexBuffer = resources.createBuffer();
 			if (retainedIndexBuffer == null) throw new RenderError("Failed to allocate retained index buffer.");
 			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, retainedIndexBuffer);
 			#if (js && html5)
@@ -5481,7 +5501,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			activeVertexBuffer = null;
 			activeIndexBuffer = null;
 			#if !(js && html5)
-			retainedVertexArray = GL.createVertexArray();
+			retainedVertexArray = resources.createVertexArray();
 			// VAOs remain optional; a null result retains the existing buffer-binding path.
 			bindVertexArray(retainedVertexArray);
 			GL.bindBuffer(GL.ARRAY_BUFFER, retainedVertexBuffer);
@@ -5510,9 +5530,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			GL.bindBuffer(GL.ELEMENT_ARRAY_BUFFER, null);
 			currentArrayBufferBinding = null;
 			activeVertexBuffer = activeSelectorBuffer = activeSecondarySelectorBuffer = activeParticleInstanceBuffer = activeIndexBuffer = null;
-			if (retainedVertexArray != null) GL.deleteVertexArray(retainedVertexArray);
-			if (retainedIndexBuffer != null) GL.deleteBuffer(retainedIndexBuffer);
-			if (retainedVertexBuffer != null) GL.deleteBuffer(retainedVertexBuffer);
+			if (retainedVertexArray != null) resources.deleteVertexArray(retainedVertexArray);
+			if (retainedIndexBuffer != null) resources.deleteBuffer(retainedIndexBuffer);
+			if (retainedVertexBuffer != null) resources.deleteBuffer(retainedVertexBuffer);
 			throw error;
 		}
 	}
@@ -5537,12 +5557,12 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var handle = meshBatch._standaloneHandle;
 		if (handle == null)
 		{
-			handle = new StandaloneMeshBatchHandle(contextToken, contextGeneration);
+			handle = new StandaloneMeshBatchHandle(contextToken, contextGeneration, resources);
 			meshBatch._standaloneHandle = handle;
 		}
 		else if (!handle.matchesContext(contextToken, contextGeneration))
 		{
-			handle.resetForContext(contextToken, contextGeneration);
+			handle.resetForContext(contextToken, contextGeneration, resources);
 		}
 
 		try
@@ -5550,13 +5570,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var vertexFloatCount = meshBatch.numVertices * FLOATS_PER_VERTEX;
 			if (handle.vertexBuffer == null)
 			{
-				handle.vertexBuffer = GL.createBuffer();
+				handle.vertexBuffer = resources.createBuffer();
 				if (handle.vertexBuffer == null) throw new RenderError('Could not allocate standalone vertex buffer.');
 				handle.vertexRevision = -1;
 			}
 			if (handle.indexBuffer == null)
 			{
-				handle.indexBuffer = GL.createBuffer();
+				handle.indexBuffer = resources.createBuffer();
 				if (handle.indexBuffer == null) throw new RenderError('Could not allocate standalone index buffer.');
 				handle.indexRevision = -1;
 			}
@@ -5646,7 +5666,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var capacity = expandCapacity(canonicalQuadIndexCapacity, requiredQuads);
 		if (canonicalQuadIndexBuffer == null)
 		{
-			canonicalQuadIndexBuffer = GL.createBuffer();
+			canonicalQuadIndexBuffer = resources.createBuffer();
 			if (canonicalQuadIndexBuffer == null) throw new RenderError('Could not allocate canonical index buffer.');
 		}
 
@@ -5679,7 +5699,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		if (particleInstanceBuffer == null)
 		{
-			particleInstanceBuffer = GL.createBuffer();
+			particleInstanceBuffer = resources.createBuffer();
 			if (particleInstanceBuffer == null) throw new RenderError('Could not allocate particle instance buffer.');
 			activeParticleInstanceBuffer = null;
 			currentParticleInstanceCapacity = 0;
@@ -5728,7 +5748,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var depthStencilBuffer:GLRenderbuffer = null;
 		try
 		{
-			nativeTexture = GL.createTexture();
+			nativeTexture = resources.createTexture();
 			if (nativeTexture == null) throw new RenderError("Failed to allocate render target texture.");
 			bindTexture0(nativeTexture);
 			GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
@@ -5742,13 +5762,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, target.width, target.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, cast null);
 			#end
 
-			framebuffer = GL.createFramebuffer();
+			framebuffer = resources.createFramebuffer();
 			if (framebuffer == null) throw new RenderError("Failed to allocate render target framebuffer.");
 			var status = GL.FRAMEBUFFER_COMPLETE;
 
 			if (resolvedSamples > 1)
 			{
-				resolveFramebuffer = GL.createFramebuffer();
+				resolveFramebuffer = resources.createFramebuffer();
 				if (resolveFramebuffer == null) throw new RenderError("Failed to allocate render target resolve framebuffer.");
 				applyFramebuffer(resolveFramebuffer);
 				attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, nativeTexture, GL.TEXTURE_2D, 0);
@@ -5760,7 +5780,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				}
 
 				applyFramebuffer(framebuffer);
-				colorBuffer = GL.createRenderbuffer();
+				colorBuffer = resources.createRenderbuffer();
 				if (colorBuffer == null) throw new RenderError("Failed to allocate render target color buffer.");
 				GL.bindRenderbuffer(GL.RENDERBUFFER, colorBuffer);
 				GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.RGBA8, target.width, target.height);
@@ -5768,7 +5788,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 				if (target.useDepthStencil)
 				{
-					depthStencilBuffer = GL.createRenderbuffer();
+					depthStencilBuffer = resources.createRenderbuffer();
 					if (depthStencilBuffer == null) throw new RenderError("Failed to allocate render target depth-stencil buffer.");
 					GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
 					GL.renderbufferStorageMultisample(GL.RENDERBUFFER, resolvedSamples, GL.DEPTH24_STENCIL8, target.width, target.height);
@@ -5790,7 +5810,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 				if (target.useDepthStencil)
 				{
-					depthStencilBuffer = GL.createRenderbuffer();
+					depthStencilBuffer = resources.createRenderbuffer();
 					if (depthStencilBuffer == null) throw new RenderError("Failed to allocate render target depth-stencil buffer.");
 					GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
 					GL.renderbufferStorage(GL.RENDERBUFFER, GL.DEPTH_STENCIL, target.width, target.height);
@@ -5814,11 +5834,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			applyFramebuffer(previousFramebuffer);
 			if (separateReadFramebuffer) GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
 			GL.bindRenderbuffer(GL.RENDERBUFFER, previousRenderbuffer);
-			if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
-			if (resolveFramebuffer != null) GL.deleteFramebuffer(resolveFramebuffer);
-			if (colorBuffer != null) GL.deleteRenderbuffer(colorBuffer);
-			if (depthStencilBuffer != null) GL.deleteRenderbuffer(depthStencilBuffer);
-			if (nativeTexture != null) GL.deleteTexture(nativeTexture);
+			if (framebuffer != null) resources.deleteFramebuffer(framebuffer);
+			if (resolveFramebuffer != null) resources.deleteFramebuffer(resolveFramebuffer);
+			if (colorBuffer != null) resources.deleteRenderbuffer(colorBuffer);
+			if (depthStencilBuffer != null) resources.deleteRenderbuffer(depthStencilBuffer);
+			if (nativeTexture != null) resources.deleteTexture(nativeTexture);
 			// Deletion can unbind unit zero. Establish a known binding without
 			// invalidating the parent's viewport, stencil or clip bookkeeping.
 			activateTextureUnit(0);
@@ -6098,55 +6118,66 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (data.uploadOnly) throw new StateError("Source-backed texture lost its GPU storage. Advance its owning upload queue before sampling.");
 		if (data.pixels == null && !data.isCompressed()) throw new StateError("Cannot upload texture data without pixels or a render target.");
 
-		var nativeTexture = GL.createTexture();
-		bindTexture0(nativeTexture);
-		GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
-		GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
+		var nativeTexture = resources.createTexture();
+		if (nativeTexture == null) throw new RenderError("Could not allocate texture storage.");
+		try {
+			bindTexture0(nativeTexture);
+			GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MAG_FILTER, GL.LINEAR);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_S, GL.CLAMP_TO_EDGE);
+			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
 
-		if (data.isCompressed())
-		{
-			var payload = data.compressed;
-			if (payload == null || !supportsPackedTextureFamily(payload.family))
+			if (data.isCompressed())
 			{
-				GL.deleteTexture(nativeTexture);
-				throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
+				var payload = data.compressed;
+				if (payload == null || !supportsPackedTextureFamily(payload.family))
+				{
+					throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
+				}
+
+				configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
+				for (levelIndex in 0...payload.levels.length)
+				{
+					var level = payload.levels[levelIndex];
+					#if (js && html5)
+					GL.compressedTexImage2DWEBGL(GL.TEXTURE_2D, levelIndex, payload.internalFormat, level.width, level.height, 0, UInt8Array.fromBytes(level.bytes));
+					#else
+					GL.compressedTexImage2D(GL.TEXTURE_2D, levelIndex, payload.internalFormat, level.width, level.height, 0, level.bytes.length, DataPointer.fromBytes(level.bytes));
+					#end
+				}
 			}
-
-			configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
-			for (levelIndex in 0...payload.levels.length)
+			else
 			{
-				var level = payload.levels[levelIndex];
+				var pixels = UInt8Array.fromBytes(data.pixels);
 				#if (js && html5)
-				GL.compressedTexImage2DWEBGL(GL.TEXTURE_2D, levelIndex, payload.internalFormat, level.width, level.height, 0, UInt8Array.fromBytes(level.bytes));
+				GL.texImage2DWEBGL(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
 				#else
-				GL.compressedTexImage2D(GL.TEXTURE_2D, levelIndex, payload.internalFormat, level.width, level.height, 0, level.bytes.length, DataPointer.fromBytes(level.bytes));
+				GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
 				#end
 			}
-		}
-		else
-		{
-			var pixels = UInt8Array.fromBytes(data.pixels);
-			#if (js && html5)
-			GL.texImage2DWEBGL(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
-			#else
-			GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
-			#end
-		}
-		if (!data.isCompressed() && data.usesMipMapping())
-		{
-			GL.generateMipmap(GL.TEXTURE_2D);
-		}
+			if (!data.isCompressed() && data.usesMipMapping())
+			{
+				GL.generateMipmap(GL.TEXTURE_2D);
+			}
 
-		handle = createTextureHandle(nativeTexture, data.width, data.height, data.usesMipMapping(), false, false, GL.TEXTURE_2D);
-		handle.sourceRevision = data.__revision;
-		data.__registerContext(this, handle);
-		textureHandles.set(data, handle);
-		textureMemory.set(handle,0,data.isCompressed() ? data.compressed.totalBytes : estimateTextureBytes(data.width,data.height,data.usesMipMapping()));
-		textureUploadCount++;
-		return handle;
+			handle = createTextureHandle(nativeTexture, data.width, data.height, data.usesMipMapping(), false, false, GL.TEXTURE_2D);
+			handle.sourceRevision = data.__revision;
+			data.__registerContext(this, handle);
+			textureHandles.set(data, handle);
+			textureMemory.set(handle,0,data.isCompressed() ? data.compressed.totalBytes : estimateTextureBytes(data.width,data.height,data.usesMipMapping()));
+			textureUploadCount++;
+			return handle;
+		} catch (error:Dynamic) {
+			if (handle != null) {
+				data.__unregisterContext(this, handle);
+				textureHandles.remove(data);
+				textureMemory.remove(handle);
+			}
+			resources.deleteTexture(nativeTexture);
+			invalidateRenderStateCache();
+			throw error;
+		}
 	}
 
 	private function refreshTextureHandle(handle:TextureHandle, data:TextureData):Void
@@ -6265,7 +6296,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			return existing;
 		}
 
-		var nativeTexture = GL.createTexture();
+		var nativeTexture = resources.createTexture();
 		var layerCount = family.layerCount;
 		var compressedFamily = family.isCompressedFamily();
 		drainGlErrors();
@@ -6276,7 +6307,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var samplingError = GL.getError();
 		if (samplingError != GL.NO_ERROR)
 		{
-			GL.deleteTexture(nativeTexture);
+			resources.deleteTexture(nativeTexture);
 			textureArraysSupported = false;
 			textureArraySupportReason = "disabled: array sampler setup failed for family " + family.id + " (" + samplingError + ")";
 			throw new RenderError("Texture array sampler setup failed for family " + family.id + " (" + samplingError + "); disabling texture-array batching.");
@@ -6286,7 +6317,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		{
 			if (!supportsPackedTextureFamily(family.compressedFamily))
 			{
-				GL.deleteTexture(nativeTexture);
+				resources.deleteTexture(nativeTexture);
 				throw new RenderError("Compressed texture family `" + family.compressedFamily + "` is not supported by the active GL context.");
 			}
 			for (levelIndex in 0...family.compressedMipLevelCount)
@@ -6302,7 +6333,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var allocationError = GL.getError();
 		if (allocationError != GL.NO_ERROR)
 		{
-			GL.deleteTexture(nativeTexture);
+			resources.deleteTexture(nativeTexture);
 			if (!compressedFamily)
 			{
 				textureArraysSupported = false;
@@ -6336,8 +6367,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 				previousReadFramebuffer = GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING);
 				previousDrawFramebuffer = GLBindings.framebuffer(GL.DRAW_FRAMEBUFFER_BINDING);
-				readFramebuffer = GL.createFramebuffer();
-				drawFramebuffer = GL.createFramebuffer();
+				readFramebuffer = resources.createFramebuffer();
+				drawFramebuffer = resources.createFramebuffer();
 				if (readFramebuffer == null || drawFramebuffer == null)
 				{
 					throw new RenderError("Texture array upload failed for family " + family.id + ": could not create layer upload framebuffer.");
@@ -6359,12 +6390,12 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
 			GL.bindFramebuffer(GL.DRAW_FRAMEBUFFER, previousDrawFramebuffer);
 			applyFramebuffer(previousFramebuffer);
-			if (readFramebuffer != null) GL.deleteFramebuffer(readFramebuffer);
-			if (drawFramebuffer != null) GL.deleteFramebuffer(drawFramebuffer);
+			if (readFramebuffer != null) resources.deleteFramebuffer(readFramebuffer);
+			if (drawFramebuffer != null) resources.deleteFramebuffer(drawFramebuffer);
 		}
 		if (layerUploadError != null)
 		{
-			GL.deleteTexture(nativeTexture);
+			resources.deleteTexture(nativeTexture);
 			textureMemory.remove(handle);
 			throw layerUploadError;
 		}
@@ -6375,7 +6406,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var uploadError = GL.getError();
 		if (uploadError != GL.NO_ERROR)
 		{
-			GL.deleteTexture(nativeTexture);
+			resources.deleteTexture(nativeTexture);
 			textureMemory.remove(handle);
 			if (!compressedFamily)
 			{
@@ -6563,13 +6594,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				currentRenderTargetHandle = null;
 			}
 
-			if (handle.colorBuffer != null) GL.deleteRenderbuffer(handle.colorBuffer);
-			if (handle.framebuffer != null) GL.deleteFramebuffer(handle.framebuffer);
-			if (handle.resolveFramebuffer != null) GL.deleteFramebuffer(handle.resolveFramebuffer);
-			if (handle.depthStencilBuffer != null) GL.deleteRenderbuffer(handle.depthStencilBuffer);
+			if (handle.colorBuffer != null) resources.deleteRenderbuffer(handle.colorBuffer);
+			if (handle.framebuffer != null) resources.deleteFramebuffer(handle.framebuffer);
+			if (handle.resolveFramebuffer != null) resources.deleteFramebuffer(handle.resolveFramebuffer);
+			if (handle.depthStencilBuffer != null) resources.deleteRenderbuffer(handle.depthStencilBuffer);
 			if (handle.textureHandle != null && handle.textureHandle.native != null)
 			{
-				GL.deleteTexture(cast handle.textureHandle.native);
+				resources.deleteTexture(cast handle.textureHandle.native);
 			}
 
 			textureMemory.remove(handle);
@@ -6589,7 +6620,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				}
 			}
 
-			GL.deleteTexture(cast handle.native);
+			resources.deleteTexture(cast handle.native);
 		}
 
 		textureHandles.remove(data);
@@ -6616,7 +6647,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				}
 			}
 
-			GL.deleteTexture(cast handle.native);
+			resources.deleteTexture(cast handle.native);
 		}
 
 		textureArrayHandles.remove(family);
@@ -8564,7 +8595,7 @@ void main() {
 			state.prepare();
 			if (state.isolateVertexArray)
 			{
-				vertexArray = GL.createVertexArray();
+				vertexArray = resources.createVertexArray();
 				if (vertexArray == null) abortValidation("disabled: failed to create array validation vertex array");
 				GL.bindVertexArray(vertexArray);
 			}
@@ -8585,7 +8616,7 @@ void main() {
 			var selectors = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 			var indices = new UInt16Array([0, 1, 2, 0, 2, 3]);
 
-			arrayTexture = GL.createTexture();
+			arrayTexture = resources.createTexture();
 			if (arrayTexture == null) abortValidation("disabled: failed to create array validation texture");
 			drainGlErrors();
 			GL.bindTexture(GL.TEXTURE_2D_ARRAY, arrayTexture);
@@ -8604,7 +8635,7 @@ void main() {
 				abortValidation("disabled: array upload self-test failed (" + arrayUploadError + ")");
 			}
 
-			arrayFramebuffer = GL.createFramebuffer();
+			arrayFramebuffer = resources.createFramebuffer();
 			if (arrayFramebuffer == null) abortValidation("disabled: failed to create array validation layer framebuffer");
 			GL.bindFramebuffer(GL.FRAMEBUFFER, arrayFramebuffer);
 			attachFramebufferTexture(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, arrayTexture, GL.TEXTURE_2D_ARRAY, 0, 0);
@@ -8622,7 +8653,7 @@ void main() {
 				}
 			}
 
-			colorTexture = GL.createTexture();
+			colorTexture = resources.createTexture();
 			if (colorTexture == null) abortValidation("disabled: failed to create validation color texture");
 			GL.bindTexture(GL.TEXTURE_2D, colorTexture);
 			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.NEAREST);
@@ -8631,7 +8662,7 @@ void main() {
 			GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_WRAP_T, GL.CLAMP_TO_EDGE);
 			glTexImage2DCompat(GL.TEXTURE_2D, 0, getArrayTextureInternalFormat(), 1, 1, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 
-			framebuffer = GL.createFramebuffer();
+			framebuffer = resources.createFramebuffer();
 			if (framebuffer == null) abortValidation("disabled: failed to create validation framebuffer");
 			GL.bindFramebuffer(GL.FRAMEBUFFER, framebuffer);
 			GL.framebufferTexture2D(GL.FRAMEBUFFER, GL.COLOR_ATTACHMENT0, GL.TEXTURE_2D, colorTexture, 0);
@@ -8676,9 +8707,9 @@ void main() {
 				GL.uniform1f(programHandle.texturePmaLocation, 1.0);
 			}
 
-			vertexTestBuffer = GL.createBuffer();
-			selectorTestBuffer = GL.createBuffer();
-			indexTestBuffer = GL.createBuffer();
+			vertexTestBuffer = resources.createBuffer();
+			selectorTestBuffer = resources.createBuffer();
+			indexTestBuffer = resources.createBuffer();
 			if (vertexTestBuffer == null || selectorTestBuffer == null || indexTestBuffer == null)
 			{
 				abortValidation("disabled: failed to create validation buffers");
@@ -8735,15 +8766,15 @@ void main() {
 		}
 
 		state.restore();
-		if (vertexArray != null) GL.deleteVertexArray(vertexArray);
+		if (vertexArray != null) resources.deleteVertexArray(vertexArray);
 
-		if (vertexTestBuffer != null) GL.deleteBuffer(vertexTestBuffer);
-		if (selectorTestBuffer != null) GL.deleteBuffer(selectorTestBuffer);
-		if (indexTestBuffer != null) GL.deleteBuffer(indexTestBuffer);
-		if (arrayFramebuffer != null) GL.deleteFramebuffer(arrayFramebuffer);
-		if (framebuffer != null) GL.deleteFramebuffer(framebuffer);
-		if (colorTexture != null) GL.deleteTexture(colorTexture);
-		if (arrayTexture != null) GL.deleteTexture(arrayTexture);
+		if (vertexTestBuffer != null) resources.deleteBuffer(vertexTestBuffer);
+		if (selectorTestBuffer != null) resources.deleteBuffer(selectorTestBuffer);
+		if (indexTestBuffer != null) resources.deleteBuffer(indexTestBuffer);
+		if (arrayFramebuffer != null) resources.deleteFramebuffer(arrayFramebuffer);
+		if (framebuffer != null) resources.deleteFramebuffer(framebuffer);
+		if (colorTexture != null) resources.deleteTexture(colorTexture);
+		if (arrayTexture != null) resources.deleteTexture(arrayTexture);
 
 		return succeeded;
 	}
@@ -9080,7 +9111,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9120,7 +9151,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9153,7 +9184,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 		directMeshProgram = handle;
@@ -9183,7 +9214,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 		arrayProgram = handle;
@@ -9218,7 +9249,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 		particleProgram = handle;
@@ -9258,7 +9289,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9292,7 +9323,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 		particleArrayProgram = handle;
@@ -9315,7 +9346,7 @@ void main() {
 	}
 	private function configureSourceSamplingLayout(handle:DistanceFieldProgramHandle, info:BatchTextureInfo, vertexCount:Int):Void {
 		if (samplingBuffer == null) {
-			samplingBuffer = GL.createBuffer();
+			samplingBuffer = resources.createBuffer();
 			if (samplingBuffer == null) throw new RenderError("Could not allocate source sampling buffer.");
 		}
 		var count = vertexCount * 6;
@@ -9414,7 +9445,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9477,7 +9508,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9521,7 +9552,7 @@ void main() {
 		}
 		catch (error:Dynamic)
 		{
-			GL.deleteProgram(compiledProgram);
+			resources.deleteProgram(compiledProgram);
 			throw error;
 		}
 
@@ -9755,7 +9786,7 @@ void main() {
 			try {
 				var count = handle.stream.update(vertices, vertexFloatCount);
 				if (handle.buffer == null) {
-					handle.buffer = GL.createBuffer();
+					handle.buffer = resources.createBuffer();
 					if (handle.buffer == null) throw new RenderError('Could not allocate geometry stream buffer.');
 				}
 				uploadedVertexBuffer = handle.buffer;

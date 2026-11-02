@@ -48,6 +48,10 @@ inline Contexts& contexts() { static Contexts value; return value; }
 }
 ')
 class NativeContextOwnershipOracle {
+	public static function beginContext():Bool return untyped __cpp__('gx_context_ownership_test::contexts().begin()');
+	public static function destroyContext():Bool return untyped __cpp__('gx_context_ownership_test::contexts().destroy()');
+	public static function createContext():Bool return untyped __cpp__('gx_context_ownership_test::contexts().create()');
+	public static function restoreHostContext():Bool return untyped __cpp__('gx_context_ownership_test::contexts().restore()');
 	public static function run(host:GLRenderContext):Dynamic {
 		var checks = 0, errors:Array<String> = [], recreated = 0, reused = 0;
 		function check(ok:Bool, label:String):Void {checks++;if (!ok) errors.push(label);}
@@ -151,8 +155,8 @@ class NativeContextOwnershipOracle {
 			physicalContextLoss:recreated == 3, reusedNames:reused, scope:"native object ownership, not full renderer recovery"};
 	}
 
-	static function registered(id:Int, type:GLObjectType):GLObject return NativeCFFI.lime_gl_object_from_id(id, type);
-	static function createRaw(type:GLObjectType):Int return switch (type) {
+	public static function registered(id:Int, type:GLObjectType):GLObject return NativeCFFI.lime_gl_object_from_id(id, type);
+	public static function createRaw(type:GLObjectType):Int return switch (type) {
 		case BUFFER: NativeCFFI.lime_gl_create_buffer();
 		case TEXTURE: NativeCFFI.lime_gl_create_texture();
 		case FRAMEBUFFER: NativeCFFI.lime_gl_create_framebuffer();
@@ -172,7 +176,7 @@ class NativeContextOwnershipOracle {
 			default:
 		}
 	}
-	static function live(type:GLObjectType, id:Int):Bool return switch (type) {
+	public static function live(type:GLObjectType, id:Int):Bool return switch (type) {
 		case BUFFER: NativeCFFI.lime_gl_is_buffer(id);
 		case TEXTURE: NativeCFFI.lime_gl_is_texture(id);
 		case FRAMEBUFFER: NativeCFFI.lime_gl_is_framebuffer(id);

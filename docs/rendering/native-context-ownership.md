@@ -16,6 +16,8 @@ primitive. It does not select a renderer, allocate storage or issue GL commands.
 - Keep the set alive for that generation. Its references prevent early GC from
   queuing deletions while the resource still belongs to the owner.
 - After normal explicit deletion, remove the wrapper from the set.
+  The renderer's `GLResources` adapter uses `retire()` to remove it and make
+  outstanding aliases inert after the driver deletion succeeds.
 - After the namespace is lost, call `abandon()` **before replacement allocations
   are registered**. It deregisters native finalizers, zeros old wrapper IDs and
   releases their internal references. Held aliases cannot address reused names.
@@ -55,21 +57,61 @@ The test's `physicalContextLoss:true` certifies destruction of its isolated nati
 contexts, **not** a GPU reset, sleep/wake recovery or full GX/GXE scene recovery.
 Application-owned capture confirms the host still renders after the probes.
 
+## GX renderer integration
+
+All seven allocation/deletion types in `GLRenderContext` now pass through its
+`GLResources` owner, including retained geometry, standalone mesh buffers, probes,
+temporary render targets, shader failure cleanup and GX-owned video composition
+surfaces. Borrowed binding snapshots and Lime decoder textures are not adopted.
+The browser adapter inlines the existing GL calls without a native ownership map.
+
+Normal invalidation/disposal deletes remaining owned native storage, including
+base buffers/programs previously only dropped from caches, and makes external
+aliases inert. A mesh retains its originating owner for explicit disposal;
+resetting a generation cannot delete a newly reused ID through its old handles.
+Native default-VAO retirement includes all owned buffers. Resource owners and
+individual meshes still need their ordinary explicit disposal; ownership is not
+a replacement for that lifecycle.
+
+The private native abandonment path clears registered GX names and CPU caches
+without GL calls. **Production native `abandonContext()` still returns false**:
+the test enables that private path only in an opt-in subclass without external
+renderers. NanoVG invalidation is deliberately skipped during abandonment, not
+mistaken for loss-safe destruction. Its ownership still has to be implemented.
+
+`native_renderer_ownership` adds **5,865 passing checks**, three actual WGL context
+replacements and **63 reused GX resource IDs**. It checks exact texture/source-cache/
+glyph/standalone-mesh pixels, one generation increment, registry and GPU-storage
+survival after GC, immediate mesh-buffer retirement, normal context disposal and
+failed texture-upload cleanup/retry. It reserves separate raw names around the
+surviving host's registry entries; it does not reset that host or the GPU driver.
+Its JSON labels the scope as GX-owned resources, excluding NanoVG, GXE and native
+video producers. The original 204-check ownership test also still passes.
+
+The final C++ native matrix passes binding ownership 174, lifecycle 31, retirement
+115, renderer chain 2,094, geometry layout 559, vertex attributes 2,220, submission
+364, target failures 68, target lifetime 109, copy lifetime 56, capability probing
+976 and video composition 640 checks. All eight native video profiles pass 1,037
+checks including the host's capture pixels. HL compilation succeeds; no new HL
+physical-context-recreation run is claimed. Browser runtime still passes 308,251
+successes with zero errors/failures and one ignored test.
+GXE's real WebGL recovery extension still passes 140 checks. Its Neko recovery,
+renderer lifecycle, batch-warmup and publication smoke tests pass 140/11/38/144
+checks respectively; these compatibility runs do not certify native 3D recovery.
+
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
-1. Route GX allocation/retirement sites through an owner for each generation,
-   including standalone mesh handles, retained geometry, probes and failure paths.
-2. Give external renderers a loss-time notification, then wire GXE shader and
+1. Give external renderers a loss-time notification, then wire GXE shader and
    geometry ownership into it before new allocations can register their names.
-3. Implement NanoVG's CPU-only destruction separately: its raw native names do not
+2. Implement NanoVG's CPU-only destruction separately: its raw native names do not
    participate in Lime's wrapper registry. Preserve other live window owners.
-4. Validate producer-owned native video resources without adopting borrowed frame
+3. Validate producer-owned native video resources without adopting borrowed frame
    textures. Current Lime has context-aware decoder texture cleanup; that is not
    a substitute for a recreated-context GX video test.
-5. Extend the physical recreation fixture to full texture/cache/glyph/3D pixel
+4. Extend the physical recreation fixture to include 3D pixel
    parity and external producers. Only then enable the native loss-time path and
    coordinate a real sleep/wake run.
 

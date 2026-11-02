@@ -40,6 +40,18 @@ class NativeGLResources {
 		return true;
 	}
 
+	public inline function contains(object:GLObject):Bool return object != null && objects.exists(object);
+	public function snapshot():Array<GLObject> return [for (object in objects.keys()) object];
+	public inline function typeOf(object:GLObject):GLObjectType return objects.get(object);
+
+	/** Explicit deletion succeeded. Clear every alias as well as the owner entry. */
+	public function retire(object:GLObject):Void {
+		if (!remove(object)) return;
+		object.id = 0;
+		object.ptr = null;
+		object.refs = null;
+	}
+
 	/** Call at loss, BEFORE any replacement-context allocations are registered.
 	 * The namespace is already gone: unregister finalizers, then invalidate held
 	 * aliases without deleting storage in whichever context happens to be current.
