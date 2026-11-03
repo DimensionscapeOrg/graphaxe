@@ -2,6 +2,9 @@ package cases.runtime;
 
 import gx.display.Sprite;
 import gx.display.Stage;
+import gx.GraphaxeConfig;
+import gx._internal.lime.GraphaxeApplication;
+import gx._internal.lime.rendering.GLRenderContext;
 import gx.events.Event;
 import gx.runtime.GraphaxeRuntime;
 import gx.runtime.Window;
@@ -25,8 +28,39 @@ import utest.Test;
 @:access(gx.runtime.GraphaxeRuntime)
 @:access(gx.runtime.Window)
 @:access(lime.ui.Window)
+@:access(gx._internal.lime.GraphaxeApplication)
 class WindowLifecycleTest extends Test
 {
+	public function testCloseRetainsOwnerUntilRuntimeAndDeviceHaveFinished():Void {
+		var previousRuntime=GraphaxeRuntime.current,previousWindow=Window.current;
+		for(primary in [false,true])for(active in [true,false]) {
+			var window=createDetachedWindow(),root=new Sprite(),context=new CloseProbeContext();
+			var runtime=new GraphaxeRuntime(new GraphaxeConfig(32,32),function()return root,context);
+			window.runtime=runtime;window.root=root;window.managedExternally=primary;
+			runtime.__setWindow(window);Window.current=window;
+			var order:Array<String>=[];
+			runtime.addEventListener(Event.CONTEXT_INVALIDATING,function(_) {
+				Assert.equals(runtime,GraphaxeRuntime.current);Assert.equals(window,runtime.window);
+				Assert.equals(window,Window.current);order.push("resources");
+			});
+			root.addEventListener(Event.REMOVED_FROM_STAGE,function(_) {
+				Assert.equals(window,Window.current);order.push("root");
+			});
+			var device=new CloseProbeDevice(context,function() {
+				Assert.equals(window,Window.current);Assert.isTrue(runtime.disposed);order.push("device");
+			});
+			window.device=device;
+			if(!active){Window.current=previousWindow;GraphaxeRuntime.__setCurrentRuntime(previousRuntime);}
+			if(primary) {
+				var app=Type.createEmptyInstance(GraphaxeApplication);
+				app.runtime=runtime;app.runtimeWindow=window;app.device=device;app.disposeGraphaxe();app.disposeGraphaxe();
+			}else {window.onWindowClose();window.dispose();}
+			Assert.same(["resources","root","device"],order);
+			Assert.isTrue(window.disposed);Assert.isTrue(runtime.disposed);
+			Assert.isFalse(Window.current==window);Assert.isFalse(GraphaxeRuntime.current==runtime);
+		}
+		Window.current=previousWindow;GraphaxeRuntime.__setCurrentRuntime(previousRuntime);
+	}
 	public function testNativeCloseDoesNotSkipLimeApplicationCleanup():Void
 	{
 		var host = Type.createEmptyInstance(lime.ui.Window);
@@ -123,4 +157,19 @@ class WindowLifecycleTest extends Test
 		runtime.__attachDeferredRoot();
 		Assert.equals(childrenAfterAttach, runtime.stage.numChildren);
 	}
+}
+
+private class CloseProbeContext extends GLRenderContext {
+	public function new()super();
+	public override function flushCommands():Void {}
+}
+private class CloseProbeDevice implements gx.rendering.RenderDevice {
+	public var context(get,never):gx.rendering.RenderContext;
+	var value:gx.rendering.RenderContext;
+	var release:Void->Void;
+	public function new(value:gx.rendering.RenderContext,release:Void->Void){this.value=value;this.release=release;}
+	function get_context():gx.rendering.RenderContext return value;
+	public function dispose():Void release();
+	public function invalidate():Void {}
+	public function setProfilingEnabled(enabled:Bool):Void {}
 }

@@ -151,6 +151,22 @@ GX browser runtime passes **308,269 successes**, zero errors/failures, one ignor
 test, including lifecycle ordering, duplicate loss, live invalidation/disposal and
 failed-cleanup guards. GXE's actual WebGL loss extension also remains passing.
 
+## Window-close ownership regression
+
+Closing a 2D-only GXE game reproduced `Release 3D resources with their owning
+window current.` in all four primary/secondary and current/inactive close-path
+cases. `GameApplication` includes a default empty 3D view; no 3D shaders need to
+be compiled for its renderer to subscribe to runtime lifecycle notifications.
+The window wrapper was detached/unregistered before those notifications ran.
+
+Primary and secondary teardown now activate the owner, release the runtime and
+device while its window identity remains available, then unregister it and
+activate any survivor. The renderer's owning-context guard is unchanged.
+`engine_window_close` passes 24 checks on a live GL context; browser lifecycle
+coverage passes 308,313 successes with zero errors/failures. Native renderer,
+context-recreation and video regressions also pass. This validates close paths,
+not automated OS close gestures or new device-loss scenarios.
+
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native

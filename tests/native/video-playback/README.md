@@ -92,11 +92,17 @@ GPU-only snapshot preservation, driver-reset recovery or sleep/wake behavior.
 
 To include GXE, add its `src` and `tests` classpaths plus
 `-D graphaxe_engine_context_tests` to the same C++ build. This adds
-`engine_context_ownership`, `engine_renderer_lifecycle` and
+`engine_window_close`, `engine_context_ownership`, `engine_renderer_lifecycle` and
 `engine_geometry_residency` scenarios without a GX production dependency on GXE.
 The first extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
 shader/buffer recovery, live reset and deletion, failed shader setup/retry and
 listener cleanup. It still excludes NanoVG and native video producers.
+
+`engine_window_close` renders a 2D-only `GameApplication` on a live GL context
+and exercises primary/secondary teardown with the owner current or inactive.
+Its 24 checks retain window/runtime ownership through resource disposal and
+verify cleanup of the default empty 3D view. These are close-path calls, not
+automated OS close gestures or separate native-window/context creation.
 
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text

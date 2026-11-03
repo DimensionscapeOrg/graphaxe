@@ -753,6 +753,9 @@ class Window extends EventDispatcher
 	public function dispose():Void
 	{
 		if (disposed) return;
+		// Keep this runtime/window current through GPU resource teardown. Removing
+		// the owner first promotes another window (or null) inside disposal hooks.
+		if (!managedExternally && (runtime != null || device != null)) activate(true);
 		disposed = true;
 		pendingNativeWindowCreation = false;
 		pendingNativeWindowAttributes = null;
@@ -763,22 +766,26 @@ class Window extends EventDispatcher
 			__detachManagedListeners();
 		}
 
-		if (runtime != null) runtime.__setWindow(null);
-		__unregister(this);
-
 		if (!managedExternally)
 		{
 			if (runtime != null)
 			{
 				runtime.dispose();
-				runtime = null;
 			}
 
 			if (device != null)
 			{
 				device.dispose();
-				device = null;
 			}
+		}
+
+		if (runtime != null) runtime.__setWindow(null);
+		__unregister(this);
+		if (!managedExternally)
+		{
+			runtime = null;
+			device = null;
+			if (current != null) current.activate(true);
 		}
 
 		assetBackend = null;

@@ -729,18 +729,13 @@ class GraphaxeApplication extends Application
 
 	private function disposeGraphaxe():Void
 	{
+		if (runtimeWindow != null && (runtime != null || device != null)) runtimeWindow.activate(true);
 		if (framePacer != null)
 		{
 			framePacer.dispose();
 			framePacer = null;
 		}
 		detachManagedHtml5DropBridge();
-
-		if (runtimeWindow != null)
-		{
-			runtimeWindow.dispose();
-			runtimeWindow = null;
-		}
 
 		if (runtime != null)
 		{
@@ -752,6 +747,15 @@ class GraphaxeApplication extends Application
 		{
 			device.dispose();
 			device = null;
+		}
+
+		// The managed wrapper owns the runtime's window identity, not its GPU
+		// lifetime. Unregister it only after runtime listeners and the device finish.
+		if (runtimeWindow != null)
+		{
+			runtimeWindow.dispose();
+			runtimeWindow = null;
+			if (gx.runtime.Window.current != null) gx.runtime.Window.current.activate(true);
 		}
 
 		assetBackend = null;

@@ -89,6 +89,7 @@ private class PlaybackRoot extends Sprite {
 				case "engine_context_ownership": EngineNativeContextOwnershipOracle.run;
 				case "engine_renderer_lifecycle": function(_) return RendererLifecycleGpuOracle.run(runtime);
 				case "engine_geometry_residency": function(_) return GeometryResidencyGpuOracle.run(runtime);
+				case "engine_window_close": EngineWindowCloseOracle.run;
 				#end
 				case "capability_probe": support.CapabilityProbeStateOracle.run;
 				case "geometry_layout": support.GeometryLayoutFailureOracle.run;
