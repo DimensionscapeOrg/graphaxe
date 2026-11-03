@@ -75,9 +75,9 @@ a replacement for that lifecycle.
 
 The private native abandonment path clears registered GX names and CPU caches
 without GL calls. **Production native `abandonContext()` still returns false**:
-the test enables that private path only in an opt-in subclass without external
-renderers. NanoVG invalidation is deliberately skipped during abandonment, not
-mistaken for loss-safe destruction. Its ownership still has to be implemented.
+the test enables that private path only in an opt-in subclass. The native
+ownership path now also abandons the matching NanoVG cache, as covered below;
+the original GX-only fixture does not draw Canvas content.
 
 `native_renderer_ownership` adds **5,865 passing checks**, three actual WGL context
 replacements and **63 reused GX resource IDs**. It checks exact texture/source-cache/
@@ -167,17 +167,53 @@ coverage passes 308,313 successes with zero errors/failures. Native renderer,
 context-recreation and video regressions also pass. This validates close paths,
 not automated OS close gestures or new device-loss scenarios.
 
+## NanoVG and Canvas integration
+
+NanoVG owns raw GL names, not Lime wrappers. Its bridge now has a CPU-only
+`abandon` operation: clear backend names, then use NanoVG's existing destructor
+to free font/path/image bookkeeping without calling GL. Ordinary live teardown
+still deletes its owned GPU storage and preserves `IMAGE_NODELETE` imports.
+The vendored NanoVG sources are unchanged.
+
+Canvas caches are keyed by the actual `GLRenderContext`, not a window ID or a
+global fallback bucket. Device invalidation/disposal releases only that cache;
+loss abandons only that cache. Removing the last Canvas no longer deletes other
+windows' resources. The unused process-global texture-drawing helper was removed
+after checking its call sites. No production path called it.
+
+Canvas surfaces now track texture generations and replay unchanged commands
+after a generation change. Pending geometry is flushed before the recovery-only
+offscreen replay; ordinary Canvas presentation remains batched. The existing
+render-target object is reused without pretending its lost pixels survived.
+
+The C++ Windows `nanovg_ownership` scenario passes **2,947 checks**, three actual
+WGL replacements and **51 deliberately reused NanoVG names**. It covers CPU
+abandonment with no current context, repeated cleanup, late native abandonment
+with replacement names already live, exact rectangle/circle pixel parity without
+editing commands, live invalidation, borrowed textures, Canvas/device disposal,
+GC/registry survival and an unrelated live host's NanoVG storage. Raw-name
+inspection is compiled only into the opt-in native test build. The intentionally
+unsafe ordinary-delete variant fails **27 checks**, confirming the fixture
+detects reused-name deletion. Its program/shader allocation plan respects their
+shared namespace; generated-but-unbound buffers/VAOs are not treated as live
+host storage.
+
+GX's browser suite passes **308,315 successes**, zero errors/failures, one ignored
+test. GXE's actual WebGL recovery extension passes **160 checks** with Canvas in
+the shared scene. Native GX/GXE ownership, renderer lifecycle, window-close,
+binding, callback lifecycle, renderer-chain and all eight video profiles remain
+green, including video host-capture pixels. HL compilation succeeds; no new HL
+runtime or physical-recreation coverage is claimed.
+
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
-1. Implement NanoVG's CPU-only destruction separately: its raw native names do not
-   participate in Lime's wrapper registry. Preserve other live window owners.
-2. Validate producer-owned native video resources without adopting borrowed frame
+1. Validate producer-owned native video resources without adopting borrowed frame
    textures. Current Lime has context-aware decoder texture cleanup; that is not
    a substitute for a recreated-context GX video test.
-3. Extend the physical recreation fixture to cover those remaining external
+2. Extend the physical recreation fixture to cover those remaining external
    producers. Only then enable the native loss-time path and
    coordinate a real sleep/wake run.
 

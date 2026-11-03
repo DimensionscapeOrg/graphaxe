@@ -8,6 +8,10 @@ typedef void* HxNanoVGContext;
 
 HxNanoVGContext hx_nvg_create_gl3(int flags);
 void hx_nvg_delete(HxNanoVGContext ctx);
+void hx_nvg_abandon(HxNanoVGContext ctx);
+#ifdef GRAPHAXE_NANOVG_TESTS
+::Array<int> hx_nvg_test_resource_names(HxNanoVGContext ctx);
+#endif
 
 void hx_nvg_begin_frame(HxNanoVGContext ctx, float width, float height, float pixelRatio);
 void hx_nvg_end_frame(HxNanoVGContext ctx);
@@ -45,8 +49,6 @@ void hx_nvg_transform(HxNanoVGContext ctx, float a, float b, float c, float d, f
 void hx_nvg_global_alpha(HxNanoVGContext ctx, float alpha);
 int hx_nvg_create_image_rgba(HxNanoVGContext ctx, int w, int h, int imageFlags, ::Array<unsigned char> data);
 int hx_nvg_create_image_from_handle(HxNanoVGContext ctx, int textureId, int w, int h, int imageFlags);
-bool hx_nvg_draw_texture_rect(int textureId, float stageWidth, float stageHeight, float x, float y, float w, float h, float a, float b, float c, float d, float tx, float ty, float alpha);
-void hx_nvg_reset_texture_drawer();
 void hx_nvg_delete_image(HxNanoVGContext ctx, int image);
 void hx_nvg_fill_image_paint(HxNanoVGContext ctx, int image, float w, float h, float a, float b, float c, float d, float tx, float ty, float alpha);
 void hx_nvg_stroke_image_paint(HxNanoVGContext ctx, int image, float w, float h, float a, float b, float c, float d, float tx, float ty, float alpha);

@@ -34,6 +34,8 @@ class Canvas extends DisplayObject
 	private var renderBounds:Rectangle = new Rectangle();
 	private var renderMatrix:Matrix = new Matrix();
 	private var surface:CanvasSurface;
+	private var surfaceContext:gx.rendering.ITextureGenerationContext;
+	private var surfaceGeneration:Int = -1;
 	private var syncScheduled:Bool = false;
 
 	/** Creates an empty canvas. */
@@ -59,6 +61,8 @@ class Canvas extends DisplayObject
 			surface.dispose();
 			surface = null;
 		}
+		surfaceContext = null;
+		surfaceGeneration = -1;
 		var previousPrimary = primaryRenderer;
 		if (primaryRenderer != null)
 		{
@@ -80,6 +84,9 @@ class Canvas extends DisplayObject
 	 */
 	public function sync():Void
 	{
+		var activeRuntime = resolveActiveRuntime();
+		if (activeRuntime != null && activeRuntime.contextLost) return;
+		if (surfaceGenerationChanged()) dirty = true;
 		if (!dirty) return;
 
 		var pixelScale = resolvePixelScale();
@@ -145,6 +152,8 @@ class Canvas extends DisplayObject
 		}
 
 		renderBounds.copyFrom(nextBounds);
+		surfaceContext = activeRuntime != null ? activeRuntime.getTextureGenerationContext() : null;
+		surfaceGeneration = surfaceContext != null ? surfaceContext.getTextureGeneration() : -1;
 		dirty = false;
 
 		unscheduleSync();
@@ -169,6 +178,13 @@ class Canvas extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, ?projection:Projection3D):Void
 	{
+		if (surfaceGenerationChanged())
+		{
+			// Replay only at the generation boundary; ordinary Canvas draws remain
+			// batched. Flush pending geometry before opening its offscreen target.
+			if (processor != null) processor.finish(context);
+			sync();
+		}
 		if (surface == null || surface.texture == null || renderBounds.width <= 0.0 || renderBounds.height <= 0.0 || processor == null) return;
 		renderMatrix.copyFrom(world);
 		renderMatrix.translate(renderBounds.x, renderBounds.y);
@@ -187,6 +203,7 @@ class Canvas extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float):Void
 	{
+		if (surfaceGenerationChanged()) sync();
 		if (surface == null || surface.texture == null || renderBounds.width <= 0.0 || renderBounds.height <= 0.0) return;
 		renderMatrix.copyFrom(world);
 		renderMatrix.translate(renderBounds.x, renderBounds.y);
@@ -218,6 +235,15 @@ class Canvas extends DisplayObject
 		dirty = true;
 		invalidateRenderState();
 		scheduleSync();
+	}
+
+	private function surfaceGenerationChanged():Bool
+	{
+		if (surface == null || surface.texture == null) return false;
+		var activeRuntime = resolveActiveRuntime();
+		if (activeRuntime == null || activeRuntime.contextLost) return false;
+		var context = activeRuntime.getTextureGenerationContext();
+		return context != surfaceContext || (context != null && context.getTextureGeneration() != surfaceGeneration);
 	}
 
 	private function onAddedToStage(_):Void

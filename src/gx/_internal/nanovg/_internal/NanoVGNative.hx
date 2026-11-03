@@ -39,6 +39,14 @@ class NanoVGNative
 		#end
 	}
 
+	/** Frees CPU state after context loss; never deletes old GL names. */
+	public static function abandon(handle:NanoVGHandle):Void
+	{
+		#if cpp
+		untyped __cpp__("hx_nvg_abandon({0})", handle);
+		#end
+	}
+
 	public static function beginFrame(handle:NanoVGHandle, width:Float, height:Float, pixelRatio:Float):Void
 	{
 		#if cpp
@@ -277,24 +285,6 @@ class NanoVGNative
 		return untyped __cpp__("hx_nvg_create_image_from_handle({0}, {1}, {2}, {3}, {4})", handle, textureId, width, height, flags);
 		#else
 		return -1;
-		#end
-	}
-
-	public static function drawTextureRect(textureId:Int, stageWidth:Float, stageHeight:Float, x:Float, y:Float, width:Float, height:Float, a:Float, b:Float,
-		c:Float, d:Float, tx:Float, ty:Float, alpha:Float):Bool
-	{
-		#if cpp
-		return untyped __cpp__("hx_nvg_draw_texture_rect({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13})", textureId, stageWidth,
-			stageHeight, x, y, width, height, a, b, c, d, tx, ty, alpha);
-		#else
-		return false;
-		#end
-	}
-
-	public static function resetTextureDrawer():Void
-	{
-		#if cpp
-		untyped __cpp__("hx_nvg_reset_texture_drawer()");
 		#end
 	}
 

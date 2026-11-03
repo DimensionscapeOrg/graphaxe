@@ -86,15 +86,15 @@ renderer allocations: textures, source caches, glyph pages and standalone meshes
 must recover identical pixels. It checks GC survival of unrelated replacement
 GPU objects, normal disposal, mesh-buffer retirement and texture upload failure/
 retry. This C++ Windows-only fixture enables private native abandonment in an
-opt-in test subclass; production still uses its native fallback until external
-GXE/NanoVG/video ownership is handled. It does not certify those external owners,
+opt-in test subclass; production still uses its native fallback pending native
+video and combined producer coverage. This GX-only scene does not certify external owners,
 GPU-only snapshot preservation, driver-reset recovery or sleep/wake behavior.
 
 To include GXE, add its `src` and `tests` classpaths plus
 `-D graphaxe_engine_context_tests` to the same C++ build. This adds
 `engine_window_close`, `engine_context_ownership`, `engine_renderer_lifecycle` and
 `engine_geometry_residency` scenarios without a GX production dependency on GXE.
-The first extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
+`engine_context_ownership` extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
 shader/buffer recovery, live reset and deletion, failed shader setup/retry and
 listener cleanup. It still excludes NanoVG and native video producers.
 
@@ -103,6 +103,16 @@ and exercises primary/secondary teardown with the owner current or inactive.
 Its 24 checks retain window/runtime ownership through resource disposal and
 verify cleanup of the default empty 3D view. These are close-path calls, not
 automated OS close gestures or separate native-window/context creation.
+
+`nanovg_ownership` covers three physical WGL replacements with real Canvas vector
+pixels, NanoVG's raw shader/buffer/VAO/owned-image/font storage, exact unchanged
+command replay, borrowed-image survival, scoped cleanup and an unrelated live
+host's NanoVG cache. It requires C++ Windows; raw-name inspection is compiled
+only into this opt-in runner. To demonstrate the unsafe ordinary-delete path,
+set `GRAPHAXE_NANOVG_UNSAFE_BASELINE=1` for a separate run (expected to fail), then
+clear it. The program/shader reuse plan checks this driver's sequential shared
+namespace allocation; it is not a cross-driver allocation guarantee. Native video,
+sleep/wake, device reset and production recovery enablement remain separate.
 
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text

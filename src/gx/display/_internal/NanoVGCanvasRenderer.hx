@@ -1,6 +1,7 @@
 package gx.display._internal;
 
-import haxe.ds.IntMap;
+import haxe.ds.ObjectMap;
+import gx._internal.lime.rendering.GLRenderContext;
 #if (cpp && windows)
 import gx._internal.lime.rendering.GLBindings;
 import lime.graphics.opengl.GL;
@@ -16,7 +17,6 @@ import gx._internal.nanovg.NanoVGDrawContext;
 import gx._internal.nanovg._internal.NanoVGHandle;
 import gx._internal.nanovg._internal.NanoVGNative;
 import gx.math.Rectangle;
-import gx.runtime.Window;
 import gx.textures.RenderTexture;
 import gx.display.CanvasGradient;
 import gx.utils.Color;
@@ -24,32 +24,20 @@ import gx.utils.Color;
 @:dox(hide)
 class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 {
-	private static var sharedResourcesByWindowId:IntMap<NanoVGSharedResources>;
+	private static var sharedResourcesByContext:ObjectMap<GLRenderContext, NanoVGSharedResources>;
 	private var activeDrawContext:NanoVGDrawContext;
 	#if (cpp && windows)
 	private static var sharedGLState:NanoVGGLState;
-	private static var rendererRefCount:Int = 0;
 	#end
 
 	public function new()
 	{
-		#if (cpp && windows)
-		rendererRefCount++;
-		#end
 	}
 
 	public function dispose():Void
 	{
-		#if (cpp && windows)
-		if (rendererRefCount > 0)
-		{
-			rendererRefCount--;
-		}
-		if (rendererRefCount <= 0)
-		{
-			releaseAllSharedResources();
-		}
-		#end
+		// Shared GPU resources belong to the device, not the last Canvas instance.
+		activeDrawContext = null;
 	}
 
 	public function render(canvas:Canvas, commands:Array<CanvasCommand>, bounds:Rectangle, pixelScale:Float, previous:CanvasSurface):CanvasSurface
@@ -61,7 +49,9 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		if (runtime == null) return null;
 		if (runtime.getGPUBackend() != GPUBackend.OPENGL) return null;
 
-		var resources = ensureResources(resolveResourceKey(runtime));
+		var context:GLRenderContext = cast runtime.getTextureGenerationContext();
+		if (context == null) return null;
+		var resources = ensureResources(context);
 		if (resources == null || resources.handle == null || resources.drawContext == null) return null;
 
 		var texture = reuseOrCreateTexture(runtime, bounds, pixelScale, previous);
@@ -186,12 +176,12 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		}
 	}
 
-	private function ensureResources(windowId:Int):NanoVGSharedResources
+	private function ensureResources(context:GLRenderContext):NanoVGSharedResources
 	{
 		if (!NanoVGNative.available()) return null;
-		if (sharedResourcesByWindowId == null) sharedResourcesByWindowId = new IntMap();
+		if (sharedResourcesByContext == null) sharedResourcesByContext = new ObjectMap();
 
-		var resources = sharedResourcesByWindowId.get(windowId);
+		var resources = sharedResourcesByContext.get(context);
 		if (resources != null && resources.handle != null && resources.drawContext != null)
 		{
 			return resources;
@@ -201,21 +191,22 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		if (handle == null) return null;
 
 		resources = new NanoVGSharedResources(handle, NanoVGDrawContext.create(handle));
-		sharedResourcesByWindowId.set(windowId, resources);
+		sharedResourcesByContext.set(context, resources);
 		return resources;
 	}
 
-	public static function invalidateSharedResources(?windowId:Int):Void
+	public static function invalidateSharedResources(context:GLRenderContext):Void
 	{
 		#if (cpp && windows)
-		if (windowId != null && windowId >= 0)
-		{
-			releaseSharedResourcesForWindow(windowId);
-		}
-		else
-		{
-			releaseAllSharedResources();
-		}
+		releaseSharedResources(context, false);
+		#end
+	}
+
+	/** Discards a lost namespace without GL calls or changing the current window. */
+	public static function abandonSharedResources(context:GLRenderContext):Void
+	{
+		#if (cpp && windows)
+		releaseSharedResources(context, true);
 		#end
 	}
 
@@ -234,25 +225,6 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 	}
 
 	#if (cpp && windows)
-	private static function resolveResourceKey(runtime:gx.runtime.GraphaxeRuntime):Int
-	{
-		if (runtime != null && runtime.window != null && runtime.window.nativeWindow != null)
-		{
-			return runtime.window.nativeWindow.id;
-		}
-
-		// Managed child windows attach runtime.window after the runtime has already
-		// built its root tree, so early canvas captures need to follow the active
-		// host window instead of collapsing onto the shared fallback bucket.
-		var currentWindow = Window.current;
-		if (currentWindow != null && currentWindow.nativeWindow != null)
-		{
-			return currentWindow.nativeWindow.id;
-		}
-
-		return 0;
-	}
-
 	private static function captureGLState():NanoVGGLState
 	{
 		if (sharedGLState == null) sharedGLState = new NanoVGGLState();
@@ -306,52 +278,20 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		GL.scissor(state.scissorBox[0], state.scissorBox[1], state.scissorBox[2], state.scissorBox[3]);
 	}
 
-	private static function releaseAllSharedResources():Void
+	private static function releaseSharedResources(context:GLRenderContext, abandon:Bool):Void
 	{
-		if (sharedResourcesByWindowId != null)
-		{
-			for (resources in sharedResourcesByWindowId)
-			{
-				if (resources != null && resources.handle != null)
-				{
-					NanoVGNative.delete(resources.handle);
-				}
-			}
+		if (sharedResourcesByContext == null || context == null) return;
 
-			sharedResourcesByWindowId = null;
-		}
-
-		sharedGLState = null;
-		NanoVGNative.resetTextureDrawer();
-	}
-
-	private static function releaseSharedResourcesForWindow(windowId:Int):Void
-	{
-		if (sharedResourcesByWindowId == null) return;
-
-		var resources = sharedResourcesByWindowId.get(windowId);
+		var resources = sharedResourcesByContext.get(context);
 		if (resources != null && resources.handle != null)
 		{
-			NanoVGNative.delete(resources.handle);
+			if (abandon) NanoVGNative.abandon(resources.handle);
+			else NanoVGNative.delete(resources.handle);
+			resources.handle = null;
+			resources.drawContext = null;
 		}
-		sharedResourcesByWindowId.remove(windowId);
-
-		if (!hasSharedResources())
-		{
-			sharedResourcesByWindowId = null;
-			sharedGLState = null;
-			NanoVGNative.resetTextureDrawer();
-		}
-	}
-
-	private static function hasSharedResources():Bool
-	{
-		if (sharedResourcesByWindowId == null) return false;
-		for (_ in sharedResourcesByWindowId)
-		{
-			return true;
-		}
-		return false;
+		sharedResourcesByContext.remove(context);
+		sharedGLState = null;
 	}
 
 	private static function writeIntState(target:Array<Int>, value:Dynamic, length:Int):Void

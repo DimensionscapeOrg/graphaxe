@@ -385,8 +385,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	}
 
 	#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
-	/** GX-owned names only. Hosts must also abandon external producers before
-	 * enabling this native path; NanoVG/GXE ownership is not covered here yet.
+	/** GX and Canvas names. Hosts must also abandon external producers before
+	 * enabling this native path; native video coverage is still required.
 	 */
 	private function abandonNativeResources():Void {
 		resources.abandon();
@@ -406,7 +406,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		for (state in managedDrawStates) state.release();
 		managedDrawDepth = 0;
 		#if (cpp && windows)
-		if (!abandoningContext) gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
+		if (abandoningContext) gx.display._internal.NanoVGCanvasRenderer.abandonSharedResources(this);
+		else gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(this);
 		#end
 		contextGeneration++;
 		geometryStreams.resize(0); uploadedVertexBuffer = null;
@@ -618,7 +619,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		for (handle in geometryStreams) if (handle.buffer != null) resources.deleteBuffer(handle.buffer);
 		geometryStreams.resize(0); uploadedVertexBuffer = null;
 		#if (cpp && windows)
-		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(resolveNativeWindowId());
+		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(this);
 		#end
 		clearRetainedBatches();
 		clearRenderTargetHandles();
@@ -6653,11 +6654,6 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		textureArrayHandles.remove(family);
 		textureMemory.remove(handle);
-	}
-
-	private inline function resolveNativeWindowId():Int
-	{
-		return nativeWindow != null ? nativeWindow.id : -1;
 	}
 
 	private inline function createTextureHandle(nativeTexture:GLTexture, width:Int, height:Int, hasMipMaps:Bool, canRepeat:Bool, isRenderTarget:Bool, glTarget:Int,

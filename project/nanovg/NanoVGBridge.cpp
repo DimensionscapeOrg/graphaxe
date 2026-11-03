@@ -218,185 +218,6 @@ static inline NVGpaint hx_nvg_image_paint(int image, float width, float height, 
 	return paint;
 }
 
-static GLuint hx_nvg_texture_program = 0;
-static GLuint hx_nvg_texture_shader_vert = 0;
-static GLuint hx_nvg_texture_shader_frag = 0;
-static GLuint hx_nvg_texture_vbo = 0;
-static GLuint hx_nvg_texture_vao = 0;
-static GLint hx_nvg_texture_uniform_sampler = -1;
-static GLint hx_nvg_texture_uniform_alpha = -1;
-
-static void hx_nvg_reset_texture_drawer_internal()
-{
-	if (hx_nvg_texture_vbo != 0)
-	{
-		glDeleteBuffers(1, &hx_nvg_texture_vbo);
-		hx_nvg_texture_vbo = 0;
-	}
-
-	if (hx_nvg_texture_vao != 0)
-	{
-		glDeleteVertexArrays(1, &hx_nvg_texture_vao);
-		hx_nvg_texture_vao = 0;
-	}
-
-	if (hx_nvg_texture_program != 0)
-	{
-		glDeleteProgram(hx_nvg_texture_program);
-		hx_nvg_texture_program = 0;
-	}
-
-	if (hx_nvg_texture_shader_vert != 0)
-	{
-		glDeleteShader(hx_nvg_texture_shader_vert);
-		hx_nvg_texture_shader_vert = 0;
-	}
-
-	if (hx_nvg_texture_shader_frag != 0)
-	{
-		glDeleteShader(hx_nvg_texture_shader_frag);
-		hx_nvg_texture_shader_frag = 0;
-	}
-
-	hx_nvg_texture_uniform_sampler = -1;
-	hx_nvg_texture_uniform_alpha = -1;
-}
-
-static GLuint hx_nvg_compile_shader(GLenum type, const char* source)
-{
-	GLuint shader = glCreateShader(type);
-	if (shader == 0)
-	{
-		return 0;
-	}
-
-	glShaderSource(shader, 1, &source, 0);
-	glCompileShader(shader);
-
-	GLint status = 0;
-	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
-
-	if (status == GL_FALSE)
-	{
-		char log[1024];
-		GLsizei length = 0;
-		log[0] = '\0';
-		glGetShaderInfoLog(shader, sizeof(log) - 1, &length, log);
-		log[length < (GLsizei)(sizeof(log) - 1) ? length : (GLsizei)(sizeof(log) - 1)] = '\0';
-		OutputDebugStringA("NanoVG texture shader compile failed:\n");
-		OutputDebugStringA(log);
-		OutputDebugStringA("\n");
-		glDeleteShader(shader);
-		return 0;
-	}
-
-	return shader;
-}
-
-static bool hx_nvg_ensure_texture_drawer()
-{
-	if (!hx_nvg_init_gl())
-	{
-		return false;
-	}
-
-	if (hx_nvg_texture_program != 0 && hx_nvg_texture_vbo != 0 && hx_nvg_texture_vao != 0)
-	{
-		return true;
-	}
-
-	hx_nvg_reset_texture_drawer_internal();
-
-	static const char* vertexSource =
-		"#version 330 core\n"
-		"layout(location = 0) in vec2 aPosition;\n"
-		"layout(location = 1) in vec2 aTexCoord;\n"
-		"out vec2 vTexCoord;\n"
-		"void main() {\n"
-		"	vTexCoord = aTexCoord;\n"
-		"	gl_Position = vec4(aPosition, 0.0, 1.0);\n"
-		"}\n";
-
-	static const char* fragmentSource =
-		"#version 330 core\n"
-		"uniform sampler2D uTexture;\n"
-		"uniform float uAlpha;\n"
-		"in vec2 vTexCoord;\n"
-		"out vec4 fragColor;\n"
-		"void main() {\n"
-		"	fragColor = texture(uTexture, vTexCoord) * uAlpha;\n"
-		"}\n";
-
-	hx_nvg_texture_shader_vert = hx_nvg_compile_shader(GL_VERTEX_SHADER, vertexSource);
-	hx_nvg_texture_shader_frag = hx_nvg_compile_shader(GL_FRAGMENT_SHADER, fragmentSource);
-
-	if (hx_nvg_texture_shader_vert == 0 || hx_nvg_texture_shader_frag == 0)
-	{
-		hx_nvg_reset_texture_drawer_internal();
-		return false;
-	}
-
-	hx_nvg_texture_program = glCreateProgram();
-	if (hx_nvg_texture_program == 0)
-	{
-		hx_nvg_reset_texture_drawer_internal();
-		return false;
-	}
-
-	glAttachShader(hx_nvg_texture_program, hx_nvg_texture_shader_vert);
-	glAttachShader(hx_nvg_texture_program, hx_nvg_texture_shader_frag);
-	glBindAttribLocation(hx_nvg_texture_program, 0, "aPosition");
-	glBindAttribLocation(hx_nvg_texture_program, 1, "aTexCoord");
-	glLinkProgram(hx_nvg_texture_program);
-
-	GLint status = 0;
-	glGetProgramiv(hx_nvg_texture_program, GL_LINK_STATUS, &status);
-
-	if (status == GL_FALSE)
-	{
-		char log[1024];
-		GLsizei length = 0;
-		log[0] = '\0';
-		glGetProgramInfoLog(hx_nvg_texture_program, sizeof(log) - 1, &length, log);
-		log[length < (GLsizei)(sizeof(log) - 1) ? length : (GLsizei)(sizeof(log) - 1)] = '\0';
-		OutputDebugStringA("NanoVG texture shader link failed:\n");
-		OutputDebugStringA(log);
-		OutputDebugStringA("\n");
-		hx_nvg_reset_texture_drawer_internal();
-		return false;
-	}
-
-	hx_nvg_texture_uniform_sampler = glGetUniformLocation(hx_nvg_texture_program, "uTexture");
-	hx_nvg_texture_uniform_alpha = glGetUniformLocation(hx_nvg_texture_program, "uAlpha");
-
-	if (hx_nvg_texture_uniform_sampler < 0 || hx_nvg_texture_uniform_alpha < 0)
-	{
-		hx_nvg_reset_texture_drawer_internal();
-		return false;
-	}
-
-	glGenVertexArrays(1, &hx_nvg_texture_vao);
-	glGenBuffers(1, &hx_nvg_texture_vbo);
-
-	if (hx_nvg_texture_vao == 0 || hx_nvg_texture_vbo == 0)
-	{
-		hx_nvg_reset_texture_drawer_internal();
-		return false;
-	}
-
-	glBindVertexArray(hx_nvg_texture_vao);
-	glBindBuffer(GL_ARRAY_BUFFER, hx_nvg_texture_vbo);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 16, 0, GL_STREAM_DRAW);
-	glEnableVertexAttribArray(0);
-	glEnableVertexAttribArray(1);
-	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (const void*)0);
-	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (const void*)(sizeof(float) * 2));
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-	return true;
-}
-
 HxNanoVGContext hx_nvg_create_gl3(int flags)
 {
 	if (!hx_nvg_init_gl()) return 0;
@@ -410,6 +231,43 @@ void hx_nvg_delete(HxNanoVGContext ctx)
 		nvgDeleteGL3(hx_nvg_ctx(ctx));
 	}
 }
+
+void hx_nvg_abandon(HxNanoVGContext ctx)
+{
+	if (ctx == 0) return;
+	NVGcontext* nvg = hx_nvg_ctx(ctx);
+	GLNVGcontext* gl = static_cast<GLNVGcontext*>(nvgInternalParams(nvg)->userPtr);
+	// Keep NanoVG's ordinary CPU/font/path cleanup, but make all backend
+	// deletions inert. No GL calls or current context are permitted at loss.
+	gl->shader.prog = gl->shader.vert = gl->shader.frag = 0;
+	gl->vertBuf = gl->vertArr = 0;
+#if NANOVG_GL_USE_UNIFORMBUFFER
+	gl->fragBuf = 0;
+#endif
+	for (int i = 0; i < gl->ntextures; ++i) gl->textures[i].tex = 0;
+	nvgDeleteInternal(nvg);
+}
+
+#ifdef GRAPHAXE_NANOVG_TESTS
+// Raw names only: observing NanoVG resources must not register Lime wrappers.
+::Array<int> hx_nvg_test_resource_names(HxNanoVGContext ctx)
+{
+	GLNVGcontext* gl = static_cast<GLNVGcontext*>(nvgInternalParams(hx_nvg_ctx(ctx))->userPtr);
+	::Array<int> names = ::Array_obj<int>::__new();
+	auto add = [&](int type, GLuint id) { if (id != 0) { names->push(type); names->push(id); } };
+	add(GL_PROGRAM, gl->shader.prog);
+	add(GL_SHADER, gl->shader.vert);
+	add(GL_SHADER, gl->shader.frag);
+	add(GL_ARRAY_BUFFER, gl->vertBuf);
+	add(GL_VERTEX_ARRAY_BINDING, gl->vertArr);
+#if NANOVG_GL_USE_UNIFORMBUFFER
+	add(GL_ARRAY_BUFFER, gl->fragBuf);
+#endif
+	for (int i = 0; i < gl->ntextures; ++i)
+		if ((gl->textures[i].flags & NVG_IMAGE_NODELETE) == 0) add(GL_TEXTURE_2D, gl->textures[i].tex);
+	return names;
+}
+#endif
 
 void hx_nvg_begin_frame(HxNanoVGContext ctx, float width, float height, float pixelRatio)
 {
@@ -652,70 +510,6 @@ int hx_nvg_create_image_rgba(HxNanoVGContext ctx, int w, int h, int imageFlags, 
 int hx_nvg_create_image_from_handle(HxNanoVGContext ctx, int textureId, int w, int h, int imageFlags)
 {
 	return nvglCreateImageFromHandleGL3(hx_nvg_ctx(ctx), (GLuint)textureId, w, h, imageFlags);
-}
-
-bool hx_nvg_draw_texture_rect(int textureId, float stageWidth, float stageHeight, float x, float y, float w, float h, float a, float b, float c, float d, float tx, float ty, float alpha)
-{
-	if (textureId <= 0 || stageWidth <= 0.0f || stageHeight <= 0.0f)
-	{
-		return false;
-	}
-
-	if (!hx_nvg_ensure_texture_drawer())
-	{
-		return false;
-	}
-
-	auto transformPoint = [&](float px, float py, float& outX, float& outY)
-	{
-		outX = (a * px) + (c * py) + tx;
-		outY = (b * px) + (d * py) + ty;
-	};
-
-	float x0, y0, x1, y1, x2, y2, x3, y3;
-	transformPoint(x, y, x0, y0);
-	transformPoint(x + w, y, x1, y1);
-	transformPoint(x, y + h, x2, y2);
-	transformPoint(x + w, y + h, x3, y3);
-
-	auto clipX = [stageWidth](float value) { return (value * 2.0f / stageWidth) - 1.0f; };
-	auto clipY = [stageHeight](float value) { return 1.0f - (value * 2.0f / stageHeight); };
-
-	const float vertices[] =
-	{
-		clipX(x0), clipY(y0), 0.0f, 1.0f,
-		clipX(x1), clipY(y1), 1.0f, 1.0f,
-		clipX(x2), clipY(y2), 0.0f, 0.0f,
-		clipX(x3), clipY(y3), 1.0f, 0.0f,
-	};
-
-	glDisable(GL_CULL_FACE);
-	glDisable(GL_DEPTH_TEST);
-	glDisable(GL_SCISSOR_TEST);
-	glDisable(GL_STENCIL_TEST);
-	glDepthMask(GL_FALSE);
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, (GLuint)textureId);
-	glUseProgram(hx_nvg_texture_program);
-	glUniform1i(hx_nvg_texture_uniform_sampler, 0);
-	glUniform1f(hx_nvg_texture_uniform_alpha, alpha);
-	glBindVertexArray(hx_nvg_texture_vao);
-	glBindBuffer(GL_ARRAY_BUFFER, hx_nvg_texture_vbo);
-	glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glUseProgram(0);
-	glBindTexture(GL_TEXTURE_2D, 0);
-	glDepthMask(GL_TRUE);
-	return true;
-}
-
-void hx_nvg_reset_texture_drawer()
-{
-	hx_nvg_reset_texture_drawer_internal();
 }
 
 void hx_nvg_delete_image(HxNanoVGContext ctx, int image)

@@ -3,6 +3,7 @@
     <lib name="opengl32.lib" if="windows" />
   </target>
   <files id="haxe">
+    <compilerflag value="-DGRAPHAXE_NANOVG_TESTS" if="graphaxe_video_playback_tests" />
     <compilerflag value="-I${this_dir}" if="windows" />
     <compilerflag value="-I${this_dir}/../../dependencies/nanovg/src" if="windows" />
     <compilerflag value="-I${haxelib:lime}/project/lib/sdl/include" if="windows" />

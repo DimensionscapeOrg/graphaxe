@@ -6,6 +6,7 @@ import gx._internal.lime.rendering.GLRenderContext;
 import gx._internal.lime.rendering.GLRenderDevice;
 import gx.display.BitmapData;
 import gx.display.CacheMode;
+import gx.display.Canvas;
 import gx.display.Image;
 import gx.display.Quad;
 import gx.display.Sprite;
@@ -50,6 +51,8 @@ class ContextRestoreWebGlTest extends Test {
 		var cached = new Sprite();cached.x = 24;cached.cacheMode = CacheMode.SOURCE;
 		cached.addChild(new Quad(16, 16, 0x3355CC));root.addChild(cached);
 		var text = new TextField(90, 24, "Recover 123", new TextFormat("Arial", 16, 0xFFFFFF));text.y = 24;root.addChild(text);
+		var vector = new Canvas();vector.x = 72;
+		vector.graphics.beginFill(0xAA5533).drawRect(0, 0, 16, 16).endFill();root.addChild(vector);
 		var cleanupExtra = extendScene(runtime, root);
 		var target = new RenderTexture(null, 96, 64, true, false, 1);
 		var baseline:BitmapData = null, cycle = 0, generation = 0, finished = false;
@@ -117,6 +120,7 @@ class ContextRestoreWebGlTest extends Test {
 		try {
 			var warm = draw();warm.dispose();
 			baseline = draw();Assert.equals(0xFF66AA33, baseline.getPixel32(8, 8));
+			Assert.equals(0xFFAA5533, baseline.getPixel32(80, 8));
 			generation = context.getTextureGeneration();extension.loseContext();
 		} catch (error:Dynamic) fail(error);
 		#else
