@@ -102,6 +102,7 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Host graphics are unavailable between loss and successful restoration; simulation may continue. */
 	public var contextLost(default, null):Bool = false;
 	private var contextAbandoned:Bool = false;
+	private var contextLossCleanupFailed:Bool = false;
 
 	/** Shared juggler for Graphaxe tweens and animations. */
 	public var juggler(default, null):Juggler;
@@ -1041,7 +1042,8 @@ class GraphaxeRuntime extends EventDispatcher
 
 		try
 		{
-			renderToTexture(target, stage, null, 1.0, true, 0x000000, 0.0);
+			// Clear like a presented frame does, so a capture shows what is on screen
+			renderToTexture(target, stage, null, 1.0, true, config.clearColor, config.clearAlpha);
 			var pixels:BitmapData = context.captureRenderTarget(target.renderTarget);
 			target.dispose();
 			return pixels;
@@ -2014,6 +2016,7 @@ class GraphaxeRuntime extends EventDispatcher
 		finalizePendingRenderTextureBundle();
 		context.flushCommands();
 		graphicsCapabilitiesPrimed = false;
+		dispatchEvent(new Event(Event.CONTEXT_INVALIDATING));
 		context.invalidate();
 		painter.invalidateRetainedScene();
 	}
@@ -2026,13 +2029,20 @@ class GraphaxeRuntime extends EventDispatcher
 		renderTextureBundleStack.resize(0);
 		painter.abandonContextState();
 		graphicsCapabilitiesPrimed = false;
-		contextAbandoned = Std.isOfType(context, gx.rendering.IContextLossContext)
-			&& (cast context:gx.rendering.IContextLossContext).abandonContext();
+		try {
+			dispatchEvent(new Event(Event.CONTEXT_LOST));
+			contextAbandoned = Std.isOfType(context, gx.rendering.IContextLossContext)
+				&& (cast context:gx.rendering.IContextLossContext).abandonContext();
+		} catch(error:Dynamic) {
+			contextLossCleanupFailed=true;
+			throw error;
+		}
 	}
 
 	/** Called only after the host has made the restored context current. */
 	public function restoreContext():Void {
 		if (disposed || faulted) return;
+		if(contextLossCleanupFailed)throw new gx.errors.StateError("Cannot restore after graphics-loss cleanup failed.");
 		if (!contextAbandoned) {
 			// The old command/scope state was discarded at loss; do not flush it here.
 			graphicsCapabilitiesPrimed = false;
@@ -2134,6 +2144,7 @@ class GraphaxeRuntime extends EventDispatcher
 		{
 			context.flushCommands();
 		}
+		if (!contextLost) dispatchEvent(new Event(Event.CONTEXT_INVALIDATING));
 		if (textureUploadQueue != null) { textureUploadQueue.dispose(); textureUploadQueue = null; }
 		#if telemetry
 		telemetryHooks.close(this);

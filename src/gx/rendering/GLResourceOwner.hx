@@ -1,4 +1,4 @@
-package gx._internal.lime.rendering;
+package gx.rendering;
 
 import lime.graphics.opengl.GL;
 import lime.graphics.opengl.GLBuffer;
@@ -8,7 +8,9 @@ import lime.graphics.opengl.GLRenderbuffer;
 import lime.graphics.opengl.GLShader;
 import lime.graphics.opengl.GLTexture;
 import lime.graphics.opengl.GLVertexArrayObject;
+import gx._internal.lime.rendering.GLBindings;
 #if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
+import gx._internal.lime.rendering.NativeGLResources;
 import lime.graphics.opengl.GL.GLObject;
 import lime.graphics.opengl.GL.GLObjectType;
 #end
@@ -17,7 +19,7 @@ import lime.graphics.opengl.GL.GLObjectType;
  * Native wrappers stay owned until explicit retirement, invalidation or loss.
  * Borrowed bindings and producer-owned video textures must never be added.
  */
-class GLResources {
+class GLResourceOwner {
 	#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
 	private var native = new NativeGLResources();
 	#end
@@ -140,6 +142,10 @@ class GLResources {
 	#if (!macro && lime_cffi && (lime_opengl || lime_opengles) && !(js && html5))
 	/** Remaining native names, including mesh/video aliases held outside the cache. */
 	public function dispose():Void {
+		// Deleting a current program only marks it for deletion. Do not let
+		// another renderer snapshot a pending-deleted, unregistered program.
+		var bound:GLObject=GLBindings.program();
+		if(native.contains(bound) && native.typeOf(bound)==PROGRAM)GL.useProgram(null);
 		for (object in native.snapshot()) switch (native.typeOf(object)) {
 			case BUFFER: deleteBuffer(object);
 			case TEXTURE: deleteTexture(object);

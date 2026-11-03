@@ -39,6 +39,7 @@ import gx.gpu.GPUBackend;
 import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.rendering.GraphicsProfile;
+import gx.rendering.GLResourceOwner;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
 import gx.rendering.RenderProgramKeyTools;
@@ -237,7 +238,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var arrayShaderFlavor:Int = ARRAY_SHADER_FLAVOR_LEGACY;
 	private var contextGeneration:Int = 1;
 	private var abandoningContext:Bool = false;
-	private var resources = new GLResources();
+	private var resources = new GLResourceOwner();
 	private var contextProfileSummary:String = "uninitialized";
 	private var contextRendererSummary:String = "";
 	private var contextVersionSummary:String = "";

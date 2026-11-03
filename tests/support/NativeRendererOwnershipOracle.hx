@@ -3,7 +3,7 @@ package support;
 #if (cpp && windows && graphaxe_video_playback_tests && lime_cffi && !macro)
 import gx.GraphaxeConfig;
 import gx._internal.lime.rendering.GLRenderContext;
-import gx._internal.lime.rendering.GLResources;
+import gx.rendering.GLResourceOwner;
 import gx.display.CacheMode;
 import gx.display.Image;
 import gx.display.MeshBatch;
@@ -22,7 +22,7 @@ import lime.graphics.opengl.GL.GLObjectType;
 
 /** GX renderer storage only; explicitly excludes external NanoVG/GXE/video owners. */
 @:access(gx._internal.lime.rendering.GLRenderContext)
-@:access(gx._internal.lime.rendering.GLResources)
+@:access(gx.rendering.GLResourceOwner)
 @:access(gx.display.MeshBatch)
 @:access(lime.graphics.opengl.GLObject)
 @:access(lime.graphics.opengl.GL)
@@ -30,16 +30,23 @@ import lime.graphics.opengl.GL.GLObjectType;
 @:access(gx.runtime.Window)
 class NativeRendererOwnershipOracle {
 	public static function run(host:GLRenderContext):Dynamic {
+		return runExtended(host,null);
+	}
+	public static function runExtended(host:GLRenderContext,extendScene:(GraphaxeRuntime,Sprite,(Bool,String)->Void)->NativeOwnershipExtension):Dynamic {
 		var errors:Array<String> = [], checks = 0, cycles = 0, reused = 0;
 		function check(ok:Bool, label:String):Void {checks++;if (!ok) errors.push(label);}
 		var previousRuntime = GraphaxeRuntime.current, previousWindow = Window.current;
 		var saved = GPUViewGLState.capture(true);
 		GL.clear(0);
 		if (!NativeContextOwnershipOracle.beginContext()) throw "Cannot start isolated renderer context";
+		// This runtime has no Lime window. Do not let runtime.window fall back
+		// to the application's host and activate its different WGL namespace.
+		Window.current=null;
 		var context = new OwnedTestContext(), root = new Sprite();
 		var runtime:GraphaxeRuntime = null, target:RenderTexture = null, texture:Texture = null;
 		var baseline:gx.display.BitmapData = null;
-		var sentinels = new GLResources();
+		var sentinels = new GLResourceOwner();
+		var extension:NativeOwnershipExtension=null;
 		var types:Array<GLObjectType> = [BUFFER, TEXTURE, FRAMEBUFFER, RENDERBUFFER, PROGRAM, SHADER, VERTEX_ARRAY_OBJECT];
 		try {
 			// Reserve raw names ahead of the host's low-numbered live registrations.
@@ -51,12 +58,14 @@ class NativeRendererOwnershipOracle {
 			cached.addChild(new Quad(16, 16, 0x3355CC));root.addChild(cached);
 			var text = new TextField(90, 24, "Recover 123", new TextFormat("Arial", 16, 0xFFFFFF));text.y = 24;root.addChild(text);
 			var mesh = new MeshBatch();mesh.batchable = false;mesh.x = 48;mesh.addMesh(new Quad(16, 16, 0xAA5533));root.addChild(mesh);
+			if(extendScene!=null)extension=extendScene(runtime,root,check);
 			target = new RenderTexture(runtime, 96, 64, true, false, 1);
 			function draw():gx.display.BitmapData {
 				runtime.renderToTexture(target, root, null, 1, true, 0x112233, 1);
 				return context.captureRenderTarget(target.renderTarget);
 			}
 			baseline = draw();
+			if(extension!=null)extension.checkRendered(baseline);
 			check(baseline.getPixel32(8, 8) == 0xFF66AA33 && baseline.getPixel32(32, 8) == 0xFF3355CC && baseline.getPixel32(56, 8) == 0xFFAA5533, "Baseline texture/cache/mesh pixels");
 			var upload = Texture.fromColor(8, 8, 0x445566), count = context.resources.native.count;
 			var gl = GL.context, fault = new UploadFaultContext(), rejected = false;
@@ -72,9 +81,11 @@ class NativeRendererOwnershipOracle {
 			for (_ in 0...3) {
 				var generation = context.getTextureGeneration();
 				var old = [for (object in context.resources.native.snapshot()) {object:object, id:object.id, type:context.resources.native.typeOf(object)}];
+				if(extension!=null)old=old.concat(extension.snapshot());
 				check(old.length > 8 && mesh._standaloneHandle.vertexBuffer != null, "Real renderer allocations are owned, including standalone geometry");
 				check(NativeContextOwnershipOracle.destroyContext(), "Actual renderer context destroyed");
 				runtime.suspendContext();runtime.suspendContext();
+				if(extension!=null)extension.checkLost();
 				check(context.resources.native.count == 0 && context.getTextureGeneration() == generation + 1, "Loss abandons every GX allocation once");
 				for (entry in old) {
 					check(entry.object.id == 0 && entry.object.ptr == null, "Old GX aliases are inert");
@@ -111,6 +122,7 @@ class NativeRendererOwnershipOracle {
 				var pixels = draw(), differences = 0;
 				for (y in 0...64) for (x in 0...96) if (pixels.getPixel32(x, y) != baseline.getPixel32(x, y)) differences++;
 				pixels.dispose();check(differences == 0, "Texture/source-cache/glyph/standalone mesh pixel parity after actual recreation");
+				if(extension!=null)extension.checkRestored();
 				cpp.vm.Gc.run(true);cpp.vm.Gc.run(true);GL.clear(0);
 				for (object in sentinels.native.snapshot()) {
 					var type = sentinels.native.typeOf(object);
@@ -126,23 +138,48 @@ class NativeRendererOwnershipOracle {
 				var repaint = draw();repaint.dispose();
 				sentinels.dispose();
 			}
+			// A live reset is not a lost namespace. External owners must delete
+			// normally, detach listeners, then lazily adopt the new generation.
+			if(extension!=null) {
+				extension.snapshot();
+				runtime.invalidateContext();extension.checkInvalidated();
+				var pixels=draw(),differences=0;
+				for(y in 0...64)for(x in 0...96)if(pixels.getPixel32(x,y)!=baseline.getPixel32(x,y))differences++;
+				pixels.dispose();check(differences==0,"Live reset also preserves extended scene pixels");
+				extension.checkRestored();
+			}
 			var remaining = context.resources.native.snapshot();
+			if(extension!=null)remaining=remaining.concat([for(entry in extension.snapshot())entry.object]);
 			runtime.dispose();runtime = null;
 			context.dispose(); // The host/device, not the runtime, owns this context.
+			if(extension!=null)extension.checkDisposed();
 			check(context.resources.native.count == 0, "Normal device disposal releases every native name");
 			for (object in remaining) check(object.id == 0 && object.ptr == null, "Normal disposal invalidates externally held aliases");
 		} catch (error:Dynamic) errors.push(Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
 		// Namespace cleanup must also be safe after a failed assertion/exception.
 		context.resources.abandon();
+		if(extension!=null)extension.abandon();
 		sentinels.abandon();
 		if (!NativeContextOwnershipOracle.restoreHostContext()) errors.push("Cannot restore host context");
 		if (baseline != null) baseline.dispose();
 		GraphaxeRuntime.__setCurrentRuntime(previousRuntime);Window.current = previousWindow;
 		GPUViewGLState.restore(saved);host.invalidateRenderStateCache();
 		return {success:errors.length == 0, assertions:checks, errors:errors, cycles:cycles, reusedNames:reused,
-			physicalContextLoss:cycles == 3, scope:"GX-owned renderer resources; no NanoVG, GXE or native video"};
+			physicalContextLoss:cycles == 3, scope:extension!=null ? extension.scope : "GX-owned renderer resources; no NanoVG, GXE or native video"};
 	}
 }
+
+typedef NativeOwnedName = {object:GLObject,id:Int,type:GLObjectType};
+typedef NativeOwnershipExtension = {
+	var scope:String;
+	function snapshot():Array<NativeOwnedName>;
+	function checkLost():Void;
+	function checkRestored():Void;
+	function checkInvalidated():Void;
+	function checkRendered(pixels:gx.display.BitmapData):Void;
+	function checkDisposed():Void;
+	function abandon():Void;
+};
 
 /** Opt-in fixture only: production native restoration remains gated on external owners. */
 @:access(gx._internal.lime.rendering.GLRenderContext)

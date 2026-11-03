@@ -16,7 +16,7 @@ primitive. It does not select a renderer, allocate storage or issue GL commands.
 - Keep the set alive for that generation. Its references prevent early GC from
   queuing deletions while the resource still belongs to the owner.
 - After normal explicit deletion, remove the wrapper from the set.
-  The renderer's `GLResources` adapter uses `retire()` to remove it and make
+  The renderer's `GLResourceOwner` adapter uses `retire()` to remove it and make
   outstanding aliases inert after the driver deletion succeeds.
 - After the namespace is lost, call `abandon()` **before replacement allocations
   are registered**. It deregisters native finalizers, zeros old wrapper IDs and
@@ -60,7 +60,7 @@ Application-owned capture confirms the host still renders after the probes.
 ## GX renderer integration
 
 All seven allocation/deletion types in `GLRenderContext` now pass through its
-`GLResources` owner, including retained geometry, standalone mesh buffers, probes,
+`GLResourceOwner` owner, including retained geometry, standalone mesh buffers, probes,
 temporary render targets, shader failure cleanup and GX-owned video composition
 surfaces. Borrowed binding snapshots and Lime decoder textures are not adopted.
 The browser adapter inlines the existing GL calls without a native ownership map.
@@ -95,24 +95,74 @@ The final C++ native matrix passes binding ownership 174, lifecycle 31, retireme
 checks including the host's capture pixels. HL compilation succeeds; no new HL
 physical-context-recreation run is claimed. Browser runtime still passes 308,251
 successes with zero errors/failures and one ignored test.
-GXE's real WebGL recovery extension still passes 140 checks. Its Neko recovery,
+GXE's real WebGL recovery extension now passes 158 checks. Its Neko recovery,
 renderer lifecycle, batch-warmup and publication smoke tests pass 140/11/38/144
 checks respectively; these compatibility runs do not certify native 3D recovery.
+
+## GXE 3D integration
+
+`gx.rendering.GLResourceOwner` is now a reusable lower-level public helper instead
+of a private GX renderer implementation type. Allocation/deletion methods inline
+ordinary GL calls on browsers; the native-only `dispose`, `abandon` and `buffers`
+operations manage Lime's wrapper/finalizer hazard. This is explicit ownership,
+not automatic residency or batching policy. Native bulk disposal unbinds a current
+owned program before deletion so a later state snapshot cannot borrow a
+pending-deleted program. Foreign current programs are preserved.
+
+The runtime supplies two non-bubbling lifecycle notifications to external owners:
+
+- `Event.CONTEXT_LOST`: after GPU work is suspended, before backend abandonment
+  and replacement allocations. Listeners may perform CPU-only abandonment, never
+  GL calls or window activation. Repeated loss signals do not redispatch it.
+- `Event.CONTEXT_INVALIDATING`: before a live reset or runtime disposal. Listeners
+  release normally against the owning current context. It is not sent at loss.
+
+Listeners must not suppress delivery to other resource owners. A thrown loss-time
+cleanup error follows the host's existing `contextLoss` error boundary and leaves
+the runtime suspended; restoration is rejected rather than resuming with stale
+handles. This does not certify recovery from failed cleanup.
+
+`Basic3DRenderer` uses the shared owner for shader programs, temporary shader
+objects, cached vertex/index buffers, fallback buffers and instance data. It
+subscribes on adoption, abandons names and cache/budget bookkeeping immediately at
+loss, and rebuilds lazily when its unchanged view redraws. Explicit model-shader
+preparation and automatic warmup refuse lost contexts. Live resets delete storage
+normally, remove subscriptions until readoption, and preserve the CPU staging
+association for memory inspection. Disposal removes subscriptions and preserves
+caller-owned textures/source geometry. Shader-source and program-link exceptions
+retire partial allocations and allow retry.
+
+The C++ `engine_context_ownership` extension passes **6,108 checks** across three
+real WGL namespace replacements, with **91 reused GX/GXE IDs**. It uses the same
+GX fixture/driver, adds visible instanced `Mesh3D` geometry to its offscreen
+`View3D`, verifies nonblank 3D output and exact whole-scene pixel parity, and checks
+GPU storage plus registry identity after GC. It also exercises a live reset with
+an owned program deliberately left current, actual storage deletion, shader
+failure/retry and listener cleanup. Disposing an already-abandoned second renderer
+is checked with GL queries/deletions forbidden, without removing the first
+renderer's subscriptions. The fixture clears the fallback `Window.current`
+while its separate WGL context is active, so explicit warmup cannot accidentally
+activate the application's surviving host context.
+
+Native GXE lifecycle and geometry-residency tests pass **27,701 / 129,120 checks**.
+GX's 5,865/204-check native ownership tests and the renderer/video regression
+matrix still pass, including eight real-file video profiles and host capture.
+GX browser runtime passes **308,269 successes**, zero errors/failures, one ignored
+test, including lifecycle ordering, duplicate loss, live invalidation/disposal and
+failed-cleanup guards. GXE's actual WebGL loss extension also remains passing.
 
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
-1. Give external renderers a loss-time notification, then wire GXE shader and
-   geometry ownership into it before new allocations can register their names.
-2. Implement NanoVG's CPU-only destruction separately: its raw native names do not
+1. Implement NanoVG's CPU-only destruction separately: its raw native names do not
    participate in Lime's wrapper registry. Preserve other live window owners.
-3. Validate producer-owned native video resources without adopting borrowed frame
+2. Validate producer-owned native video resources without adopting borrowed frame
    textures. Current Lime has context-aware decoder texture cleanup; that is not
    a substitute for a recreated-context GX video test.
-4. Extend the physical recreation fixture to include 3D pixel
-   parity and external producers. Only then enable the native loss-time path and
+3. Extend the physical recreation fixture to cover those remaining external
+   producers. Only then enable the native loss-time path and
    coordinate a real sleep/wake run.
 
 Ownership bookkeeping belongs on allocation and retirement paths, not per draw.

@@ -48,6 +48,18 @@ class Event extends emitter.Event
 	/** Dispatched when a runtime root object has been created. */
 	public static inline var ROOT_CREATED:EventType<Event> = "rootCreated";
 
+	/** Runtime-only loss notification. GPU work is already suspended; listeners
+	 * must abandon owned native handles without any GPU calls or window activation.
+	 * Runs before backend abandonment and before replacement allocations.
+	 */
+	public static inline var CONTEXT_LOST:EventType<Event> = "contextLost";
+
+	/** Runtime-only notification before live context invalidation or disposal.
+	 * Release external GPU resources normally while their owning context is usable.
+	 * Not sent for physical loss; use CONTEXT_LOST's CPU-only path there.
+	 */
+	public static inline var CONTEXT_INVALIDATING:EventType<Event> = "contextInvalidating";
+
 	/** Generic triggered or activated control event. */
 	public static inline var TRIGGERED:EventType<Event> = "triggered";
 

@@ -90,6 +90,14 @@ opt-in test subclass; production still uses its native fallback until external
 GXE/NanoVG/video ownership is handled. It does not certify those external owners,
 GPU-only snapshot preservation, driver-reset recovery or sleep/wake behavior.
 
+To include GXE, add its `src` and `tests` classpaths plus
+`-D graphaxe_engine_context_tests` to the same C++ build. This adds
+`engine_context_ownership`, `engine_renderer_lifecycle` and
+`engine_geometry_residency` scenarios without a GX production dependency on GXE.
+The first extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
+shader/buffer recovery, live reset and deletion, failed shader setup/retry and
+listener cleanup. It still excludes NanoVG and native video producers.
+
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text
 pixels. It deliberately keeps the native GL context alive; its JSON explicitly
