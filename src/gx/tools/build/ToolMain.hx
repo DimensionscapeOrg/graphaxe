@@ -21,6 +21,7 @@ import gx.tools.build.internal.PathTools;
 import gx.tools.build.internal.ProfilerCompanionBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder.ProfilerToolBuildReport;
+import gx.tools.build.internal.WindowsTestLaunch;
 import gx.tools.build.internal.ProcessTools;
 import gx.tools.build.internal.ProjectExtractor;
 import gx.tools.build.internal.ProjectProviderDiscovery.DiscoveredProjectProvider;
@@ -481,13 +482,32 @@ class ToolMain
 		// The app reaches the companion over the live link; the companion writes the trace file.
 		if (activeProfiler) Sys.putEnv("GRAPHAXE_PROFILER_URI", "tcp://127.0.0.1:" + readCompanionRpcPort());
 
-		var result = executeLimeCommand("test", resolved, target, passthrough, outputPath, true, true, true, true, textureJobCount);
+		var result = WindowsTestLaunch.applies(target, passthrough, Sys.systemName())
+			? testWindowsExecutable(resolved, target, passthrough, outputPath, textureJobCount)
+			: executeLimeCommand("test", resolved, target, passthrough, outputPath, true, true, true, true, textureJobCount);
 
 		if (activeProfiler && result == 0)
 		{
 			describeProfilerPreparation(ensureProfilerToolCache(), target, getProfilerTracePath(resolved, target), true);
 		}
 		return result;
+	}
+
+	/** Builds with Lime, then starts the executable by its full path; see `WindowsTestLaunch`. */
+	private static function testWindowsExecutable(resolved:ResolvedProject, target:String, passthrough:Array<String>, outputPath:String,
+			textureJobCount:Int):Int
+	{
+		var result = executeLimeCommand("build", resolved, target, passthrough, outputPath, true, true, true, true, textureJobCount);
+		if (result != 0) return result;
+		var executable = getWindowsExecutablePath(resolved);
+		// A `windows.output-directory` override puts it elsewhere; Lime knows where.
+		if (!sys.FileSystem.exists(executable)) return executeLimeCommand("run", resolved, target, passthrough, outputPath, false, false, true, false);
+		return ProcessTools.run(executable, WindowsTestLaunch.appArguments(passthrough), haxe.io.Path.directory(executable));
+	}
+
+	private static function getWindowsExecutablePath(resolved:ResolvedProject):String
+	{
+		return PathTools.join(PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), "windows/bin"), resolved.app.file + ".exe");
 	}
 
 	private static function profileProject(resolved:ResolvedProject, target:String):Int
@@ -530,7 +550,7 @@ class ToolMain
 		return switch (normalizedTarget)
 		{
 			case "windows":
-				var executable = PathTools.join(PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), "windows/bin"), resolved.app.file + ".exe");
+				var executable = getWindowsExecutablePath(resolved);
 				if (!sys.FileSystem.exists(executable))
 				{
 					throw new BuildError("Built Windows executable not found at `" + executable + "`. Run `graphaxe build windows` first.");
