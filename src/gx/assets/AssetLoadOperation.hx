@@ -177,6 +177,8 @@ class AssetLoadOperation
 		var resolvedConcurrency = maxConcurrentLoads > 0 ? maxConcurrentLoads : 1;
 		var inFlight = 0;
 		var finishing = false;
+		// Set while an error leaves `fail`, so the catches around it let it through
+		var escaping = false;
 
 		var fail = function(error:Dynamic):Void
 		{
@@ -184,8 +186,10 @@ class AssetLoadOperation
 			finishing = true;
 			queueActive = false;
 			queue.resize(0);
+			escaping = true;
 			if (onError != null) onError(error);
 			else throw error;
+			escaping = false;
 		};
 		var report = function():Void
 		{
@@ -229,6 +233,8 @@ class AssetLoadOperation
 				}
 				catch (error:Dynamic)
 				{
+					// The queue had already finished, and `fail` ignores errors after that
+					finishing = false;
 					fail(createCallbackError("completion", error, null));
 				}
 			}
@@ -259,6 +265,7 @@ class AssetLoadOperation
 						}
 						catch (error:Dynamic)
 						{
+							if (escaping) throw error;
 							fail(createCallbackError("progress", error, item));
 							return;
 						}
@@ -274,6 +281,8 @@ class AssetLoadOperation
 			}
 			catch (error:Dynamic)
 			{
+				drainingQueue = false;
+				if (escaping) throw error;
 				pendingError = error;
 			}
 
@@ -297,6 +306,7 @@ class AssetLoadOperation
 		}
 		catch (error:Dynamic)
 		{
+			if (escaping) throw error;
 			fail(createCallbackError("startup", error, null));
 		}
 	}
