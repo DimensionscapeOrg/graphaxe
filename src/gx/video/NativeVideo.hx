@@ -3,7 +3,10 @@ package gx.video;
 import gx.audio.SoundTransform;
 import gx.errors.ArgumentError;
 import gx.errors.NotSupportedError;
+import gx.events.Event;
 import gx.math.Matrix;
+import gx.runtime.GraphaxeRuntime;
+import gx.runtime.Window;
 import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoSourceResolver;
 import gx.video._internal.NativeVideoSurfaceKind;
@@ -47,6 +50,8 @@ class NativeVideo
 	private var yView:UInt8Array;
 	private var uvView:UInt8Array;
 	private var orientation = new Matrix();
+	private var resourceRuntime:GraphaxeRuntime;
+	private var recovery:NativeVideoRecoveryState;
 
 	public function new() {}
 	public function dispose():Void unload(true);
@@ -76,12 +81,19 @@ class NativeVideo
 
 	public function play():Void
 	{
+		if (recovery != null) {recovery.playing = true; ended = false; lastError = lastAutoPauseReason = null; return;}
 		if (playback == null) return;
 		ended = false; lastError = null; lastAutoPauseReason = null;
 		applySoundTransform(); playback.play(); readPending = true;
 	}
-	public function pause():Void { if (playback != null) playback.pause(); }
-	public function stop():Void { if (playback != null) playback.stop(); invalidateFrame(); ended = false; }
+	public function pause():Void {
+		if (recovery != null) recovery.playing = false;
+		if (playback != null) playback.pause();
+	}
+	public function stop():Void {
+		if (recovery != null) {recovery.time = 0; recovery.playing = false;}
+		if (playback != null) playback.stop(); invalidateFrame(); ended = false;
+	}
 
 	/** Reopen the Lime-owned audio session after GX resets the shared audio device. */
 	public function recoverAudioDevice():Bool
@@ -93,6 +105,7 @@ class NativeVideo
 
 	public function unload(_dispose:Bool = false):Void
 	{
+		releaseRuntime(); recovery = null;
 		var old = playback;
 		playback = null; source = null;
 		invalidateFrame(); sourceContextGeneration = -1;
@@ -105,11 +118,62 @@ class NativeVideo
 	{
 		var path = source;
 		if (path == null) {format = nextFormat; return;}
-		var time = currentTime, resume = isPlaying, complete = ended;
+		var time = currentTime, resume = isPlaying, complete = ended, owner = resourceRuntime;
 		format = nextFormat;
 		load(path);
+		__adoptRuntime(owner);
 		if (time > 0) currentTime = time;
 		if (resume) play(); else ended = complete;
+	}
+
+	/** One producer session belongs to the runtime where its frames are read. */
+	private function __adoptRuntime(owner:GraphaxeRuntime):Void
+	{
+		if (resourceRuntime == owner) return;
+		if (resourceRuntime != null)
+		{
+			// A live migration releases textures in the old owning window. Loss-time
+			// notifications never activate windows or issue GL calls.
+			var previous = Window.current, oldWindow = resourceRuntime.window;
+			if (!resourceRuntime.contextLost && oldWindow != null) oldWindow.activate(true);
+			try suspendPlayback() catch (error:Dynamic) {
+				if (previous != null) previous.activate(true);
+				throw error;
+			}
+			if (previous != null) previous.activate(true);
+			releaseRuntime();
+		}
+		if (owner == null || owner.getTextureGenerationContext() == null) return;
+		resourceRuntime = owner;
+		owner.addEventListener(Event.CONTEXT_LOST, onContextUnavailable);
+		owner.addEventListener(Event.CONTEXT_INVALIDATING, onContextUnavailable);
+	}
+
+	private function onContextUnavailable(event:Event):Void
+	{
+		if (event.target != resourceRuntime) return;
+		suspendPlayback();
+		releaseRuntime();
+	}
+
+	private function releaseRuntime():Void
+	{
+		if (resourceRuntime == null) return;
+		resourceRuntime.removeEventListener(Event.CONTEXT_LOST, onContextUnavailable);
+		resourceRuntime.removeEventListener(Event.CONTEXT_INVALIDATING, onContextUnavailable);
+		resourceRuntime = null;
+	}
+
+	private function suspendPlayback():Void
+	{
+		if (playback == null) return;
+		recovery = {time:currentTime, playing:isPlaying, duration:duration, width:videoWidth, height:videoHeight};
+		var old = playback;
+		playback = null;
+		invalidateFrame(); sourceContextGeneration = -1;
+		// Lime owns its textures and retires them with its context-aware close.
+		// Do this at notification time, before a replacement can reuse native IDs.
+		old.dispose();
 	}
 
 	private function invalidateFrame():Void
@@ -121,6 +185,7 @@ class NativeVideo
 	private function __updatePlaybackFrame():Void {readPending = true;}
 	private function __ensureContextGeneration(generation:Int):Void
 	{
+		if (recovery != null) reopen(format);
 		if (sourceContextGeneration >= 0 && sourceContextGeneration != generation) reopen(format);
 		sourceContextGeneration = generation;
 	}
@@ -187,20 +252,29 @@ class NativeVideo
 		return false;
 		#end
 	}
-	private function get_currentTime():Float return playback != null ? playback.currentTime / 1000.0 : 0;
+	private function get_currentTime():Float return playback != null ? playback.currentTime / 1000.0 : (recovery != null ? recovery.time : 0);
 	private function set_currentTime(value:Float):Float
 	{
 		if (!Math.isFinite(value) || value < 0) value = 0;
+		if (recovery != null) recovery.time = value;
 		if (playback != null) playback.currentTime = Std.int(value * 1000);
 		invalidateFrame(); ended = false; return value;
 	}
-	private function get_duration():Float return playback != null ? playback.length / 1000.0 : 0;
-	private function get_isPlaying():Bool return playback != null && playback.playing;
-	private function get_videoWidth():Int return playback != null ? playback.displayWidth : sourceTextureWidth;
-	private function get_videoHeight():Int return playback != null ? playback.displayHeight : sourceTextureHeight;
+	private function get_duration():Float return playback != null ? playback.length / 1000.0 : (recovery != null ? recovery.duration : 0);
+	private function get_isPlaying():Bool return playback != null ? playback.playing : (recovery != null && recovery.playing);
+	private function get_videoWidth():Int return playback != null ? playback.displayWidth : (recovery != null ? recovery.width : sourceTextureWidth);
+	private function get_videoHeight():Int return playback != null ? playback.displayHeight : (recovery != null ? recovery.height : sourceTextureHeight);
 	private function get_soundTransform():SoundTransform return transformValue.clone();
 	private function set_soundTransform(value:SoundTransform):SoundTransform
 	{
 		transformValue = value != null ? value.clone() : new SoundTransform(); applySoundTransform(); return value;
 	}
 }
+
+private typedef NativeVideoRecoveryState = {
+	var time:Float;
+	var playing:Bool;
+	var duration:Float;
+	var width:Int;
+	var height:Int;
+};

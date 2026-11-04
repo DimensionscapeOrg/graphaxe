@@ -369,6 +369,9 @@ class Video extends DisplayObject
 	{
 		if (widthValue <= 0.0 || heightValue <= 0.0) return;
 		if (runtime != null) lastKnownRuntime = runtime;
+		#if (cpp || hl)
+		if (nativeVideo != null && runtime != null) nativeVideo.__adoptRuntime(runtime);
+		#end
 		if (projection != null) context.drawProjectedVideo(this, world, projection, worldAlpha, __getRenderBlendMode());
 		else context.drawVideo(this, world, worldAlpha, __getRenderBlendMode());
 	}

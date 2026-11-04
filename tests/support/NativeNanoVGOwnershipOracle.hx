@@ -27,7 +27,8 @@ import lime.graphics.opengl.GL.GLObjectType;
 @:access(gx._internal.lime.rendering.GLRenderContext)
 @:access(lime.graphics.opengl.GLObject)
 @:access(lime._internal.backend.native.NativeCFFI)
-@:headerCode('#include <windows.h>\n#include <GL/gl.h>\n#include "NanoVGBridge.h"')
+@:headerCode('#include "NanoVGBridge.h"')
+@:cppFileCode('#include <windows.h>\n#include <GL/gl.h>')
 class NativeNanoVGOwnershipOracle {
 	public static function run(host:GLRenderContext):Dynamic {
 		var checks = 0, cycles = 0, reused = 0, errors:Array<String> = [];

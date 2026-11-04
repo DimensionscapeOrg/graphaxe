@@ -205,17 +205,57 @@ binding, callback lifecycle, renderer-chain and all eight video profiles remain
 green, including video host-capture pixels. HL compilation succeeds; no new HL
 runtime or physical-recreation coverage is claimed.
 
+## Native video integration
+
+Scene-tree `Video` now associates its `NativeVideo` producer with the drawing
+runtime. Loss/live-invalidation notifications immediately invalidate borrowed
+frames and close the Lime session, before replacement allocations. They do not
+activate windows or adopt/delete decoder-owned textures through GX. The source,
+position, playback intent, natural dimensions and sound transform remain as CPU
+state. The next draw reopens lazily; pause/seek/stop/play during suspension update
+that state without reopening. Explicit unload/disposal clears pending recovery
+and subscriptions. Runtime disposal retires playback but does not take ownership
+of an externally attached source. Detached low-level renderer calls retain the
+existing generation-reopen fallback; their caller supplies the context lifecycle.
+
+The C++ Windows `native_video_ownership` scenario extends the existing physical
+recreation fixture, with bounded waits for asynchronous real-file frames. It
+passes **23,772 checks** across native RGBA textures, CPU RGBA upload, direct YUV
+and GPU composition: **12 actual context replacements**, **282 reused GX/video
+names**, exact whole-scene pixel parity, producer borrowing without finalizer
+adoption, paused position/gain/pan preservation, live reset and external-source
+disposal. An additional 11-check transport case covers playing intent, metadata,
+commands during suspension, muted audio-source reopening and listener cleanup;
+that transport case keeps the context alive and is explicitly labelled as such.
+The pre-fix adapter fails 32 lifecycle checks: frames/sessions remain at loss,
+live invalidation and runtime disposal. That baseline did not demonstrate a
+deleted replacement texture, and is not reported as such.
+
+Native source review also found that Media Foundation's texture-unlock path did
+not check its owning WGL context, unlike its deletion path. Lime commit
+`9b617a837991119cd4dcdd3831074254ffeb18fb` adds that guard. The recreated-context
+and regression tests use its rebuilt Windows64 `lime.ndll`, SHA-256
+`64a0279e04f5b768bc04e6546bd3a7918e6611e6720de50ce9638a155a090730`.
+The local build overrides `STAGEWEBVIEW_PATH` and `NATIVE_DESKTOP_PATH` to their
+current GitHub checkouts; no haxelib registrations were changed. The NanoVG
+fixture's Windows headers are now confined to its C++ translation unit, avoiding
+macro leakage into generated OpenAL headers when the video transport test is linked.
+
+Native renderer/GXE ownership, lifecycle, window-close, NanoVG, binding and
+renderer-chain tests pass again. All eight real-file playback profiles and host
+capture pixels pass. GX browser coverage remains green at 308,315 successes;
+HL compilation succeeds. This is not a perceptual A/V-sync, remote-stream,
+HL-runtime, cross-platform, sleep/wake or audio-device-loss certification.
+
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
-1. Validate producer-owned native video resources without adopting borrowed frame
-   textures. Current Lime has context-aware decoder texture cleanup; that is not
-   a substitute for a recreated-context GX video test.
-2. Extend the physical recreation fixture to cover those remaining external
-   producers. Only then enable the native loss-time path and
-   coordinate a real sleep/wake run.
+1. Combine GXE, NanoVG and native-video producers in one physical recreation
+   scene. Separate passing producer fixtures do not certify their joint lifecycle.
+2. Evaluate native recovery enablement only after that combined pass, with the
+   required Lime guard present. Coordinate a real sleep/wake run separately.
 
 Ownership bookkeeping belongs on allocation and retirement paths, not per draw.
 This mechanism supplies GX's lower-level ownership contract; it imposes no GXE

@@ -114,6 +114,16 @@ clear it. The program/shader reuse plan checks this driver's sequential shared
 namespace allocation; it is not a cross-driver allocation guarantee. Native video,
 sleep/wake, device reset and production recovery enablement remain separate.
 
+`native_video_ownership` extends the physical recreation fixture with actual
+scene-tree playback in all four native render paths, producer texture borrowing,
+reused names, exact pixel recovery, live reset and external-source cleanup. Its
+bounded frame waits do not imply synchronous production decode. A separate
+live-context transport case checks deferred controls, playing intent, metadata,
+muted audio-state reopening and listener cleanup. It requires C++ Windows and
+the matching rebuilt Lime library with its owning-context texture-unlock guard;
+see `docs/rendering/native-context-ownership.md` for the tested commit and hash.
+This does not certify perceptual A/V sync, remote streams or audio-device loss.
+
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
 abandoned open bundles, one generation advance and recovered texture/cache/text
 pixels. It deliberately keeps the native GL context alive; its JSON explicitly

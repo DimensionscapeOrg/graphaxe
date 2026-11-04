@@ -61,6 +61,7 @@ class NativeRendererOwnershipOracle {
 			if(extendScene!=null)extension=extendScene(runtime,root,check);
 			target = new RenderTexture(runtime, 96, 64, true, false, 1);
 			function draw():gx.display.BitmapData {
+				if (extension != null && extension.prepareDraw != null) extension.prepareDraw();
 				runtime.renderToTexture(target, root, null, 1, true, 0x112233, 1);
 				return context.captureRenderTarget(target.renderTarget);
 			}
@@ -82,6 +83,8 @@ class NativeRendererOwnershipOracle {
 				var generation = context.getTextureGeneration();
 				var old = [for (object in context.resources.native.snapshot()) {object:object, id:object.id, type:context.resources.native.typeOf(object)}];
 				if(extension!=null)old=old.concat(extension.snapshot());
+				var names = [for (entry in old) {id:entry.id, type:entry.type}];
+				if (extension != null && extension.producerNames != null) names = names.concat(extension.producerNames());
 				check(old.length > 8 && mesh._standaloneHandle.vertexBuffer != null, "Real renderer allocations are owned, including standalone geometry");
 				check(NativeContextOwnershipOracle.destroyContext(), "Actual renderer context destroyed");
 				runtime.suspendContext();runtime.suspendContext();
@@ -96,7 +99,7 @@ class NativeRendererOwnershipOracle {
 				// caches and GC must never delete any of these unrelated new objects.
 				for (type in types) {
 					var limit = 128;
-					for (entry in old) if (entry.type == type && entry.id > limit) limit = entry.id;
+					for (entry in names) if (entry.type == type && entry.id > limit) limit = entry.id;
 					var id = 0;
 					for (_ in 0...8192) {
 						id = NativeContextOwnershipOracle.createRaw(type);
@@ -111,7 +114,7 @@ class NativeRendererOwnershipOracle {
 							case VERTEX_ARRAY_OBJECT: GL.bindVertexArray(object);
 							default:
 						}
-						for (entry in old) if (entry.type == type && entry.id == id) reused++;
+						for (entry in names) if (entry.type == type && entry.id == id) reused++;
 					}
 					if (id == 0 || id <= limit) throw "Could not reserve replacement sentinel names";
 				}
@@ -172,6 +175,8 @@ class NativeRendererOwnershipOracle {
 typedef NativeOwnedName = {object:GLObject,id:Int,type:GLObjectType};
 typedef NativeOwnershipExtension = {
 	var scope:String;
+	@:optional function prepareDraw():Void;
+	@:optional function producerNames():Array<{id:Int, type:GLObjectType}>;
 	function snapshot():Array<NativeOwnedName>;
 	function checkLost():Void;
 	function checkRestored():Void;
