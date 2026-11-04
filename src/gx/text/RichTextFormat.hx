@@ -1,7 +1,6 @@
 package gx.text;
 
 import StringTools;
-import gx.errors.LookupError;
 import gx.text.Font;
 import gx.text.extensions.format.TextFormatExtensionKey;
 import gx.text.extensions.format.TextFormatExtensionValues;
@@ -419,17 +418,28 @@ class RichTextFormat extends TextFormat {
 		}
 
 		var resolvedState = _createResolvedState(resolvedFontName, resolvedSize, resolvedBold, resolvedItalic);
-		_resolvedStateByKey.set(cacheKey, resolvedState);
+		// A source that fell back may resolve once its library is registered: only real resolutions are cached
+		if (!resolvedState.fellBack) _resolvedStateByKey.set(cacheKey, resolvedState);
 		return resolvedState;
 	}
 
+	private static var _warnedMissingSources:Map<String, Bool>;
+
 	private static function _createResolvedState(resolvedFontName:String, resolvedSize:Int, resolvedBold:Bool, resolvedItalic:Bool):TextFormatResolvedState {
 		var resolvedFont:Font = Font.resolveFontRequest(resolvedFontName, resolvedBold, resolvedItalic);
+		var fellBack = false;
 		if (resolvedFont == null) {
+			// A format names a face it wants; when that face isn't there the text still has to draw. Say so once and
+			// draw in the fallback face rather than failing whoever built the format.
 			if (Font.isExplicitFontSource(resolvedFontName)) {
-				throw new LookupError('Font source "${resolvedFontName}" is not available');
+				if (_warnedMissingSources == null) _warnedMissingSources = [];
+				if (!_warnedMissingSources.exists(resolvedFontName)) {
+					_warnedMissingSources.set(resolvedFontName, true);
+					haxe.Log.trace('Font source "${resolvedFontName}" is not available; drawing with the fallback font', null);
+				}
 			}
 			resolvedFont = Font.resolveFallbackFont(resolvedFontName);
+			fellBack = true;
 		}
 
 		var resolvedFontCacheKey:String = resolvedFont != null ? @:privateAccess resolvedFont._cacheKey : resolvedFontName;
@@ -446,7 +456,7 @@ class RichTextFormat extends TextFormat {
 		}
 		#end
 
-		return new TextFormatResolvedState(
+		var state = new TextFormatResolvedState(
 			resolvedFont,
 			resolvedFont != null ? @:privateAccess resolvedFont._sourceKind : null,
 			resolvedFont != null ? @:privateAccess resolvedFont._usesCompiledFontMetricsSource : false,
@@ -454,6 +464,8 @@ class RichTextFormat extends TextFormat {
 			ascent,
 			descent
 		);
+		state.fellBack = fellBack;
+		return state;
 	}
 
 	private static inline function _resolveFontValue(value:String, fallback:RichTextFormat):String {
@@ -551,6 +563,8 @@ private final class TextFormatResolvedState {
 	public var resolvedFontCacheKey:String;
 	public var lineAscent:Float;
 	public var lineDescent:Float;
+	/** The requested face was missing and this is the fallback. **/
+	public var fellBack:Bool = false;
 
 	public function new(font:Font, fontSourceKind:String, usesCompiledFontMetricsSource:Bool, resolvedFontCacheKey:String, lineAscent:Float, lineDescent:Float) {
 		this.font = font;

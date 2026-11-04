@@ -78,6 +78,33 @@ class GraphaxeApplication extends Application
 
 	public override function onWindowCreate():Void
 	{
+		// The app starts once lime's preloader is done, as lime promises its applications: the asset libraries the
+		// project manifest names (embedded fonts among them) are registered then. Starting earlier left
+		// `lime.utils.Assets` lookups racing the preloader.
+		if (preloader != null && !preloader.complete)
+		{
+			if (!waitingForPreloader)
+			{
+				waitingForPreloader = true;
+				preloader.onComplete.add(startAfterPreload, true);
+			}
+			return;
+		}
+		startGraphaxe();
+	}
+
+	private var waitingForPreloader:Bool = false;
+	private var preloadAbandoned:Bool = false;
+
+	private function startAfterPreload():Void
+	{
+		waitingForPreloader = false;
+		if (preloadAbandoned || window == null || runtime != null) return;
+		startGraphaxe();
+	}
+
+	private function startGraphaxe():Void
+	{
 		try
 		{
 			root = resolveRoot();
@@ -729,6 +756,8 @@ class GraphaxeApplication extends Application
 
 	private function disposeGraphaxe():Void
 	{
+		// A window closed while the preloader was still running never starts the app
+		preloadAbandoned = true;
 		if (runtimeWindow != null && (runtime != null || device != null)) runtimeWindow.activate(true);
 		if (framePacer != null)
 		{

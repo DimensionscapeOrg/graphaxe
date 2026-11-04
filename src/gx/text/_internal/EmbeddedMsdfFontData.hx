@@ -12,6 +12,12 @@ final class EmbeddedMsdfFontData
 	private static var _loadedByFontAssetId:Map<String, EmbeddedMsdfFontData> = [];
 	private static var _missingFontAssetIds:Map<String, Bool> = [];
 
+	/** Lets ids that were missing be looked up again, after an asset library was registered or loaded. **/
+	public static function forgetMissing():Void
+	{
+		_missingFontAssetIds = [];
+	}
+
 	public static function resolve(fontAssetId:String):EmbeddedMsdfFontData
 	{
 		if (fontAssetId == null || fontAssetId.length == 0) return null;

@@ -625,12 +625,18 @@ final class Font{
     }
 
     private static function ensureRegisteredFonts():Void {
-        if (_registeredFontsByName != null) {
+        if (_registeredFontsByName == null) {
+            _registeredFontsByName = [];
+            _registeredFontsByAssetId = [];
+            _assetFontsStale = true;
+            // A library registered or loaded later (lime's preloader, a library loaded at runtime) brings fonts the
+            // first scan could not see: rescan then, and forget lookups that missed or fell back meanwhile.
+            Assets.onChange.add(_onAssetLibrariesChanged);
+        }
+        if (!_assetFontsStale) {
             return;
         }
-
-        _registeredFontsByName = [];
-        _registeredFontsByAssetId = [];
+        _assetFontsStale = false;
 
         var assetIds:Array<String> = Assets.list(AssetType.FONT);
         if (assetIds == null) {
@@ -638,6 +644,10 @@ final class Font{
         }
 
         for (assetId in assetIds) {
+            if (_registeredFontsByAssetId.exists(assetId)) {
+                continue;
+            }
+
             var assetFont:Font = _loadAssetFont(assetId);
             if (assetFont == null) {
                 continue;
@@ -646,6 +656,14 @@ final class Font{
             var canonicalFont:Font = _registerNamedFont(_registeredFontsByName, assetFont);
             _registeredFontsByAssetId.set(assetId, canonicalFont);
         }
+    }
+
+    private static var _assetFontsStale:Bool = false;
+
+    private static function _onAssetLibrariesChanged():Void {
+        _assetFontsStale = true;
+        EmbeddedMsdfFontData.forgetMissing();
+        _clearResolvedFontRequestCache();
     }
 
     private static function ensureSystemFonts():Void {

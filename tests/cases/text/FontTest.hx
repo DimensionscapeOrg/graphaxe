@@ -2,7 +2,6 @@ package cases.text;
 
 import gx.text.Font;
 import gx.text.RichTextFormat;
-import gx.errors.LookupError;
 import utest.Assert;
 import utest.Test;
 
@@ -31,30 +30,35 @@ class FontTest extends Test
 	public function testMissingExplicitSourceIsNeverCachedAsFallback():Void
 	{
 		var originalRequests = Font._resolvedFontRequests;
+		var originalRegistered = Font._registeredFontsByName;
+		var originalSystem = Font._systemFontsByName;
+		var fallback = new Font();
+		fallback.setupSynthetic(Font.FONT_TYPE_DEVICE, "test", "Graphaxe Test Fallback", Font.FONT_STYLE_REGULAR, false, "test|fallback", null);
 		try
 		{
 			Font._resolvedFontRequests = [];
+			Font._registeredFontsByName = ["graphaxe test fallback" => fallback];
+			Font._systemFontsByName = [];
 			var source = "assets/fonts/graphaxe-missing-test.ttf";
 			Assert.isNull(Font.resolve(source));
 			Assert.equals(0, Lambda.count(Font._resolvedFontRequests));
-			var failedClearly = false;
-			try
-			{
-				new RichTextFormat(source, 14);
-			}
-			catch (error:LookupError)
-			{
-				failedClearly = true;
-			}
-			Assert.isTrue(failedClearly);
+			// The format still builds, on the fallback face, and neither the font request nor the format state is
+			// cached, so the source resolves once its library is registered
+			var format = new RichTextFormat(source, 14);
+			Assert.notNull(format);
 			Assert.equals(0, Lambda.count(Font._resolvedFontRequests));
+			Assert.isFalse(@:privateAccess RichTextFormat._resolvedStateByKey.exists(source + "|14|b0|i0"));
 		}
 		catch (error:Dynamic)
 		{
 			Font._resolvedFontRequests = originalRequests;
+			Font._registeredFontsByName = originalRegistered;
+			Font._systemFontsByName = originalSystem;
 			throw error;
 		}
 		Font._resolvedFontRequests = originalRequests;
+		Font._registeredFontsByName = originalRegistered;
+		Font._systemFontsByName = originalSystem;
 	}
 
 	public function testDefaultFormatKeepsHistoricDefaultFamily():Void
