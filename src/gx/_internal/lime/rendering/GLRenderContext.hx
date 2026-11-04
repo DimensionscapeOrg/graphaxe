@@ -201,6 +201,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var currentViewportY:Int = 0;
 	private var currentIndexCapacity:Int = 0;
 	private var currentFramebuffer:GLFramebuffer;
+	/**
+	 * The default framebuffer of the window this context presents, read once when the
+	 * context initializes. It is null (0) on desktop and fixed for the context's lifetime
+	 * elsewhere, so unlike other borrowed bindings it is safe to keep.
+	 */
+	private var windowFramebuffer:GLFramebuffer;
+	private var windowFramebufferKnown:Bool = false;
 	private var currentMaskDrawMode:Bool = false;
 	private var currentRenderTargetHandle:RenderTargetHandle;
 	private var currentVertexCapacity:Int = 0;
@@ -1189,7 +1196,14 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		activeSecondarySelectorBuffer = null;
 		activeParticleInstanceBuffer = null;
 		activeIndexBuffer = null;
-		currentFramebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+		if (target == null && windowFramebufferKnown)
+		{
+			// Bind, don't read back: reading GL state waits for every command queued before
+			// it, which stalled frames 150-270 ms behind startup uploads and GPU load.
+			GL.bindFramebuffer(GL.FRAMEBUFFER, windowFramebuffer);
+			currentFramebuffer = windowFramebuffer;
+		}
+		else currentFramebuffer = GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
 		currentMaskDrawMode = false;
 		currentBlendMode = null;
 		currentProgramBinding = null;
@@ -4338,6 +4352,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			return;
 		}
 
+		// A context Graphaxe presents to its own window draws frames into that window's
+		// default framebuffer, which is bound now, before any work is queued. A context
+		// embedded in another renderer (no native window) draws wherever the host binds.
+		windowFramebufferKnown = nativeWindow != null;
+		windowFramebuffer = windowFramebufferKnown ? GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING) : null;
 		resolveContextBackendInfo();
 		resolveBlockUploadSupport();
 		resolveBlendEquationSupport();
