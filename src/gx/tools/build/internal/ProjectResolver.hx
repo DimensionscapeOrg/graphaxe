@@ -132,6 +132,31 @@ class ProjectResolver
 		return results;
 	}
 
+	/**
+		Checks that every asset root exists. This runs when the build prepares assets, after the prebuild hooks, not when
+		the project resolves: a prebuild hook may be what creates an asset root (generated or cooked content), so a fresh
+		checkout must still build.
+	**/
+	public static function validateAssetSources(resolved:ResolvedProject):Void
+	{
+		for (asset in resolved.assets)
+		{
+			if (asset.catalogMode == AssetCatalogMode.MANIFEST)
+			{
+				var manifestSourceAbsolute = PathTools.toAbsolute(resolved.cwd, asset.source);
+				if (!FileSystem.exists(manifestSourceAbsolute) || !FileSystem.isDirectory(manifestSourceAbsolute))
+				{
+					throw new BuildError("Manifest-backed asset roots must point at an existing directory. `" + asset.source + "` did not resolve to a directory.");
+				}
+			}
+			if (asset.packaging == AssetPackaging.EXTERNAL) continue;
+			if (!FileSystem.exists(PathTools.toAbsolute(resolved.cwd, asset.source)))
+			{
+				throw new BuildError("Missing asset path `" + asset.source + "` in Graphaxe project config.");
+			}
+		}
+	}
+
 	private static function validate(resolved:ResolvedProject):Void
 	{
 		for (source in resolved.sources)
@@ -149,19 +174,6 @@ class ProjectResolver
 			if (asset.catalogMode == AssetCatalogMode.MANIFEST && asset.packaging == AssetPackaging.EXTERNAL)
 			{
 				throw new BuildError("Manifest-backed asset roots do not support `AssetPackaging.EXTERNAL`. Use `embed` or `copy` instead.");
-			}
-			if (asset.catalogMode == AssetCatalogMode.MANIFEST)
-			{
-				var manifestSourceAbsolute = PathTools.toAbsolute(resolved.cwd, asset.source);
-				if (!FileSystem.exists(manifestSourceAbsolute) || !FileSystem.isDirectory(manifestSourceAbsolute))
-				{
-					throw new BuildError("Manifest-backed asset roots must point at an existing directory. `" + asset.source + "` did not resolve to a directory.");
-				}
-			}
-			if (asset.packaging == AssetPackaging.EXTERNAL) continue;
-			if (!FileSystem.exists(PathTools.toAbsolute(resolved.cwd, asset.source)))
-			{
-				throw new BuildError("Missing asset path `" + asset.source + "` in Graphaxe project config.");
 			}
 		}
 

@@ -330,6 +330,8 @@ class ToolMain
 			?includePackedVariants:Bool = true, ?verbose:Bool = true, ?cliDefineNames:Array<String>, ?prepareAssets:Bool = true,
 			?textureJobCount:Int = 1):String
 	{
+		// Prebuild hooks have run by now and may have created asset roots
+		ProjectResolver.validateAssetSources(resolved);
 		return withAssetPreparationLock(resolved.cwd, function()
 		{
 			if (prepareAssets)
