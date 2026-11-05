@@ -234,6 +234,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var filteredQuadVertices:Float32Array;
 	private var filterMatrixScratch:Float32Array;
 	private var nativeFloatUploadScratch:Float32Array;
+	// arrayLayerInfoForSingle's reused descriptor and layer selectors
+	private var singleArrayInfo:BatchTextureInfo;
+	private var singleArraySelectors:Float32Array;
 	private var nativeUInt16UploadScratch:UInt16Array;
 	private var indexBuffer:GLBuffer;
 	private var canonicalQuadIndexBuffer:GLBuffer;
@@ -2971,6 +2974,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		ensureInitialized();
 		var resolvedTextureInfo = textureInfo != null ? textureInfo : BatchTextureInfo.single(null);
 		var sdfMaterial:SDFMaterial = material != null && material.isSdfMaterial() ? cast material : null;
+		if (sdfMaterial == null) resolvedTextureInfo = arrayLayerInfoForSingle(resolvedTextureInfo, vertexCount);
 		var shaderMaterial:ShaderMaterial = material != null && material.isShaderMaterial() ? cast material : null;
 		var vertexFormat = material != null ? material.getVertexFormat() : VertexDataFormat.STANDARD;
 		if (!vertexFormat.isStandard() && shaderMaterial == null)
@@ -3004,6 +3008,34 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			default:
 				drawSingleTextureBatch(vertices, vertexCount, indices, indexCount, blendMode, resolvedTextureInfo.texture, quadCount, useCanonicalQuadIndices, samplerState);
 		}
+	}
+
+	/**
+		A single-texture batch whose texture is a texture-array member samples its array layer when the member has no 2D
+		copy of its own. Batches start single and switch to array sampling only when a second texture joins, so a lone draw
+		of a member (a shader-effect image, say) would otherwise upload the same pixels again as a 2D texture that then
+		stays resident beside the array. Batches with source-sampling data, and retained-frame capture, keep the 2D path.
+	**/
+	private function arrayLayerInfoForSingle(info:BatchTextureInfo, vertexCount:Int):BatchTextureInfo
+	{
+		if (info.mode != TextureBatchMode.SINGLE || info.samplingData != null || captureRetainedFrame) return info;
+		var texture = info.texture;
+		var data = texture != null ? texture.data : null;
+		if (data == null || data.arrayFamily == null || data.arrayFamilyLayer < 0 || data.isRenderTarget()) return info;
+		if (textureHandles.get(data) != null || !supportsTextureArrays()) return info;
+		var arrayHandle = textureArrayHandles.get(data.arrayFamily);
+		if (arrayHandle != null && arrayHandle.preparation != null) return info;
+		if (singleArraySelectors == null || singleArraySelectors.length < vertexCount)
+		{
+			singleArraySelectors = new Float32Array(Std.int(Math.max(vertexCount, singleArraySelectors != null ? singleArraySelectors.length * 2 : 256)));
+		}
+		var layer:Float = data.arrayFamilyLayer;
+		for (i in 0...vertexCount) singleArraySelectors[i] = layer;
+		if (singleArrayInfo == null) singleArrayInfo = BatchTextureInfo.textureArray(null, null, 0);
+		singleArrayInfo.arrayFamily = data.arrayFamily;
+		singleArrayInfo.selectorData = singleArraySelectors;
+		singleArrayInfo.selectorCount = vertexCount;
+		return singleArrayInfo;
 	}
 
 	private inline function hasDistanceFieldTextureInfo(textureInfo:BatchTextureInfo):Bool
