@@ -63,7 +63,9 @@ class NativeRendererOwnershipOracle {
 			function draw():gx.display.BitmapData {
 				if (extension != null && extension.prepareDraw != null) extension.prepareDraw();
 				runtime.renderToTexture(target, root, null, 1, true, 0x112233, 1);
-				return context.captureRenderTarget(target.renderTarget);
+				var pixels = context.captureRenderTarget(target.renderTarget);
+				if (extension != null && extension.afterDraw != null) extension.afterDraw(pixels);
+				return pixels;
 			}
 			baseline = draw();
 			if(extension!=null)extension.checkRendered(baseline);
@@ -98,14 +100,19 @@ class NativeRendererOwnershipOracle {
 				// Occupy old GX names in the new context. Retiring aliases, restoring
 				// caches and GC must never delete any of these unrelated new objects.
 				for (type in types) {
+					if (type == SHADER) continue; // Programs/shaders share a numeric namespace.
 					var limit = 128;
-					for (entry in names) if (entry.type == type && entry.id > limit) limit = entry.id;
+					for (entry in names) if ((entry.type == type || (type == PROGRAM && entry.type == SHADER)) && entry.id > limit) limit = entry.id;
 					var id = 0;
 					for (_ in 0...8192) {
-						id = NativeContextOwnershipOracle.createRaw(type);
+						var allocationType = type, expectedId = id + 1;
+						if (type == PROGRAM) for (entry in names)
+							if (entry.id == expectedId && entry.type == SHADER) allocationType = SHADER;
+						id = NativeContextOwnershipOracle.createRaw(allocationType);
+						if (type == PROGRAM && id != expectedId) throw "Driver did not reuse the shared program/shader namespace sequentially";
 						if (id == 0 || id > limit) break;
-						if (NativeContextOwnershipOracle.registered(id, type) != null) continue;
-						var object = GLObject.fromInt(type, id);sentinels.native.add(type, object);
+						if (NativeContextOwnershipOracle.registered(id, allocationType) != null) continue;
+						var object = GLObject.fromInt(allocationType, id);sentinels.native.add(allocationType, object);
 						switch (type) {
 							case BUFFER: GL.bindBuffer(GL.ARRAY_BUFFER, object);
 							case TEXTURE: GL.bindTexture(GL.TEXTURE_2D, object);
@@ -114,7 +121,7 @@ class NativeRendererOwnershipOracle {
 							case VERTEX_ARRAY_OBJECT: GL.bindVertexArray(object);
 							default:
 						}
-						for (entry in names) if (entry.type == type && entry.id == id) reused++;
+						for (entry in names) if (entry.type == allocationType && entry.id == id) reused++;
 					}
 					if (id == 0 || id <= limit) throw "Could not reserve replacement sentinel names";
 				}
@@ -176,6 +183,7 @@ typedef NativeOwnedName = {object:GLObject,id:Int,type:GLObjectType};
 typedef NativeOwnershipExtension = {
 	var scope:String;
 	@:optional function prepareDraw():Void;
+	@:optional function afterDraw(pixels:gx.display.BitmapData):Void;
 	@:optional function producerNames():Array<{id:Int, type:GLObjectType}>;
 	function snapshot():Array<NativeOwnedName>;
 	function checkLost():Void;

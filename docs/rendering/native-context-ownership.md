@@ -247,15 +247,60 @@ capture pixels pass. GX browser coverage remains green at 308,315 successes;
 HL compilation succeeds. This is not a perceptual A/V-sync, remote-stream,
 HL-runtime, cross-platform, sleep/wake or audio-device-loss certification.
 
+## Combined producer validation
+
+`engine_combined_recovery` composes the existing GXE and native-video extensions
+in GX's physical recreation fixture, without a second WGL driver or production
+renderer path. One 96x64 scene contains normal textures, source-cached 2D content,
+glyph text, standalone mesh buffers, four textured/instanced `Mesh3D` nodes in an
+unchanged offscreen `View3D`, a NanoVG Canvas, two generated Button skins (atlas
+and paged-atlas themes), and real native video. The video extension accepts a
+test layout rather than overlapping the 3D view.
+
+The C++ Windows run passes **26,063 checks**: four video paths, **12 actual WGL
+context replacements**, **598 reused GX/GXE/NanoVG/video names**, exact whole-scene
+pixel recovery, ordinary live reset, listener cleanup and explicit disposal.
+After each restore/reset, the video clock advances and another real frame is
+decoded before the fixture pauses/seeks back to its deterministic comparison
+position. Baseline and first-restored scene captures are made by the application;
+the native-RGBA PNGs are byte-identical. The normal host still draws its PASS
+frame afterward. Theme cache checks confirm actual atlas/paged backings, not
+fallback skins. No ship artwork or game/server state is used.
+
+The shared allocator now respects GL's combined program/shader namespace when
+forcing reuse, including NanoVG's raw shader names. This is a driver-checked
+fixture assumption, not a production allocation policy. The other resource
+types retain their independent namespaces. An intentionally hidden-Canvas
+control fails **12 whole-scene pixel checks** while the other producers recover;
+it hides presentation only, without manufacturing invalid GPU handles.
+
+The rerun matrix passes: native primitive ownership 204, GX renderer ownership
+5,859, GXE 3D ownership 6,102, renderer lifecycle 27,701, geometry residency
+129,120, window close 24, NanoVG 2,947, native video 23,748, binding 174, live-context
+callbacks 31 and renderer chain 2,094 checks. Ownership fixture totals changed
+with the corrected shared-namespace allocation plan. All eight real-file playback
+profiles and host video pixels remain passing. GX browser coverage passes
+308,321 successes, zero errors/failures, one ignored test; the GXE WebGL recovery
+extension passes 160. HL compilation succeeds; the combined native fixture is
+C++ Windows only. The matching Lime library/guard provenance above is unchanged.
+
+No production renderer change was required by this combined pass. The private
+native abandonment path passes the integration gate on the tested Windows/driver
+and Lime build. That does not establish a safe default for older Lime binaries,
+other native platforms, arbitrary external GL producers, remote streams, real
+driver resets or sleep/wake. The fixture recreates isolated contexts on the
+window DC, not the SDL host's own window/context.
+
 ## Integration still required
 
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
-1. Combine GXE, NanoVG and native-video producers in one physical recreation
-   scene. Separate passing producer fixtures do not certify their joint lifecycle.
-2. Evaluate native recovery enablement only after that combined pass, with the
-   required Lime guard present. Coordinate a real sleep/wake run separately.
+1. Roll out native recovery only with a verified dependency contract for Lime's
+   required guard; do not silently enable it for older native binaries.
+2. Validate the real primary/secondary host lifecycle and coordinate sleep/wake
+   before broadening the default. Driver reset and other native platforms remain
+   separate validation targets.
 
 Ownership bookkeeping belongs on allocation and retirement paths, not per draw.
 This mechanism supplies GX's lower-level ownership contract; it imposes no GXE

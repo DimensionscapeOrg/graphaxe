@@ -94,6 +94,16 @@ To include GXE, add its `src` and `tests` classpaths plus
 `-D graphaxe_engine_context_tests` to the same C++ build. This adds
 `engine_window_close`, `engine_context_ownership`, `engine_renderer_lifecycle` and
 `engine_geometry_residency` scenarios without a GX production dependency on GXE.
+It also adds `engine_combined_recovery`: one scene with GX/GXE meshes, text,
+NanoVG Canvas, generated atlas/paged-atlas Button skins and video in all four
+native paths. It checks three actual replacements per path, whole-scene pixels,
+live reset, cleanup and continued frame decoding. `combined-<mode>-baseline.png`
+and `combined-<mode>-restored.png` are application-owned scene captures.
+`GRAPHAXE_COMBINED_HIDE_CANVAS=1` is an opt-in negative control that hides the
+Canvas for each first recovered frame and must fail pixel parity; clear it for
+normal runs. Program/shader name reuse follows the driver's checked shared
+namespace allocation plan. This does not replace SDL host, sleep/wake or
+cross-platform recovery validation.
 `engine_context_ownership` extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
 shader/buffer recovery, live reset and deletion, failed shader setup/retry and
 listener cleanup. It still excludes NanoVG and native video producers.
