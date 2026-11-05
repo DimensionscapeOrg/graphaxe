@@ -247,7 +247,9 @@ final class GraphaxeTextRenderer {
 	private var _deviceAligned:Bool = true;
 	private var _deviceOriginX:Float = 0.0;
 	private var _deviceOriginY:Float = 0.0;
-	private var _devicePlacementKey:String = "1|0|0|1|1";
+	// The placement last drawn, as compared by setDevicePlacement: the origin's fraction in 1/64 pixels
+	private var _devicePlacementFractionX:Int = 0;
+	private var _devicePlacementFractionY:Int = 0;
 	private var _gridFitType:gx.text.GridFitType = gx.text.GridFitType.PIXEL;
 	private var _deviceScaleX:Float = 1.0;
 	private var _deviceScaleY:Float = 1.0;
@@ -393,12 +395,15 @@ final class GraphaxeTextRenderer {
 		var fractionX:Float = aligned ? _devicePixelFraction(originX * scaleX) : 0.0;
 		var fractionY:Float = aligned ? _devicePixelFraction(originY * scaleY) : 0.0;
 		// changes are judged to 1/64 pixel, so that rounding noise is not a move; placement uses the exact fraction
-		var key:String = (aligned ? "1|" : "0|") + Math.round(fractionX * 64.0) % 64 + "|" + Math.round(fractionY * 64.0) % 64 + "|" + scaleX + "|" + scaleY;
-		if (key == _devicePlacementKey) {
+		// compared field by field: this runs for every text field on every render, so it must not allocate
+		var keyX:Int = Math.round(fractionX * 64.0) % 64, keyY:Int = Math.round(fractionY * 64.0) % 64;
+		if (aligned == _deviceAligned && keyX == _devicePlacementFractionX && keyY == _devicePlacementFractionY && scaleX == _deviceScaleX
+			&& scaleY == _deviceScaleY) {
 			return false;
 		}
 
-		_devicePlacementKey = key;
+		_devicePlacementFractionX = keyX;
+		_devicePlacementFractionY = keyY;
 		_deviceAligned = aligned;
 		_deviceOriginX = fractionX;
 		_deviceOriginY = fractionY;

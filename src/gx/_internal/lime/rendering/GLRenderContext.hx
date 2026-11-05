@@ -6010,7 +6010,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	private function resolveNativeFloatUploadData(source:Float32Array, floatCount:Int):Float32Array
 	{
-		if (source == null || floatCount <= 0 || source.length == floatCount)
+		// The upload names its byte size and the native pointer starts at the view's offset, so a longer source uploads
+		// as it is: copying it into a scratch sized to each count allocated on most draws
+		if (source == null || floatCount <= 0 || source.length >= floatCount)
 		{
 			return source;
 		}
@@ -6030,7 +6032,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	private function resolveNativeUInt16UploadData(source:UInt16Array, count:Int):UInt16Array
 	{
-		if (source == null || count <= 0 || source.length == count)
+		// As resolveNativeFloatUploadData: the upload's explicit size reads only the first `count` values
+		if (source == null || count <= 0 || source.length >= count)
 		{
 			return source;
 		}
