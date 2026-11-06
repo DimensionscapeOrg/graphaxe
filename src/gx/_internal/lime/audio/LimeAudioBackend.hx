@@ -58,6 +58,38 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		return handle;
 	}
 
+	public function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
+	{
+		var buffer:AudioBuffer = data != null && Std.isOfType(data.nativeData, AudioBuffer) ? cast data.nativeData : null;
+		if (buffer == null || buffer.data == null || buffer.channels <= 0) return 0;
+		var bytes:lime.utils.UInt8Array = buffer.data;
+		var channels = buffer.channels;
+		var sampleBytes = buffer.bitsPerSample >> 3;
+		if (sampleBytes != 1 && sampleBytes != 2 && sampleBytes != 4) return 0;
+		var frameBytes = channels * sampleBytes;
+		var available = Std.int(bytes.length / frameBytes) - startFrame;
+		var frames = frameCount < available ? frameCount : available;
+		if (frames <= 0) return 0;
+		var limit = Std.int(out.length / channels);
+		if (frames > limit) frames = limit;
+		var offset = startFrame * frameBytes;
+		var n = frames * channels;
+		for (i in 0...n)
+		{
+			var o = offset + i * sampleBytes;
+			out[i] = switch (sampleBytes)
+			{
+				// 8-bit PCM is unsigned, 16-bit signed little-endian, 32-bit IEEE float
+				case 1: (bytes[o] - 128) / 128.0;
+				case 2:
+					var v = bytes[o] | (bytes[o + 1] << 8);
+					(v >= 32768 ? v - 65536 : v) / 32768.0;
+				default: haxe.io.FPHelper.i32ToFloat(bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24));
+			}
+		}
+		return frames;
+	}
+
 	public function disposeClip(data:AudioClipData):Void
 	{
 		if (data != null)

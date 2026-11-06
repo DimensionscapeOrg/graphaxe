@@ -10,6 +10,8 @@ interface AudioBackend
 	function createVoice(data:AudioClipData, options:PlaybackOptions, onComplete:Void->Void):AudioVoiceHandle;
 	function disposeClip(data:AudioClipData):Void;
 	function loadClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void;
+	/** Copies up to `frameCount` decoded frames from `startFrame` into `out` (see `Sound.readFrames`); returns the frames read. */
+	function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int;
 	function setDistanceModel(value:AudioDistanceModel):Void;
 	function setDopplerFactor(value:Float):Void;
 	function setListener(listener:AudioListener):Void;

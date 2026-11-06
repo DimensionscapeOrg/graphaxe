@@ -92,6 +92,22 @@ class Sound implements ISound
 		return engine.play(this, options);
 	}
 
+	/**
+	 * Copies decoded sample frames into `out` for analysis (visualizers, level meters): up to `frameCount` frames from
+	 * `startFrame`, interleaved by channel and scaled to -1..1. Nothing is allocated, so it can run every frame.
+	 *
+	 * @param startFrame First frame to read; a frame holds one sample per channel.
+	 * @param frameCount Frames wanted; `out` must hold at least `frameCount * channels` values.
+	 * @param out Destination for the interleaved samples.
+	 * @return The frames copied: fewer near the end, and `0` when the decoded samples are not available (streamed or
+	 *         browser-decoded sounds, or a disposed sound).
+	 */
+	public function readFrames(startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
+	{
+		if (__data == null || loadBackend == null || frameCount <= 0 || startFrame < 0) return 0;
+		return loadBackend.readFrames(__data, startFrame, frameCount, out);
+	}
+
 	function get_channels():Int
 	{
 		return __data != null ? __data.channels : 0;

@@ -45,6 +45,24 @@ class SoundPlaybackTest extends Test
 		engine.dispose();
 	}
 
+	public function testReadFramesCopiesInterleavedSamplesUntilTheEnd():Void
+	{
+		var backend = new FakePlaybackBackend();
+		var engine = new AudioEngine(backend);
+		var sound = loadSound(engine, "assets/sfx/beep.ogg");
+		var out = new haxe.ds.Vector<Float>(8);
+
+		Assert.equals(2, sound.readFrames(1, 4, out));
+		Assert.floatEquals(0.2, out[0]);
+		Assert.floatEquals(0.5, out[3]);
+		Assert.equals(0, sound.readFrames(3, 4, out));
+		Assert.equals(0, sound.readFrames(-1, 4, out));
+
+		sound.dispose();
+		Assert.equals(0, sound.readFrames(0, 2, out));
+		engine.dispose();
+	}
+
 	public function testSoundChannelStateAndCompletionFlowThroughAudioVoicePlayback():Void
 	{
 		var backend = new FakePlaybackBackend();
@@ -232,6 +250,15 @@ private class FakePlaybackBackend implements AudioBackend
 	public function disposeClip(data:AudioClipData):Void
 	{
 		disposedClip = data;
+	}
+
+	/** Pretends three stereo frames are decoded, each sample its own index. */
+	public function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
+	{
+		var frames = Std.int(Math.min(frameCount, 3 - startFrame));
+		if (frames <= 0) return 0;
+		for (i in 0...frames * 2) out[i] = (startFrame * 2 + i) / 10;
+		return frames;
 	}
 
 	public function loadClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void

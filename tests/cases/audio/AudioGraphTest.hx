@@ -129,6 +129,11 @@ private class FakeAudioBackend implements AudioBackend
 	{
 	}
 
+	public function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
+	{
+		return 0;
+	}
+
 	public function loadClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
 	{
 		onError("Unexpected clip load in fake backend.");
