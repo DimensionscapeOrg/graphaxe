@@ -27,6 +27,13 @@ class PlaybackOptions
 	public var spatial:Bool = false;
 	/** Start offset in seconds. */
 	public var startTime:Float = 0.0;
+	/**
+	 * Start of the part of the sound to play, in seconds; used when `rangeEnd` is after it. Playback ends, or loops back
+	 * to `rangeStart`, at `rangeEnd`. Positions stay in the whole sound's time.
+	 */
+	public var rangeStart:Float = 0.0;
+	/** End of the part of the sound to play, in seconds, or `0` to play to the end. */
+	public var rangeEnd:Float = 0.0;
 	/** Volume multiplier. */
 	public var volume:Float = 1.0;
 	/** Spatial X coordinate. */
@@ -74,6 +81,18 @@ class PlaybackOptions
 	public function from(startTime:Float):PlaybackOptions
 	{
 		this.startTime = startTime;
+		return this;
+	}
+
+	/**
+	 * Plays only `start` to `end` seconds of the sound, starting at `start`: loops repeat that range. Positions stay in
+	 * the whole sound's time.
+	 */
+	public function withRange(start:Float, end:Float):PlaybackOptions
+	{
+		rangeStart = start > 0.0 ? start : 0.0;
+		rangeEnd = end;
+		startTime = rangeStart;
 		return this;
 	}
 
@@ -138,6 +157,8 @@ class PlaybackOptions
 		rolloffFactor = other.rolloffFactor;
 		spatial = other.spatial;
 		startTime = other.startTime;
+		rangeStart = other.rangeStart;
+		rangeEnd = other.rangeEnd;
 		volume = other.volume;
 		x = other.x;
 		y = other.y;
@@ -157,6 +178,8 @@ class PlaybackOptions
 		rolloffFactor = 1.0;
 		spatial = false;
 		startTime = 0.0;
+		rangeStart = 0.0;
+		rangeEnd = 0.0;
 		volume = 1.0;
 		x = 0.0;
 		y = 0.0;

@@ -123,6 +123,26 @@ class AudioEngine
 		}, onError != null ? onError : function(_:Dynamic) {});
 	}
 
+	/**
+	 * Loads a sound for streamed playback: it is decoded a little at a time while it plays instead of all at once, so
+	 * a long track (music, a song) costs a few buffers of memory rather than its whole decoded length. Each voice reads
+	 * the file on its own. Short effects that play often are better loaded fully with `load()`. Where the backend
+	 * cannot stream the file it is loaded fully, and `Sound.streaming` is `false`.
+	 */
+	public function stream(path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
+	{
+		if (disposed)
+		{
+			if (onError != null) onError("AudioEngine has been disposed");
+			return;
+		}
+
+		backend.streamClip(path, function(data)
+		{
+			if (onComplete != null) onComplete(new Sound(this, backend, data));
+		}, onError != null ? onError : function(_:Dynamic) {});
+	}
+
 	/** Alias for `load()`. */
 	public function loadSound(path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
 	{

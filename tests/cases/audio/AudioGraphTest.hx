@@ -139,6 +139,11 @@ private class FakeAudioBackend implements AudioBackend
 		onError("Unexpected clip load in fake backend.");
 	}
 
+	public function streamClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
+	{
+		onError("Unexpected clip stream in fake backend.");
+	}
+
 	public function setDistanceModel(value:AudioDistanceModel):Void
 	{
 		lastDistanceModel = value;

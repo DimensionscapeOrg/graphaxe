@@ -49,6 +49,15 @@ class Sound implements ISound
 		resolved.load(path, onComplete, onError);
 	}
 
+	/**
+	 * Loads a sound for streamed playback (see `AudioEngine.stream`) using the supplied engine or the shared engine.
+	 */
+	public static function stream(path:String, onComplete:Sound->Void, ?onError:Dynamic->Void, ?engine:AudioEngine):Void
+	{
+		var resolved = engine != null ? engine : AudioEngine.shared;
+		resolved.stream(path, onComplete, onError);
+	}
+
 	/** @inheritDoc */
 	public function dispose():Void
 	{

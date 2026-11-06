@@ -217,6 +217,62 @@ class SoundPlaybackTest extends Test
 		engine.dispose();
 	}
 
+	public function testStreamedSoundsLoadThroughTheBackendsStreamPath():Void
+	{
+		var backend = new FakePlaybackBackend();
+		var engine = new AudioEngine(backend);
+		var streamed:Sound = null;
+		Sound.stream("songs/long-Inst.ogg", function(sound:Sound):Void
+		{
+			streamed = sound;
+		}, null, engine);
+
+		Assert.notNull(streamed);
+		Assert.equals(0, backend.loadedPaths.length);
+		Assert.equals("songs/long-Inst.ogg", backend.streamedPaths[0]);
+		Assert.isTrue(streamed.streaming);
+		Assert.floatEquals(180.0, streamed.length);
+		Assert.equals("songs/long-Inst.ogg", streamed.path);
+
+		var loaded = loadSound(engine, "assets/sfx/beep.ogg");
+		Assert.isFalse(loaded.streaming);
+		Assert.equals(1, backend.streamedPaths.length);
+
+		engine.dispose();
+	}
+
+	public function testRangesReachTheBackendAndSurviveDeviceRecovery():Void
+	{
+		var backend = new FakePlaybackBackend();
+		var engine = new AudioEngine(backend);
+		var sound = loadSound(engine, "assets/sfx/beep.ogg");
+		var options = new PlaybackOptions().withRange(0.25, 1.0).withLoops(-1);
+
+		Assert.floatEquals(0.25, options.startTime);
+		Assert.floatEquals(0.25, options.clone().rangeStart);
+		Assert.floatEquals(1.0, options.clone().rangeEnd);
+
+		var voice = sound.playWith(options);
+		Assert.notNull(voice);
+		Assert.floatEquals(0.25, backend.lastRangeStart);
+		Assert.floatEquals(1.0, backend.lastRangeEnd);
+		Assert.floatEquals(0.25, backend.lastStartTime);
+
+		backend.lastHandle.position = 0.6;
+		@:privateAccess engine.__prepareVoicesForDeviceRecovery();
+		@:privateAccess engine.__restoreAfterDeviceRecovery();
+		Assert.equals(2, backend.voiceCount);
+		Assert.floatEquals(0.25, backend.lastRangeStart);
+		Assert.floatEquals(1.0, backend.lastRangeEnd);
+		Assert.floatEquals(0.6, backend.lastStartTime);
+
+		options.reset();
+		Assert.floatEquals(0.0, options.rangeStart);
+		Assert.floatEquals(0.0, options.rangeEnd);
+
+		engine.dispose();
+	}
+
 	private static function loadSound(engine:AudioEngine, path:String):Sound
 	{
 		var loaded:Sound = null;
@@ -235,6 +291,11 @@ private class FakePlaybackBackend implements AudioBackend
 	public var disposedClip:AudioClipData = null;
 	public var lastHandle:FakeVoiceHandle = null;
 	public var loadedPaths:Array<String> = [];
+	public var streamedPaths:Array<String> = [];
+	public var lastRangeStart:Float = -1.0;
+	public var lastRangeEnd:Float = -1.0;
+	public var lastStartTime:Float = -1.0;
+	public var voiceCount:Int = 0;
 
 	public function new()
 	{
@@ -243,8 +304,18 @@ private class FakePlaybackBackend implements AudioBackend
 
 	public function createVoice(data:AudioClipData, options:PlaybackOptions, onComplete:Void->Void):AudioVoiceHandle
 	{
+		lastRangeStart = options.rangeStart;
+		lastRangeEnd = options.rangeEnd;
+		lastStartTime = options.startTime;
+		voiceCount++;
 		lastHandle = new FakeVoiceHandle(options.startTime, onComplete);
 		return lastHandle;
+	}
+
+	public function streamClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
+	{
+		streamedPaths.push(path);
+		onComplete(new AudioClipData(null, 180.0, 44100, 2, 16, path, true));
 	}
 
 	public function disposeClip(data:AudioClipData):Void

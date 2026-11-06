@@ -164,6 +164,11 @@ private class MixerFakePlaybackBackend implements AudioBackend
 		else onError("Unknown shared clip: " + path);
 	}
 
+	public function streamClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
+	{
+		loadClip(path, onComplete, onError);
+	}
+
 	public function setDistanceModel(value:AudioDistanceModel):Void {}
 	public function setDopplerFactor(value:Float):Void {}
 	public function setListener(listener:gx.audio.AudioListener):Void {}

@@ -45,10 +45,14 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	public function createVoice(data:AudioClipData, options:PlaybackOptions, onComplete:Void->Void):AudioVoiceHandle
 	{
 		var buffer:AudioBuffer = cast data.nativeData;
-		var source = new AudioSource(buffer);
+		// A range plays as the source's offset and length, which lime loops and streams within
+		var ranged = options.rangeEnd > options.rangeStart;
+		var source = ranged ? new AudioSource(buffer, Std.int(options.rangeStart * 1000), Std.int((options.rangeEnd - options.rangeStart) * 1000))
+			: new AudioSource(buffer);
 		source.loops = options.loops >= 0 ? options.loops : 0;
-		var handle = new LimeAudioVoiceHandle(this, source, onComplete, options.startTime);
-		if (options.startTime > 0.0) handle.position = options.startTime;
+		var handle = new LimeAudioVoiceHandle(this, source, onComplete, options.startTime, ranged ? options.rangeStart : 0.0,
+			ranged ? options.rangeEnd - options.rangeStart : 0.0);
+		if (options.startTime > (ranged ? options.rangeStart : 0.0)) handle.position = options.startTime;
 		handle.gain = options.gain;
 		handle.loops = options.loops;
 		handle.pitch = options.pitch;
@@ -109,6 +113,27 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			var buffer:AudioBuffer = cast clip.nativeData;
 			LimeOpenALAudioTools.invalidateBufferHandle(buffer);
 		}
+	}
+
+	public function streamClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
+	{
+		#if (sys && lime_cffi)
+		// Lime streams from a file (SDL_sound, else libvorbis) and falls back to decoding it all; an embedded asset has
+		// no file to stream from, so it loads as usual
+		var resolvedPath = resolveFilePath(path);
+		if (resolvedPath != null && sys.FileSystem.exists(resolvedPath))
+		{
+			var buffer = try AudioBuffer.fromFileStream(resolvedPath) catch (error:Dynamic)
+			{
+				onError(error);
+				return;
+			}
+			if (buffer != null) onComplete(createClipData(buffer, path));
+			else onError(new AssetError("Could not stream sound `" + path + "`."));
+			return;
+		}
+		#end
+		loadClip(path, onComplete, onError);
 	}
 
 	public function loadClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void

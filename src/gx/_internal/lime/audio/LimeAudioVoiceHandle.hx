@@ -29,6 +29,9 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 	private var maxDistanceValue:Float = 10000.0;
 	private var panValue:Float = 0.0;
 	private var pitchValue:Float = 1.0;
+	// The part of the sound played, as the source's offset and length (seconds); a zero length is the whole sound
+	private var rangeLength:Float = 0.0;
+	private var rangeStart:Float = 0.0;
 	private var referenceDistanceValue:Float = 1.0;
 	private var rolloffFactorValue:Float = 1.0;
 	private var sourceBuffer:AudioBuffer;
@@ -38,9 +41,12 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 	private var yValue:Float = 0.0;
 	private var zValue:Float = 0.0;
 
-	public function new(backend:LimeAudioBackend, source:AudioSource, completedCallback:Void->Void, startPosition:Float = 0.0)
+	public function new(backend:LimeAudioBackend, source:AudioSource, completedCallback:Void->Void, startPosition:Float = 0.0, rangeStart:Float = 0.0,
+			rangeLength:Float = 0.0)
 	{
 		this.backend = backend;
+		this.rangeStart = rangeStart;
+		this.rangeLength = rangeLength;
 		this.source = source;
 		this.sourceBuffer = source != null ? source.buffer : null;
 		this.loopStartPositionValue = startPosition > 0.0 ? startPosition : 0.0;
@@ -136,13 +142,14 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 	function get_position():Float
 	{
 		if (source == null) return 0.0;
-		return source.currentTime / MILLISECONDS_PER_SECOND;
+		// lime counts from the range's start; positions are in the whole sound's time
+		return rangeStart + source.currentTime / MILLISECONDS_PER_SECOND;
 	}
 
 	function set_position(value:Float):Float
 	{
-		if (value < 0.0) value = 0.0;
-		if (source != null) source.currentTime = Std.int(value * MILLISECONDS_PER_SECOND);
+		if (value < rangeStart) value = rangeStart;
+		if (source != null) source.currentTime = Std.int((value - rangeStart) * MILLISECONDS_PER_SECOND);
 		return value;
 	}
 
@@ -212,12 +219,14 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 			source.dispose();
 		}
 
-		source = new AudioSource(sourceBuffer);
+		source = rangeLength > 0.0 ? new AudioSource(sourceBuffer, Std.int(rangeStart * MILLISECONDS_PER_SECOND), Std.int(rangeLength * MILLISECONDS_PER_SECOND))
+			: new AudioSource(sourceBuffer);
 		source.loops = 0;
 		source.onComplete.add(source_onComplete);
 		source.gain = gainValue;
 		source.pitch = pitchValue;
-		if (loopStartPositionValue > 0.0) source.currentTime = Std.int(loopStartPositionValue * MILLISECONDS_PER_SECOND);
+		// a range loops from its start; otherwise loops restart where playback started
+		if (rangeLength <= 0.0 && loopStartPositionValue > 0.0) source.currentTime = Std.int(loopStartPositionValue * MILLISECONDS_PER_SECOND);
 		source.play();
 		applySpatialState();
 		return true;

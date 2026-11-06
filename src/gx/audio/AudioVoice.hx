@@ -43,6 +43,8 @@ class AudioVoice extends SoundChannel
 	private var maxDistanceValue:Float;
 	private var panValue:Float;
 	private var pitchValue:Float;
+	private var rangeEnd:Float;
+	private var rangeStart:Float;
 	private var recoveryPrepared:Bool = false;
 	private var recoveryResumePlaying:Bool = false;
 	private var recoveryResumePosition:Float = 0.0;
@@ -82,6 +84,8 @@ class AudioVoice extends SoundChannel
 		this.soundTransformValue.volume = volumeValue;
 		this.soundTransformValue.pan = panValue;
 		this.lastPosition = options.startTime;
+		this.rangeStart = options.rangeStart;
+		this.rangeEnd = options.rangeEnd;
 	}
 
 	override function __applySoundTransform(value:SoundTransform):Void
@@ -468,6 +472,8 @@ class AudioVoice extends SoundChannel
 		options.rolloffFactor = rolloffFactorValue;
 		options.spatial = spatialValue;
 		options.startTime = resumePosition;
+		options.rangeStart = rangeStart;
+		options.rangeEnd = rangeEnd;
 		options.volume = volumeValue;
 		options.x = xValue;
 		options.y = yValue;
