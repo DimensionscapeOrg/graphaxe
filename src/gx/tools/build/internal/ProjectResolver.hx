@@ -135,12 +135,14 @@ class ProjectResolver
 	/**
 		Checks that every asset root exists. This runs when the build prepares assets, after the prebuild hooks, not when
 		the project resolves: a prebuild hook may be what creates an asset root (generated or cooked content), so a fresh
-		checkout must still build.
+		checkout must still build. Assets whose condition is off for this build (`activeTokens`) are not checked: an
+		`unless` rule's root needn't exist in the builds that leave it out.
 	**/
-	public static function validateAssetSources(resolved:ResolvedProject):Void
+	public static function validateAssetSources(resolved:ResolvedProject, ?activeTokens:Map<String, Bool>):Void
 	{
 		for (asset in resolved.assets)
 		{
+			if (activeTokens != null && !BuildCondition.isActive(asset.condition, activeTokens)) continue;
 			if (asset.catalogMode == AssetCatalogMode.MANIFEST)
 			{
 				var manifestSourceAbsolute = PathTools.toAbsolute(resolved.cwd, asset.source);

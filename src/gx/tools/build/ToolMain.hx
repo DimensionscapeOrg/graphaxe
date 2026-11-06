@@ -331,7 +331,7 @@ class ToolMain
 			?textureJobCount:Int = 1):String
 	{
 		// Prebuild hooks have run by now and may have created asset roots
-		ProjectResolver.validateAssetSources(resolved);
+		ProjectResolver.validateAssetSources(resolved, resolved.buildActiveTokens(target, cliDefineNames));
 		return withAssetPreparationLock(resolved.cwd, function()
 		{
 			if (prepareAssets)
