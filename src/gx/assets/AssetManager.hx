@@ -1166,6 +1166,20 @@ class AssetManager
 	}
 
 	/**
+	 * Loads a sound for streamed playback (see `AudioEngine.stream`) and caches it as `name`, or does not cache it when
+	 * `name` is `null`.
+	 */
+	public function streamSound(name:Null<String>, path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
+	{
+		var resolvedEngine = audioEngine != null ? audioEngine : AudioEngine.shared;
+		resolvedEngine.stream(path, function(sound)
+		{
+			if (name != null) sounds.set(name, sound);
+			if (onComplete != null) onComplete(sound);
+		}, onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	/**
 	 * Loads and caches a fully loaded `Sound` instance.
 	 */
 	public function loadLoadedSound(name:String, path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
@@ -1390,7 +1404,12 @@ class AssetManager
 			case AssetKind.TEXTURE:
 				loadTextureEntry(entry, resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
 			case AssetKind.SOUND:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
+				if (entry.cacheHint == AssetCacheHint.STREAM || resident.cacheHint == AssetCacheHint.STREAM)
+				{
+					streamSound(policy == AssetLoadPolicy.BYPASS_CACHE ? null : resident.logicalPath, resident.runtimePath,
+						function(value) onComplete(policy == AssetLoadPolicy.BYPASS_CACHE ? resolveLoadedValue(entry, value) : getCachedEntryValue(entry)), onError);
+				}
+				else if (policy == AssetLoadPolicy.BYPASS_CACHE)
 				{
 					if (backend == null) throw new AssetError("Asset backend not configured.");
 					backend.loadSound(resident.runtimePath, function(value)
