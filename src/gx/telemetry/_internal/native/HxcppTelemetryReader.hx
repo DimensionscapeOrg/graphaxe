@@ -56,31 +56,34 @@ class HxcppTelemetryReader
 	public function stashAndRead(threadId:Int):Bool
 	{
 		untyped __global__.__hxcpp_hxt_stash_telemetry();
-		return readDump(threadId);
+		// Stored here, not in the native code: the generated stores carry the write barriers hxcpp's incremental
+		// collector needs. Stored natively into a reader it had already marked, the arrays were freed in use.
+		names = [];
+		samples = [];
+		stacks = [];
+		allocations = [];
+		gcTimeUs = 0;
+		gcOverheadUs = 0;
+		return readDump(threadId, names, samples, stacks, allocations);
 	}
 
+	/** Fills the arrays from the dump; false when there is none. */
 	@:functionCode('
 		TelemetryFrame* frame = __hxcpp_hxt_dump_telemetry(threadId);
-		this->names = ::Array_obj< ::String >::__new(0, 0);
-		this->samples = ::Array_obj< int >::__new(0, 0);
-		this->stacks = ::Array_obj< int >::__new(0, 0);
-		this->allocations = ::Array_obj< int >::__new(0, 0);
-		this->gcTimeUs = 0;
-		this->gcOverheadUs = 0;
 		if (frame == 0) return false;
 		this->gcTimeUs = frame->gctime;
 		this->gcOverheadUs = frame->gcoverhead;
 		if (frame->names != 0)
 		{
 			int count = (int)frame->names->size();
-			for (int i = 0; i < count; i++) this->names->push(::String::create(frame->names->at(i)));
+			for (int i = 0; i < count; i++) names->push(::String::create(frame->names->at(i)));
 		}
-		gxCopyInts(frame->samples, this->samples);
-		gxCopyInts(frame->stacks, this->stacks);
-		gxCopyInts(frame->allocation_data, this->allocations);
+		gxCopyInts(frame->samples, samples);
+		gxCopyInts(frame->stacks, stacks);
+		gxCopyInts(frame->allocation_data, allocations);
 		return true;
 	')
-	private function readDump(threadId:Int):Bool
+	private function readDump(threadId:Int, names:Array<String>, samples:Array<Int>, stacks:Array<Int>, allocations:Array<Int>):Bool
 	{
 		return false;
 	}
