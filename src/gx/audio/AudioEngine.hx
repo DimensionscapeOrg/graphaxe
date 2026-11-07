@@ -150,6 +150,15 @@ class AudioEngine
 	}
 
 	/**
+	 * Every engine created and not yet disposed: each runtime's, the shared one and any an app made itself. The array
+	 * is a copy.
+	 */
+	public static function getEngines():Array<AudioEngine>
+	{
+		return liveEngines.copy();
+	}
+
+	/**
 	 * The voices this engine is playing or holding paused, in no particular order: for tools and debug overlays that
 	 * list what is sounding. A voice leaves the list when it stops or completes. The array is a copy, so changing it
 	 * changes nothing.

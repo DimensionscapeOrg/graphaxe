@@ -141,7 +141,9 @@ class SoundPlaybackTest extends Test
 
 		music.stop();
 		Assert.equals(0, engine.getVoices().length);
+		Assert.isTrue(AudioEngine.getEngines().indexOf(engine) >= 0);
 		engine.dispose();
+		Assert.equals(-1, AudioEngine.getEngines().indexOf(engine));
 	}
 
 	public function testAudioVoiceRefreshesHandleFromSpatialAndGroupState():Void
