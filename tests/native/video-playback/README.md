@@ -104,6 +104,10 @@ Canvas for each first recovered frame and must fail pixel parity; clear it for
 normal runs. Program/shader name reuse follows the driver's checked shared
 namespace allocation plan. This does not replace SDL host, sleep/wake or
 cross-platform recovery validation.
+GXE's separate `tests/native/sdl-host-recovery.hxml` now covers actual primary/
+secondary SDL context replacement and native close calls; its accompanying guide
+describes the opt-in Lime hook and injected-notification boundaries. It does not
+use this runner's isolated WGL driver or enable production native recovery.
 `engine_context_ownership` extends GX's native recreation fixture with real `View3D`/`Mesh3D` output,
 shader/buffer recovery, live reset and deletion, failed shader setup/retry and
 listener cleanup. It still excludes NanoVG and native video producers.

@@ -293,14 +293,48 @@ window DC, not the SDL host's own window/context.
 
 ## Integration still required
 
+### Actual SDL host validation (2026-11-07)
+
+GXE's opt-in `EngineSdlHostRecoveryMain` now passes **222 checks** through a real
+primary GraphaxeApplication window and a secondary gx.runtime.Window: three
+whole-share-group losses, **six actual SDL GL context destructions/recreations**,
+exact texture/cache/text/NanoVG/3D scene pixels, one generation advance per loss,
+and actual secondary/primary native close calls. The primary keeps rendering
+after the secondary closes. These are not isolated WGL contexts on a borrowed DC.
+
+The live-window/close control passes 12 checks without destroying any context.
+Omitting only the secondary loss callback produces 29 expected errors and stops
+before any replacement allocation. No overlapping numeric owned names occurred
+on this driver; the fixture records overlaps rather than reserving names to hide
+them. This does not certify collision handling on other drivers.
+
+Lime's `LIME_CONTEXT_RECOVERY_TESTS` build flag exposes a test-only primitive that
+uses SDLWindow's own context storage and creation routine. Its isolated ndll was
+built from Lime `3f43c1b56` plus the test-hook changes, SHA-256
+`74C979B96C11DEF88FCD2B09DA85D870DE2D3201AB7DAB1102F65C47A1E78924`.
+The installed ndll was not replaced (its hash remained
+`4A8F3C11C283E221B16CFE9B55F484986C82A67C431DD91C24AA530ADEA7E499`).
+See GXE's `tests/native/sdl-host-recovery.md` for reproduction.
+
+The fixture still uses a private test adapter for native abandonment and injects
+notifications into the real host listeners. It reconstructs Lime's Haxe context
+wrappers itself: Lime's ordinary native reset handler currently clears them at
+loss but dispatches restore without rebuilding them. Automatic host restoration
+therefore remains an integration requirement, not a tested production feature.
+This pass destroys all contexts in the shared group. Losing just one SDL context
+while shared storage survives needs a separate retirement/recovery policy; it
+cannot be assumed equivalent to whole-group namespace loss. Multiwindow native
+video, actual sleep/wake and driver-reset detection are not certified here.
+
 The primitive is deliberately not yet used to enable native
 `GLRenderContext.abandonContext()`. Its restore-time fallback is unchanged.
 
 1. Roll out native recovery only with a verified dependency contract for Lime's
    required guard; do not silently enable it for older native binaries.
-2. Validate the real primary/secondary host lifecycle and coordinate sleep/wake
-   before broadening the default. Driver reset and other native platforms remain
-   separate validation targets.
+2. Complete automatic Lime context-wrapper restoration and distinguish whole-group
+   loss from one-window loss with surviving shared storage. The injected real-SDL
+   primary/secondary path above is now validated; coordinate sleep/wake before
+   broadening the default. Driver reset and other native platforms remain separate.
 
 Ownership bookkeeping belongs on allocation and retirement paths, not per draw.
 This mechanism supplies GX's lower-level ownership contract; it imposes no GXE
