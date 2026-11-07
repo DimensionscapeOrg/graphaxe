@@ -149,6 +149,16 @@ class AudioEngine
 		load(path, onComplete, onError);
 	}
 
+	/**
+	 * The voices this engine is playing or holding paused, in no particular order: for tools and debug overlays that
+	 * list what is sounding. A voice leaves the list when it stops or completes. The array is a copy, so changing it
+	 * changes nothing.
+	 */
+	public function getVoices():Array<AudioVoice>
+	{
+		return activeVoices.copy();
+	}
+
 	/** Plays a sound through the `soundEffects` group. */
 	public function playEffect(sound:Sound, ?options:PlaybackOptions):AudioVoice
 	{

@@ -118,6 +118,32 @@ class SoundPlaybackTest extends Test
 		engine.dispose();
 	}
 
+	public function testGetVoicesListsPlayingAndPausedVoicesUntilTheyEnd():Void
+	{
+		var backend = new FakePlaybackBackend();
+		var engine = new AudioEngine(backend);
+		var sound = loadSound(engine, "assets/sfx/beep.ogg");
+		var music = engine.playMusic(sound);
+		var effect = engine.playEffect(sound);
+		var voices = engine.getVoices();
+
+		Assert.equals(2, voices.length);
+		Assert.isTrue(voices.indexOf(music) >= 0 && voices.indexOf(effect) >= 0);
+		voices.pop();
+		Assert.equals(2, engine.getVoices().length);
+
+		music.pause();
+		Assert.equals(2, engine.getVoices().length);
+		effect.stop();
+		Assert.equals(1, engine.getVoices().length);
+		Assert.equals(music, engine.getVoices()[0]);
+		Assert.equals(engine.music, engine.getVoices()[0].group);
+
+		music.stop();
+		Assert.equals(0, engine.getVoices().length);
+		engine.dispose();
+	}
+
 	public function testAudioVoiceRefreshesHandleFromSpatialAndGroupState():Void
 	{
 		var backend = new FakePlaybackBackend();
