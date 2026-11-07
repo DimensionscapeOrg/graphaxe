@@ -22,6 +22,17 @@ class CompressedTextureData
 	public var totalBytes(default, null):Int;
 	/** Native width in pixels. */
 	public var width(default, null):Int;
+	/** Whether every level's encoded bytes are held in memory (see `releaseBytes`). */
+	public var bytesResident(get, never):Bool;
+	/** Whether `releaseBytes` can drop the encoded bytes, because a reloader can read them again. */
+	public var reloadable(get, never):Bool;
+	/**
+	 * Drop the encoded bytes once the payload is on the GPU (when it is `reloadable`): render contexts reload them
+	 * through the reloader when they need them again, after a context loss for example.
+	 */
+	public var releaseAfterUpload:Bool = false;
+
+	private var reloader:Void->Null<CompressedTextureData>;
 
 	/**
 	 * Creates compressed texture metadata.
@@ -48,6 +59,61 @@ class CompressedTextureData
 			totalBytes += level.bytes.length;
 		}
 	}
+
+	/**
+	 * Sets how the encoded bytes are read again after `releaseBytes`: `reloader` returns a fresh parse of the same
+	 * source, or `null` when it cannot. It must return synchronously.
+	 */
+	public function setReloader(reloader:Void->Null<CompressedTextureData>):Void
+	{
+		this.reloader = reloader;
+	}
+
+	/**
+	 * Drops every level's encoded bytes, keeping the format, sizes and byte lengths. Only a `reloadable` payload can
+	 * release them: `ensureBytes` reads them again.
+	 *
+	 * @return `true` if the bytes were released.
+	 */
+	public function releaseBytes():Bool
+	{
+		if (reloader == null) return false;
+		for (level in levels) if (level != null) level.__setBytes(null);
+		return true;
+	}
+
+	/**
+	 * Makes sure every level's encoded bytes are in memory, reloading them after `releaseBytes`.
+	 *
+	 * @return `false` if they were released and could not be read again, or the source no longer matches.
+	 */
+	public function ensureBytes():Bool
+	{
+		if (get_bytesResident()) return true;
+		if (reloader == null) return false;
+		var fresh = try reloader() catch (_:Dynamic) null;
+		if (fresh == null || fresh.family != family || fresh.internalFormat != internalFormat || fresh.width != width || fresh.height != height
+			|| fresh.levels.length != levels.length) return false;
+		for (i in 0...levels.length)
+		{
+			var level = levels[i], source = fresh.levels[i];
+			if (level == null) continue;
+			if (source == null || source.bytes == null || source.bytes.length != level.byteLength) return false;
+		}
+		for (i in 0...levels.length) if (levels[i] != null) levels[i].__setBytes(fresh.levels[i].bytes);
+		return true;
+	}
+
+	function get_bytesResident():Bool
+	{
+		for (level in levels) if (level != null && level.bytes == null && level.byteLength > 0) return false;
+		return true;
+	}
+
+	inline function get_reloadable():Bool
+	{
+		return reloader != null;
+	}
 }
 
 /**
@@ -55,8 +121,10 @@ class CompressedTextureData
  */
 class CompressedTextureLevel
 {
-	/** Encoded level bytes. */
+	/** Encoded level bytes, or `null` while the payload has released them. */
 	public var bytes(default, null):Bytes;
+	/** Length of the encoded bytes, held or released. */
+	public var byteLength(default, null):Int;
 	/** Native height in pixels. */
 	public var height(default, null):Int;
 	/** Native width in pixels. */
@@ -74,5 +142,12 @@ class CompressedTextureLevel
 		this.width = width;
 		this.height = height;
 		this.bytes = bytes;
+		this.byteLength = bytes != null ? bytes.length : 0;
+	}
+
+	@:allow(gx.textures.CompressedTextureData)
+	private function __setBytes(value:Bytes):Void
+	{
+		bytes = value;
 	}
 }

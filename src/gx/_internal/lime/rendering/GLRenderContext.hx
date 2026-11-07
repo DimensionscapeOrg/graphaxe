@@ -945,6 +945,12 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			releaseTextureArrayHandle(family);handle=null;
 		}
 		if(handle==null || handle.preparationStoragePending) {
+			// a staged plan reads the members' encoded bytes as it goes, so released ones come back first
+			for(i in 0...family.layerCount) {
+				var member=family.getTextureDataAt(i);
+				if(member!=null && member.compressed!=null && !member.compressed.ensureBytes())
+					throw new RenderError("Compressed texture `"+member.compressed.sourcePath+"` released its bytes and could not read them again.");
+			}
 			Profile.begin(ZONE_ARRAY_ALLOCATION);
 			var step:gx.textures.TextureArrayPreparationStep;
 			try step=allocatePreparedTextureArray(family,maxUploadBytes,deadline,handle)
@@ -6191,6 +6197,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				{
 					throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
 				}
+				if (!payload.ensureBytes()) throw new RenderError("Compressed texture `" + payload.sourcePath + "` released its bytes and could not read them again.");
 
 				configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
 				for (levelIndex in 0...payload.levels.length)
@@ -6223,6 +6230,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			textureHandles.set(data, handle);
 			textureMemory.set(handle,0,data.isCompressed() ? data.compressed.totalBytes : estimateTextureBytes(data.width,data.height,data.usesMipMapping()));
 			textureUploadCount++;
+			if (data.compressed != null && data.compressed.releaseAfterUpload) data.compressed.releaseBytes();
 			return handle;
 		} catch (error:Dynamic) {
 			if (handle != null) {
@@ -6259,6 +6267,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			{
 				throw new RenderError("Compressed texture family `" + (payload != null ? payload.family : "unknown") + "` is not supported by the active GL context.");
 			}
+			if (!payload.ensureBytes()) throw new RenderError("Compressed texture `" + payload.sourcePath + "` released its bytes and could not read them again.");
 
 			configureCompressedMipRange(GL.TEXTURE_2D,payload.levels.length);
 			for (levelIndex in 0...payload.levels.length)
@@ -6494,6 +6503,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		{
 			throw new RenderError("Compressed texture array family `" + family.id + "` contains incompatible member formats.");
 		}
+		if (!payload.ensureBytes()) throw new RenderError("Compressed texture `" + payload.sourcePath + "` released its bytes and could not read them again.");
 
 		bindTexture0(arrayTexture, false, GL.TEXTURE_2D_ARRAY);
 		GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
@@ -6504,6 +6514,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			glCompressedTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY, levelIndex, 0, 0, layer, level.width, level.height, 1, payload.internalFormat, level.bytes);
 		}
 		data.__registerContext(this);
+		if (payload.releaseAfterUpload) payload.releaseBytes();
 	}
 
 	private function uploadTextureArrayLayer(arrayTexture:GLTexture, family:TextureArrayFamily, layer:Int, data:TextureData, readFramebuffer:GLFramebuffer,

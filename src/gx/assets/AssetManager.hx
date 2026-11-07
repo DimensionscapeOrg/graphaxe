@@ -63,6 +63,12 @@ class AssetManager
 	public var isQueueActive(get, never):Bool;
 	/** Number of items still queued on the default load operation. */
 	public var queuedItemCount(get, never):Int;
+	/**
+	 * Native only: compressed textures (BC7, ASTC) loaded from files drop their encoded bytes once they are on the GPU,
+	 * and render contexts read the file again when they need them (a context loss, a second upload). Saves a CPU copy
+	 * of every page; costs a synchronous file read in those cases. Set before loading.
+	 */
+	public var releaseCompressedTextureBytes:Bool = false;
 
 	/**
 	 * Creates a new asset manager.
@@ -1855,6 +1861,9 @@ class AssetManager
 			try
 			{
 				var texture = Texture.fromCompressedBytes(bytes, path);
+				#if sys
+				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
+				#end
 				if (name != null) textures.set(name, texture);
 				if (onComplete != null) onComplete(texture);
 			}
@@ -1864,6 +1873,24 @@ class AssetManager
 			}
 		}, onError != null ? onError : function(_:Dynamic) {});
 	}
+
+	#if sys
+	/** Lets the texture's encoded bytes go once uploaded, read again from `path` when a render context needs them. */
+	private function keepCompressedBytesOnFile(texture:Texture, path:String):Void
+	{
+		var payload = texture != null && texture.data != null ? texture.data.compressed : null;
+		if (payload == null) return;
+		var source = backend;
+		payload.setReloader(function()
+		{
+			// the native backend reads files synchronously, as a reloader must
+			var bytes:haxe.io.Bytes = null;
+			source.loadBytes(path, function(value) bytes = value, function(_) {});
+			return bytes != null ? gx.textures.CompressedTextureParser.parse(bytes, path) : null;
+		});
+		payload.releaseAfterUpload = true;
+	}
+	#end
 
 	private function collectTextureCandidates(entry:AssetCatalogEntry, fallbackPath:String):Array<PackedTextureVariant>
 	{

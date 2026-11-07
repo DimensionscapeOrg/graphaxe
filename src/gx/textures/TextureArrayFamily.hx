@@ -296,7 +296,7 @@ class TextureArrayFamily
 		{
 			compressedLevelWidths.push(level != null ? level.width : 0);
 			compressedLevelHeights.push(level != null ? level.height : 0);
-			compressedLevelByteSizes.push(level != null && level.bytes != null ? level.bytes.length : 0);
+			compressedLevelByteSizes.push(level != null ? level.byteLength : 0);
 		}
 	}
 
@@ -354,7 +354,7 @@ class TextureArrayFamily
 			var level = levels[index];
 			var levelWidth = level != null ? level.width : 0;
 			var levelHeight = level != null ? level.height : 0;
-			var levelBytes = level != null && level.bytes != null ? level.bytes.length : 0;
+			var levelBytes = level != null ? level.byteLength : 0;
 			if (levelWidth != compressedLevelWidths[index] || levelHeight != compressedLevelHeights[index] || levelBytes != compressedLevelByteSizes[index])
 			{
 				throw new ArgumentError("Compressed TextureArrayFamily members must all share the same mip layout.");
