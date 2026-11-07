@@ -18,4 +18,6 @@ interface AudioBackend
 	function setDopplerFactor(value:Float):Void;
 	function setListener(listener:AudioListener):Void;
 	function setSpeedOfSound(value:Float):Void;
+	/** Runs `start`; every voice it plays or resumes begins in the same audio update where the backend can do that. */
+	function startTogether(start:Void->Void):Void;
 }

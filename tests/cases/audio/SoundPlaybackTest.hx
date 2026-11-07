@@ -371,6 +371,11 @@ private class FakePlaybackBackend implements AudioBackend
 	public function setDopplerFactor(value:Float):Void {}
 	public function setListener(listener:gx.audio.AudioListener):Void {}
 	public function setSpeedOfSound(value:Float):Void {}
+
+	public function startTogether(start:Void->Void):Void
+	{
+		start();
+	}
 }
 
 private class FakeVoiceHandle implements AudioVoiceHandle

@@ -164,4 +164,9 @@ private class FakeAudioBackend implements AudioBackend
 	{
 		lastSpeedOfSound = value;
 	}
+
+	public function startTogether(start:Void->Void):Void
+	{
+		start();
+	}
 }

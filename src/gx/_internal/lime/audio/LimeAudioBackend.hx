@@ -412,6 +412,12 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		#end
 	}
 
+	/** Lime starts every source `start` plays or resumes in one alSourcePlayv: the same mixer update, sample-aligned. */
+	public function startTogether(start:Void->Void):Void
+	{
+		AudioSource.playTogether(start);
+	}
+
 	@:allow(gx._internal.lime.audio.LimeAudioVoiceHandle)
 	private function __restoreDistanceModel():Void
 	{

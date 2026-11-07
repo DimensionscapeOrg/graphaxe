@@ -189,6 +189,16 @@ class AudioEngine
 		}
 	}
 
+	/**
+	 * Runs `start`, and every voice it plays or resumes starts in the same audio update, so they begin together to the
+	 * sample (a song's instrumental and vocal tracks). Without it each start lands in whichever update it happens to
+	 * reach, a mixer period (10-20 ms) apart. Backends that can't start voices together start them as `start` plays them.
+	 */
+	public function startTogether(start:Void->Void):Void
+	{
+		backend.startTogether(start);
+	}
+
 	/** Plays a sound through its resolved group or the engine default. */
 	public function play(sound:Sound, ?options:PlaybackOptions):AudioVoice
 	{
