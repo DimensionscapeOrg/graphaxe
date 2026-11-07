@@ -813,8 +813,10 @@ class Painter
 		if (renderWidth <= 0 || renderHeight <= 0) return;
 
 		var filterTexture = filter.getCacheTexture(object.runtime, renderWidth, renderHeight);
+		// Drawn upside down so the capture holds the content top row first: filter shaders get a top-left origin
+		filterTexture.data.topRowFirst = true;
 		var translation = getMatrixAtDepth(depth);
-		translation.setTo(filterScale, 0.0, 0.0, filterScale, -bounds.x * filterScale, -bounds.y * filterScale);
+		translation.setTo(filterScale, 0.0, 0.0, -filterScale, -bounds.x * filterScale, renderHeight + bounds.y * filterScale);
 
 		offscreenViewport.x = 0;
 		offscreenViewport.y = 0;
@@ -1019,6 +1021,8 @@ class Painter
 			#if advanced_stats
 			advancedBlendBackdropCopyCount++;
 			#end
+			// A copy of the target, in its own row order; the composite reads it by fragment position
+			backdropTexture.data.topRowFirst = false;
 			context.copyCurrentRenderTargetToTexture(backdropTexture, backdropBounds, backdropRect);
 
 			if (!useSourceCache || filter != null)
@@ -1028,7 +1032,9 @@ class Painter
 					rawSourceTexture = compositor.getCacheTexture(object.runtime, sourceWidth, sourceHeight);
 				}
 
-				sourceTranslation.setTo(filterScale, 0.0, 0.0, filterScale, -bounds.x * filterScale, -bounds.y * filterScale);
+				// Upside down, top row first, as any filter capture: `filter` below gets a top-left origin
+				rawSourceTexture.data.topRowFirst = true;
+				sourceTranslation.setTo(filterScale, 0.0, 0.0, -filterScale, -bounds.x * filterScale, sourceHeight + bounds.y * filterScale);
 				context.pushRenderTarget(rawSourceTexture.renderTarget, offscreenViewport.setTo(0, 0, sourceWidth, sourceHeight, 1.0), 0x000000, 0.0, true);
 				sourceRenderTargetPushed = true;
 
@@ -1039,9 +1045,9 @@ class Painter
 						filterScale,
 						0.0,
 						0.0,
-						filterScale,
+						-filterScale,
 						(cachedSourceBounds.x - bounds.x) * filterScale,
-						(cachedSourceBounds.y - bounds.y) * filterScale
+						sourceHeight - (cachedSourceBounds.y - bounds.y) * filterScale
 					);
 					context.drawTexturedQuad(sourceTransform, cachedSourceBounds.width, cachedSourceBounds.height, 1.0, BlendMode.NORMAL, sourceTexture);
 					#if telemetry

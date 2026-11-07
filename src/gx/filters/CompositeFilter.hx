@@ -127,7 +127,7 @@ class CompositeFilter extends FragmentFilter
 			if (!active) continue;
 
 			var offsetY = layer.y;
-			if (layer.texture != null && layer.texture.data != null && layer.texture.data.isRenderTarget())
+			if (layer.texture != null && layer.texture.data != null && layer.texture.data.isStoredBottomUp())
 			{
 				offsetY = -offsetY;
 			}

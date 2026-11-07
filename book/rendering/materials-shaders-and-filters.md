@@ -132,6 +132,21 @@ Good filter cases:
 Filters use offscreen work. That does not mean "do not use them." It just means treat them as a
 real rendering cost, not a cosmetic freebie.
 
+### Texture Coordinates In A Filter Shader
+
+A filter shader sees a top-left texture origin, as OpenFL's filters do. `v_texCoord` is `(0, 0)` at
+the top-left of the filtered content and `(1, 1)` at its bottom-right, and
+`texture2D(u_texture, v_texCoord)` reads the pixel under the fragment. A coordinate worked out from
+`v_texCoord` therefore points the way it does on screen: a positive y offset reads further down, and
+a world position computed as `topLeft + v_texCoord * size` matches the view. Write the shader as you
+would for an image; do not flip `y`.
+
+This holds on the direct path, for every pass of a `FilterChain` or a multi-pass filter, and for
+texture inputs that are images or another filter's output. Graphaxe draws the content into the
+filter's capture upside down so the texture holds it top row first, and each pass writes its output
+in the row order of its input. The runtime's own antialiasing over the whole scene is the one place
+that starts from a texture stored bottom row first; its passes keep that order among themselves.
+
 ## FilterChain
 
 `FilterChain` lets you run several filters in sequence.

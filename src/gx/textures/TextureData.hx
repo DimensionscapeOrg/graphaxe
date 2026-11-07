@@ -84,6 +84,12 @@ class TextureData
 	public var premultipliedAlpha:Bool;
 	/** Render target when the payload is backed by offscreen rendering. */
 	public var renderTarget(default, null):RenderTarget;
+	/**
+	 * Whether a render target holds its content top row first, as an image does. Render targets are otherwise stored
+	 * bottom row first, as GL renders them. Filter captures and passes are drawn upside down into their targets so they
+	 * are stored this way, which gives filter shaders a top-left texture origin. Set by whatever draws the content.
+	 */
+	public var topRowFirst:Bool = false;
 	@:allow(gx.display.BitmapData)
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
@@ -134,6 +140,12 @@ class TextureData
 	public inline function isRenderTarget():Bool
 	{
 		return renderTarget != null;
+	}
+
+	/** @return `true` when the content is stored bottom row first, so `v` runs up the image: a render target not drawn `topRowFirst`. */
+	public inline function isStoredBottomUp():Bool
+	{
+		return renderTarget != null && !topRowFirst;
 	}
 
 	/**

@@ -19,6 +19,15 @@ import gx.textures.Texture;
  *
  * Subclasses provide shader sources, uniforms, texture inputs, and optional padding.
  *
+ * Filter shaders see a top-left texture origin, as OpenFL's do: `v_texCoord` is `(0, 0)` at the top-left of the
+ * filtered content and `(1, 1)` at its bottom-right, and `texture2D(u_texture, v_texCoord)` reads the pixel under the
+ * fragment. So a coordinate worked out from `v_texCoord` (a position in the world, an offset "down" by a positive y)
+ * points the way it does on screen, with no flip in the shader. This holds for a display object's filter, each pass of
+ * a chain and each texture input that is an image or another filter's output. A display object's content is drawn
+ * upside down into its capture so the texture holds it top row first (`TextureData.topRowFirst`); a pass writes its
+ * output in the row order of its input. A pass whose input is stored bottom row first, such as the runtime's own
+ * antialiasing over the scene, keeps that order throughout, so its passes stay consistent with each other.
+ *
  * @event Event.CHANGE Dispatched when the filter is marked dirty and cached output should be redrawn.
  */
 class FragmentFilter extends EventDispatcher
@@ -281,12 +290,19 @@ class FragmentFilter extends EventDispatcher
 		return this;
 	}
 
-	/** Renders a filter pass into a render texture. */
+	/**
+	 * Renders a filter pass into a render texture. The output is stored in the row order of `input` (top row first for
+	 * an image or a filter capture), so the next pass sees the same texture origin as this one.
+	 */
 	public function runPass(context:RenderContext, output:RenderTexture, input:Texture, width:Int, height:Int, shaderFilter:FragmentFilter, alpha:Float = 1.0,
 			blendMode:BlendMode = BlendMode.NORMAL, clear:Bool = true, clearColor:Int = 0x000000, clearAlpha:Float = 0.0):Void
 	{
 		shaderFilter.setPassSize(width, height);
-		sharedIdentityMatrix.identity();
+		var topRowFirst = input == null || input.data == null || !input.data.isStoredBottomUp();
+		output.data.topRowFirst = topRowFirst;
+		// Upside down, so the target holds the output top row first
+		if (topRowFirst) sharedIdentityMatrix.setTo(1.0, 0.0, 0.0, -1.0, 0.0, height);
+		else sharedIdentityMatrix.identity();
 		var viewport = passViewport.setTo(0, 0, width, height, 1.0);
 		if (context.isFrameActive())
 		{

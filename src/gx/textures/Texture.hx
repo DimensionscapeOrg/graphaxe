@@ -544,7 +544,7 @@ class Texture
 	{
 		var scaleFactor = resolveScale(data);
 		var regionY = region.y * scaleFactor;
-		if (data.isRenderTarget())
+		if (data.isStoredBottomUp())
 		{
 			return 1.0 - (regionY / data.height);
 		}
@@ -564,7 +564,7 @@ class Texture
 		var scaleFactor = resolveScale(data);
 		var regionY = region.y * scaleFactor;
 		var regionHeight = region.height * scaleFactor;
-		if (data.isRenderTarget())
+		if (data.isStoredBottomUp())
 		{
 			return 1.0 - ((regionY + regionHeight) / data.height);
 		}
