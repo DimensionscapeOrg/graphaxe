@@ -5,11 +5,27 @@ import gx.runtime.GraphaxeRuntime;
 import gx.textures.Texture;
 
 /**
- * Outer glow filter built from blur and composite passes.
+ * Glow filter built from blur and composite passes: an outer glow by default, or an inner one, optionally knocking
+ * the object itself out, as OpenFL's (and Flash's) `GlowFilter` does.
+ *
+ * The glow's opacity at a pixel is the blurred coverage of the object times `strength`, clamped to 1, times
+ * `alpha`: a large `strength` turns the soft glow into a solid outline as wide as the blur, and `alpha` caps it.
+ * `blurX` and `blurY` are in Graphaxe's blur units (see `BlurFilter`); `BlurFilter.blurForOpenFL` converts OpenFL's
+ * pixel sizes. To port `new openfl.filters.GlowFilter(color, alpha, blurX, blurY, strength, quality, inner, knockout)`:
+ *
+ * ```haxe
+ * new GlowFilter(color, alpha, BlurFilter.blurForOpenFL(blurX, quality), BlurFilter.blurForOpenFL(blurY, quality), strength, inner, knockout);
+ * ```
+ *
+ * OpenFL applies `strength` only on the GPU: a `TextField` drawn into a bitmap (as `FlxText` does on native) gets its
+ * glow on the CPU, which ignores it, so pass `strength` 1 to match those.
+ *
+ * Every setting is a uniform, so animating one compiles nothing. A glow over content that rarely changes (a label)
+ * can be kept from running every frame by putting it in a container with `cacheMode = CacheMode.SOURCE`.
  */
 class GlowFilter extends FragmentFilter
 {
-	/** Glow alpha multiplier. */
+	/** The glow's opacity at full coverage: it never exceeds this, whatever `strength` is. */
 	public var alpha:Float;
 	/** Horizontal blur strength. */
 	public var blurX:Float;
@@ -19,8 +35,12 @@ class GlowFilter extends FragmentFilter
 	public var color:Int;
 	/** Quality divisor used by the blur stage. */
 	public var quality:Float;
-	/** Additional glow intensity multiplier. */
+	/** Multiplies the blurred coverage before it is clamped to 1: above 1 the glow grows more solid. */
 	public var strength:Float;
+	/** Glows inward from the object's edges, over the object, instead of outward behind it. */
+	public var inner:Bool;
+	/** Draws only the glow: the object itself is left out. */
+	public var knockout:Bool;
 
 	private var blurFilter:BlurFilter;
 	private var compositePass:GlowCompositePassFilter;
@@ -29,7 +49,8 @@ class GlowFilter extends FragmentFilter
 	/**
 	 * Creates a new glow filter.
 	 */
-	public function new(color:Int = 0x5DE2E7, alpha:Float = 0.8, blurX:Float = 2.0, blurY:Float = 2.0, strength:Float = 1.0)
+	public function new(color:Int = 0x5DE2E7, alpha:Float = 0.8, blurX:Float = 2.0, blurY:Float = 2.0, strength:Float = 1.0, inner:Bool = false,
+			knockout:Bool = false)
 	{
 		super();
 		this.color = color;
@@ -38,6 +59,8 @@ class GlowFilter extends FragmentFilter
 		this.blurY = blurY;
 		this.quality = 1.0;
 		this.strength = strength;
+		this.inner = inner;
+		this.knockout = knockout;
 		blurFilter = new BlurFilter(blurX, blurY);
 		compositePass = new GlowCompositePassFilter();
 		singlePass = new SinglePassGlowFilter();
@@ -110,6 +133,8 @@ class GlowFilter extends FragmentFilter
 			singlePass.quality = quality;
 			singlePass.scaleFactor = scaleFactor;
 			singlePass.strength = strength;
+			singlePass.inner = inner;
+			singlePass.knockout = knockout;
 			return singlePass.process(context, runtime, input, width, height);
 		}
 
@@ -121,6 +146,8 @@ class GlowFilter extends FragmentFilter
 		compositePass.color = color;
 		compositePass.alpha = alpha;
 		compositePass.strength = strength;
+		compositePass.inner = inner;
+		compositePass.knockout = knockout;
 
 		var blurred = blurFilter.process(context, runtime, input, width, height);
 		var result = compositePass.process(context, runtime, blurred, width, height);
@@ -149,6 +176,8 @@ class GlowFilter extends FragmentFilter
 		singlePass.quality = quality;
 		singlePass.scaleFactor = scaleFactor;
 		singlePass.strength = strength;
+		singlePass.inner = inner;
+		singlePass.knockout = knockout;
 		singlePass.setPassSize(width, height);
 		return singlePass;
 	}
@@ -172,6 +201,8 @@ private class SinglePassGlowFilter extends FragmentFilter
 	public var quality:Float = 1.0;
 	public var scaleFactor:Float = 1.0;
 	public var strength:Float = 1.0;
+	public var inner:Bool = false;
+	public var knockout:Bool = false;
 
 	public function new()
 	{
@@ -193,7 +224,8 @@ private class SinglePassGlowFilter extends FragmentFilter
 				(color & 0xFF) / 255.0,
 				alpha
 			]),
-			new FilterUniform("u_glowStrength", FilterUniformType.FLOAT1, [strength])
+			new FilterUniform("u_glowStrength", FilterUniformType.FLOAT1, [strength]),
+			new FilterUniform("u_glowMode", FilterUniformType.FLOAT2, [inner ? 1.0 : 0.0, knockout ? 1.0 : 0.0])
 		];
 	}
 
@@ -210,6 +242,8 @@ uniform float u_texturePma;
 uniform vec2 u_texelStep;
 uniform vec4 u_glowColor;
 uniform float u_glowStrength;
+uniform vec2 u_glowMode;
+" + GlowShaderChunks.COMBINE + "
 
 vec4 sampleColor(vec2 uv) {
 	vec4 sample = texture2D(u_texture, uv);
@@ -231,10 +265,7 @@ void main() {
 	glowAmount += sampleColor(v_texCoord - vec2(texel.x * 3.230769, 0.0)).a * 0.035135;
 	glowAmount += sampleColor(v_texCoord + vec2(0.0, texel.y * 3.230769)).a * 0.035135;
 	glowAmount += sampleColor(v_texCoord - vec2(0.0, texel.y * 3.230769)).a * 0.035135;
-	float finalGlowAlpha = clamp(glowAmount * u_glowColor.a * u_glowStrength, 0.0, 1.0);
-	finalGlowAlpha *= (1.0 - base.a);
-	vec4 glow = vec4(u_glowColor.rgb * finalGlowAlpha, finalGlowAlpha);
-	gl_FragColor = clamp((base + glow) * v_color, 0.0, 1.0);
+	gl_FragColor = clamp(combineGlow(base, glowAmount) * v_color, 0.0, 1.0);
 }";
 	}
 }
@@ -245,6 +276,8 @@ private class GlowCompositePassFilter extends FragmentFilter
 	public var baseTexture:Texture;
 	public var color:Int = 0xFFFFFF;
 	public var strength:Float = 1.0;
+	public var inner:Bool = false;
+	public var knockout:Bool = false;
 
 	public function new()
 	{
@@ -265,7 +298,8 @@ private class GlowCompositePassFilter extends FragmentFilter
 				(color & 0xFF) / 255.0,
 				alpha
 			]),
-			new FilterUniform("u_glowStrength", FilterUniformType.FLOAT1, [strength])
+			new FilterUniform("u_glowStrength", FilterUniformType.FLOAT1, [strength]),
+			new FilterUniform("u_glowMode", FilterUniformType.FLOAT2, [inner ? 1.0 : 0.0, knockout ? 1.0 : 0.0])
 		];
 	}
 
@@ -283,6 +317,8 @@ uniform sampler2D u_baseTexture;
 uniform float u_baseTexturePma;
 uniform vec4 u_glowColor;
 uniform float u_glowStrength;
+uniform vec2 u_glowMode;
+" + GlowShaderChunks.COMBINE + "
 
 vec4 sampleColor(sampler2D sampler, vec2 uv, float texturePma) {
 	vec4 sample = texture2D(sampler, uv);
@@ -293,9 +329,23 @@ vec4 sampleColor(sampler2D sampler, vec2 uv, float texturePma) {
 void main() {
 	vec4 glowSample = sampleColor(u_texture, v_texCoord, u_texturePma);
 	vec4 baseSample = sampleColor(u_baseTexture, v_texCoord, u_baseTexturePma);
-	float glowAlphaValue = clamp(glowSample.a * u_glowColor.a * u_glowStrength, 0.0, 1.0);
-	vec4 glow = vec4(u_glowColor.rgb * glowAlphaValue, glowAlphaValue);
-	gl_FragColor = clamp((baseSample + glow * (1.0 - baseSample.a)) * v_color, 0.0, 1.0);
+	gl_FragColor = clamp(combineGlow(baseSample, glowSample.a) * v_color, 0.0, 1.0);
 }";
 	}
+}
+
+/** The glow from the blurred coverage, behind or over the (premultiplied) object, as OpenFL's combine shaders do. */
+private class GlowShaderChunks
+{
+	public static inline var COMBINE:String = "
+vec4 combineGlow(vec4 base, float coverage) {
+	// An inner glow spreads inward from outside the object: the blur of the uncovered area
+	float spread = mix(coverage, 1.0 - coverage, u_glowMode.x);
+	float glowAlpha = clamp(spread * u_glowStrength, 0.0, 1.0) * u_glowColor.a;
+	vec4 glow = vec4(u_glowColor.rgb * glowAlpha, glowAlpha);
+	vec4 outer = mix(base + glow * (1.0 - base.a), glow * (1.0 - base.a), u_glowMode.y);
+	vec4 inner = mix(vec4(base.rgb * (1.0 - glowAlpha) + glow.rgb * base.a, base.a), glow * base.a, u_glowMode.y);
+	return mix(outer, inner, u_glowMode.x);
+}
+";
 }

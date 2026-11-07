@@ -35,6 +35,8 @@ class FilterProgramTest extends Test
 		glow.compositePass.alpha = 0.25;
 		glow.compositePass.color = 0xFF0000;
 		glow.compositePass.strength = 3.0;
+		glow.singlePass.inner = glow.compositePass.inner = true;
+		glow.singlePass.knockout = glow.compositePass.knockout = true;
 
 		Assert.equals(singleKey, glow.singlePass.getProgramKey());
 		Assert.equals(singleSource, glow.singlePass.getFragmentShaderSource());

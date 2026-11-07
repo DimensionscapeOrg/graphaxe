@@ -7,6 +7,10 @@ import gx.textures.Texture;
 
 /**
  * Gaussian-style blur filter with optional single-pass and multi-pass paths.
+ *
+ * `blurX` and `blurY` are Graphaxe blur units, not pixels: up to 1 a unit is a Gaussian of 2 px standard deviation per
+ * unit, and larger values add passes that each spread about half as far as the one before. OpenFL's and Flash's
+ * filters take a blur size in pixels and a quality instead; `blurForOpenFL` converts one to the other.
  */
 class BlurFilter extends FragmentFilter
 {
@@ -33,6 +37,37 @@ class BlurFilter extends FragmentFilter
 		horizontalPass = new BlurPassFilter(true);
 		singlePass = new SinglePassBlurFilter();
 		verticalPass = new BlurPassFilter(false);
+	}
+
+	/**
+	 * The Graphaxe blur amount that spreads as far as OpenFL's (and Flash's) `blurX` or `blurY` of `pixels` at
+	 * `quality` (1 low, 2 medium, 3 high) does where OpenFL draws filters on the CPU, which is how a `TextField` drawn
+	 * into a bitmap gets them: `quality` rounds of a stack blur of radius `round(pixels) / 2`. Matched by variance;
+	 * at 5 px, medium quality, the edge of a glow is within a few hundredths of OpenFL's at every pixel.
+	 */
+	public static function blurForOpenFL(pixels:Float, quality:Int = 1):Float
+	{
+		var radius = Std.int(Math.round(Math.abs(pixels))) >> 1;
+		var rounds = quality < 1 ? 1 : (quality > 3 ? 3 : quality);
+		// A stack blur of radius r is a tent of variance r(r + 2) / 6; each round adds one
+		var target = rounds * radius * (radius + 2) / 6.0;
+		if (target <= 0.0) return 0.0;
+		var low = 0.0, high = 64.0;
+		for (_ in 0...48)
+		{
+			var middle = (low + high) * 0.5;
+			if (passVariance(middle) < target) low = middle;
+			else high = middle;
+		}
+		return (low + high) * 0.5;
+	}
+
+	/** The variance, in square pixels, of the passes `processDirection` runs for `amount`: one per halving above 1, then a Gaussian of 2 px per unit. */
+	private static function passVariance(amount:Float):Float
+	{
+		// Above 1 a pass has fixed weights at offsets 1.3 and 2.3 times its strength (see `computeParameters`)
+		if (amount <= 1.0) return 4.0 * amount * amount;
+		return 2.0 * (0.23529 * 1.69 + 0.11765 * 5.29) * amount * amount + passVariance(amount * 0.5);
 	}
 
 	/** @inheritDoc */
