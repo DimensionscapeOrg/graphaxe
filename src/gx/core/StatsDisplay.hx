@@ -18,6 +18,7 @@ class StatsDisplay extends Sprite
 {
 	private static inline var UPDATE_INTERVAL:Float = 0.5;
 	private static inline var BYTES_TO_MB:Float = 1.0 / (1024.0 * 1024.0);
+	private static inline var COMPACT_HEIGHT:Float = 24.0;
 	private var background:Quad;
 	private var labels:TextField;
 	private var values:TextField;
@@ -48,6 +49,10 @@ class StatsDisplay extends Sprite
 	public var fps(get, never):Float;
 	public var memory(get, never):Float;
 	public var gpuMemory(get, never):Float;
+	/** Shows only the FPS and memory rows: no draw calls, GPU or provider rows, and none of their queries. */
+	public var compact(default, set):Bool = false;
+	/** Opacity of the panel's background, `0` to `1`. */
+	public var backgroundAlpha(get, set):Float;
 
 	/** Creates the stats overlay. */
 	public function new()
@@ -112,7 +117,7 @@ class StatsDisplay extends Sprite
 
 	private function syncProviderActivity():Void {
 		if (providers.length == 0) { providersActive = false; return; }
-		var active = stage != null;
+		var active = stage != null && !compact;
 		var node:gx.display.DisplayObject = this;
 		while (active && node != null) { active = node.visible; node = node.parent; }
 		if (active == providersActive) return;
@@ -133,6 +138,16 @@ class StatsDisplay extends Sprite
 		currentArrayBatchCount = activeRuntime != null ? activeRuntime.getArrayTextureBatchDrawCallCount() : 0;
 		var systemMemoryBytes = System.getMemoryBytes();
 		currentMemory = systemMemoryBytes >= 0.0 ? systemMemoryBytes * BYTES_TO_MB : -1.0;
+		if (compact)
+		{
+			background.height = COMPACT_HEIGHT;
+			labels.height = values.height = COMPACT_HEIGHT - 4;
+			var compactLabels = createLabelsText();
+			if (compactLabels != lastLabelsText) { labels.text = compactLabels; lastLabelsText = compactLabels; }
+			setValuesText(formatRate(currentFps) + "
+" + formatMegabytes(currentMemory));
+			return;
+		}
 		#if advanced_stats
 		var videoMemoryBytes = System.getVramBytes(activeRuntime);
 		currentAdvancedBlendPassCount = activeRuntime != null ? activeRuntime.getAdvancedBlendPassCount() : 0;
@@ -237,6 +252,8 @@ class StatsDisplay extends Sprite
 
 	private inline function createLabelsText():String
 	{
+		if (compact) return "fps:
+mem:";
 		#if advanced_stats
 		return "fps:\nmem:\nvram:\n2D calls:\ns/m/a:\nadv:\nadvms:";
 		#else
@@ -326,5 +343,24 @@ class StatsDisplay extends Sprite
 	private inline function get_gpuMemory():Float
 	{
 		return currentVram;
+	}
+
+	private function set_compact(value:Bool):Bool
+	{
+		if (value == compact) return value;
+		compact = value;
+		update();
+		return value;
+	}
+
+	private inline function get_backgroundAlpha():Float
+	{
+		return background.alpha;
+	}
+
+	private function set_backgroundAlpha(value:Float):Float
+	{
+		background.alpha = value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
+		return background.alpha;
 	}
 }
