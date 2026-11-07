@@ -3,20 +3,23 @@ package cases.filters;
 import gx.GraphaxeConfig;
 import gx._internal.lime.rendering.GLRenderContext;
 import gx.display.BitmapData;
+import gx.display.CacheMode;
 import gx.display.DisplayObject;
 import gx.display.Quad;
 import gx.display.Sprite;
 import gx.filters.BlurFilter;
 import gx.filters.GlowFilter;
+import gx.rendering.RenderContext;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.RenderTexture;
+import gx.textures.Texture;
 import lime.graphics.opengl.GL;
 import utest.Assert;
 import utest.Test;
 
 /**
 	GlowFilter against OpenFL's: the glow's edge where OpenFL draws filters on the CPU (as a text field
-	gets them), strength and alpha as OpenFL's GPU glow uses them, inner and knockout glows.
+	gets them), strength and alpha as OpenFL's GPU glow uses them, inner and knockout glows, a glow kept in a source cache and one inside a filtered object.
 	The subject is a 40x40 white square at (20, 20) on a transparent 80x80 target; its right edge is at x = 60.
 **/
 @:access(lime.graphics.opengl.GL)
@@ -74,6 +77,38 @@ class GlowFilterWebGlTest extends Test
 			var outer = render(new GlowFilter(0xFFFFFF, 1, blur, blur, 1, false, true));
 			Assert.equals(0.0, alphaAt(outer, 40, 40), "the object is cut out of an outer glow");
 			Assert.isTrue(alphaAt(outer, 60, 40) > 0.2, "which still glows outside: " + alphaAt(outer, 60, 40));
+		});
+	}
+
+	public function testASourceCacheRunsTheGlowOnce():Void
+	{
+		forEachApi(function(render) {
+			var glow = new CountingGlow();
+			var label = new Sprite();
+			label.cacheMode = CacheMode.SOURCE;
+			var first = render(glow, label);
+			for (_ in 0...3) render(glow, label, false);
+			Assert.equals(1, glow.runs, "one glow for four frames");
+			Assert.equals(first.getPixel32(61, 40), render(glow, label, false).getPixel32(61, 40), "the cached glow is the glow");
+			glow.color = 0xFF0000;
+			glow.setRequiresRedraw();
+			var recoloured = render(glow, label, false);
+			Assert.equals(2, glow.runs, "a changed glow runs again");
+			var colour = recoloured.getPixel32(61, 40);
+			Assert.isTrue((colour >> 16) & 0xFF >= 0xF0 && colour & 0xFFFF == 0, "in its new colour: " + StringTools.hex(colour, 8));
+		});
+	}
+
+	public function testAGlowInsideAFilteredObjectKeepsItsPlace():Void
+	{
+		forEachApi(function(render) {
+			var plain = render(new CountingGlow());
+			// The outer capture grows to hold the inner glow, which reaches past the content
+			var outer = new Sprite();
+			outer.filter = new gx.filters.FragmentFilter();
+			var nested = render(new CountingGlow(), outer);
+			for (point in [[40, 40], [61, 40], [40, 61], [19, 40], [10, 10]])
+				Assert.equals(plain.getPixel32(point[0], point[1]), nested.getPixel32(point[0], point[1]), 'at ${point[0]},${point[1]}');
 		});
 	}
 
@@ -164,5 +199,22 @@ class GlowFilterWebGlTest extends Test
 		#else
 		Assert.pass();
 		#end
+	}
+}
+
+/** Counts the times it runs. */
+private class CountingGlow extends GlowFilter
+{
+	public var runs = 0;
+
+	public function new()
+	{
+		super(0xFFFFFF, 1, BlurFilter.blurForOpenFL(5, 2), BlurFilter.blurForOpenFL(5, 2), 1);
+	}
+
+	override public function process(context:RenderContext, runtime:GraphaxeRuntime, input:Texture, width:Int, height:Int):Texture
+	{
+		runs++;
+		return super.process(context, runtime, input, width, height);
 	}
 }

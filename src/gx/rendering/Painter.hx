@@ -93,6 +93,9 @@ class Painter
 	private var ignoredCompositeRoot:DisplayObject = null;
 	private var tempBounds:Rectangle;
 	private var tempMaskBounds:Rectangle;
+	private var filterBoundsScratch:Rectangle;
+	private var filterReachScratch:Rectangle;
+	private var filterMatrixScratch:Matrix;
 
 	public function new()
 	{
@@ -111,6 +114,9 @@ class Painter
 		renderViewViewport = new Viewport();
 		tempBounds = new Rectangle();
 		tempMaskBounds = new Rectangle();
+		filterBoundsScratch = new Rectangle();
+		filterReachScratch = new Rectangle();
+		filterMatrixScratch = new Matrix();
 		#if telemetry
 		telemetryCapture = new RenderTelemetryCapture();
 		#end
@@ -781,7 +787,7 @@ class Painter
 
 	private function drawFilteredObject(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
 	{
-		var bounds = object.getLocalBounds(tempBounds);
+		var bounds = getFilteredContentBounds(object, tempBounds);
 		var objectClipRect = object.clipRect;
 		if (objectClipRect != null)
 		{
@@ -811,12 +817,14 @@ class Painter
 		var renderWidth = snappedPixelLength(bounds.width, filterScale);
 		var renderHeight = snappedPixelLength(bounds.height, filterScale);
 		if (renderWidth <= 0 || renderHeight <= 0) return;
+		// tempBounds is shared: a filtered descendant drawn into the capture below reuses it
+		var boundsX = bounds.x, boundsY = bounds.y, boundsWidth = bounds.width, boundsHeight = bounds.height;
 
 		var filterTexture = filter.getCacheTexture(object.runtime, renderWidth, renderHeight);
 		// Drawn upside down so the capture holds the content top row first: filter shaders get a top-left origin
 		filterTexture.data.topRowFirst = true;
 		var translation = getMatrixAtDepth(depth);
-		translation.setTo(filterScale, 0.0, 0.0, -filterScale, -bounds.x * filterScale, renderHeight + bounds.y * filterScale);
+		translation.setTo(filterScale, 0.0, 0.0, -filterScale, -boundsX * filterScale, renderHeight + boundsY * filterScale);
 
 		offscreenViewport.x = 0;
 		offscreenViewport.y = 0;
@@ -832,11 +840,11 @@ class Painter
 		var directFilter = filter.getDirectPass(object.runtime, renderWidth, renderHeight);
 		var filteredTransform = getMatrixAtDepth(depth + 1);
 		filteredTransform.copyFrom(worldTransform);
-		appendTranslation(filteredTransform, bounds.x, bounds.y);
+		appendTranslation(filteredTransform, boundsX, boundsY);
 		var filteredAlpha = object.alpha > 0.0 ? worldAlpha / object.alpha : worldAlpha;
 		if (directFilter != null)
 		{
-			context.drawFilteredQuad(filteredTransform, bounds.width, bounds.height, filteredAlpha, object.__getRenderBlendMode(), filterTexture, directFilter);
+			context.drawFilteredQuad(filteredTransform, boundsWidth, boundsHeight, filteredAlpha, object.__getRenderBlendMode(), filterTexture, directFilter);
 			#if telemetry
 			recordDirectDrawGroup("filtered_quad", object.__getRenderBlendMode(), 1, 4, 6, false, null, filterTexture, null,
 				describeClassInstance(directFilter, "direct filter"));
@@ -846,7 +854,7 @@ class Painter
 		else
 		{
 			var resultTexture = filter.process(context, object.runtime, filterTexture, renderWidth, renderHeight);
-			context.drawTexturedQuad(filteredTransform, bounds.width, bounds.height, filteredAlpha, object.__getRenderBlendMode(), resultTexture);
+			context.drawTexturedQuad(filteredTransform, boundsWidth, boundsHeight, filteredAlpha, object.__getRenderBlendMode(), resultTexture);
 			#if telemetry
 			recordDirectDrawGroup("filtered_quad", object.__getRenderBlendMode(), 1, 4, 6, false, null, resultTexture, null,
 				describeClassInstance(filter, "processed filter"));
@@ -860,7 +868,8 @@ class Painter
 		if (projection != null || container == null || !container.__supportsSourceCache()) return false;
 		if (container.runtime == null) return false;
 
-		var bounds = container.getLocalBounds(tempBounds);
+		// Not tempBounds: the children drawn into the cache reuse it (a filtered one does), and these are stored as the cache's
+		var bounds = getFilteredContentBounds(container, getRectAtDepth(depth));
 		if (bounds.width <= 0.0 || bounds.height <= 0.0)
 		{
 			container.__clearSourceCache();
@@ -1556,6 +1565,52 @@ class Painter
 		finalTransform.copyFrom(worldTransform);
 		appendTranslation(finalTransform, flattenBounds.x, flattenBounds.y);
 		batchProcessor.addTexturedQuad(flattenTexture, finalTransform, flattenBounds.width, flattenBounds.height, worldAlpha, blendMode, context);
+	}
+
+	/**
+	 * `object`'s local bounds, grown to hold what the filters of its descendants draw outside their own bounds (a
+	 * glow, a shadow), as OpenFL's cached bitmaps do: a capture or source cache of the content alone cuts that off.
+	 */
+	private function getFilteredContentBounds(object:DisplayObject, out:Rectangle):Rectangle
+	{
+		object.getLocalBounds(out);
+		var container:DisplayObjectContainer = Std.downcast(object, DisplayObjectContainer);
+		if (container != null)
+		{
+			var scale = object.runtime != null && object.runtime.config != null ? object.runtime.config.contentScaleFactor : 1.0;
+			growByDescendantFilters(container, container, scale, out);
+		}
+		return out;
+	}
+
+	private function growByDescendantFilters(root:DisplayObject, node:DisplayObjectContainer, scale:Float, out:Rectangle):Void
+	{
+		for (child in node.__getChildrenUnsafe())
+		{
+			if (child == null || !child.visible) continue;
+			var filter = child.filter;
+			if (filter != null)
+			{
+				var reach = child.getLocalBounds(filterReachScratch);
+				if (reach.width > 0.0 && reach.height > 0.0)
+				{
+					var left = filter.getPaddingLeftForScale(scale), top = filter.getPaddingTopForScale(scale);
+					reach.setTo(reach.x - left, reach.y - top, reach.width + left + filter.getPaddingRightForScale(scale),
+						reach.height + top + filter.getPaddingBottomForScale(scale));
+					var grown = transformRectangle(child.getTransformationMatrix(root, filterMatrixScratch), reach, filterBoundsScratch);
+					if (out.width <= 0.0 || out.height <= 0.0) out.copyFrom(grown);
+					else
+					{
+						var right = Math.max(out.right, grown.right), bottom = Math.max(out.bottom, grown.bottom);
+						out.setTo(Math.min(out.x, grown.x), Math.min(out.y, grown.y), 0.0, 0.0);
+						out.width = right - out.x;
+						out.height = bottom - out.y;
+					}
+				}
+			}
+			var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+			if (container != null) growByDescendantFilters(root, container, scale, out);
+		}
 	}
 
 	private function transformRectangle(transform:Matrix, rect:Rectangle, out:Rectangle):Rectangle
