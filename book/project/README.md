@@ -13,11 +13,13 @@ target rules honest, and much easier to understand in code review.
 - Which settings belong to the host window versus the Graphaxe runtime?
 - How should target-specific overrides be expressed?
 - How do asset rules and typed accessors fit into the build?
+- How are release builds optimised at link time and from a profile?
 
 ## Chapters
 
 - [Project Structure And DSL](./project-structure-and-dsl.md)
 - [Assets And Typed Accessors](./assets-and-typed-accessors.md)
+- [Optimised Release Builds](./optimised-release-builds.md)
 
 ## Read Next
 

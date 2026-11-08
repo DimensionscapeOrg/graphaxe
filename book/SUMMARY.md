@@ -6,6 +6,7 @@
 - [Project Definition](project/README.md)
   - [Project Structure And DSL](project/project-structure-and-dsl.md)
   - [Assets And Typed Accessors](project/assets-and-typed-accessors.md)
+  - [Optimised Release Builds](project/optimised-release-builds.md)
 - [Runtime](runtime/README.md)
   - [Runtime, Window, And Main Loop](runtime/runtime-window-and-loop.md)
   - [Roots, Screens, And Scene Lifecycles](runtime/roots-screens-and-scene-lifecycles.md)
