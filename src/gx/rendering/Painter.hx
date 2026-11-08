@@ -863,7 +863,19 @@ class Painter
 		}
 	}
 
-	private function prepareSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, depth:Int, ?projection:Projection3D):Bool
+	/** How far past the target's edges a clipped source cache must reach, so filters on content just off it still bleed in. **/
+	private static inline final SOURCE_CACHE_CLIP_MARGIN:Float = 64.0;
+
+	/**
+		The extra share of the target's size a clipped source cache takes in on each side when it is drawn again, so the
+		container can move that far before the cache has to follow it.
+	**/
+	private static inline final SOURCE_CACHE_CLIP_SLACK:Float = 0.25;
+
+	private var sourceCacheClipBounds:Rectangle = new Rectangle();
+
+	private function prepareSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, depth:Int, ?projection:Projection3D,
+			?worldTransform:Matrix):Bool
 	{
 		if (projection != null || container == null || !container.__supportsSourceCache()) return false;
 		if (container.runtime == null) return false;
@@ -874,6 +886,25 @@ class Painter
 		{
 			container.__clearSourceCache();
 			return true;
+		}
+
+		if (worldTransform != null && container.cacheClipsToTarget)
+		{
+			var full = sourceCacheClipBounds.copyFrom(bounds);
+			clipToTarget(bounds, worldTransform, SOURCE_CACHE_CLIP_MARGIN, depth);
+			if (bounds.width <= 0.0 || bounds.height <= 0.0)
+			{
+				container.__clearSourceCache();
+				return true;
+			}
+			// Keep the cache while it still covers the part on the target; otherwise draw it again, taking in some slack
+			var cached = container._sourceCacheBounds;
+			if (!container.__isSourceCacheDirty() && container._sourceCacheTexture != null && cached.containsRect(bounds)) bounds.copyFrom(cached);
+			else
+			{
+				bounds.copyFrom(full);
+				clipToTarget(bounds, worldTransform, SOURCE_CACHE_CLIP_MARGIN, depth, SOURCE_CACHE_CLIP_SLACK);
+			}
 		}
 
 		var runtimeScale = container.runtime != null && container.runtime.config != null ? container.runtime.config.contentScaleFactor : 1.0;
@@ -937,10 +968,38 @@ class Painter
 		return true;
 	}
 
+	/**
+		Narrows local `bounds` to the active render target, grown by `margin` and by `slack` times its size on each side,
+		mapped back through `worldTransform`; empty when they don't overlap.
+	**/
+	private function clipToTarget(bounds:Rectangle, worldTransform:Matrix, margin:Float, depth:Int, slack:Float = 0.0):Void
+	{
+		var width = activeViewport.width, height = activeViewport.height;
+		if (width <= 0 || height <= 0) return;
+		var inverse = getMatrixAtDepth(depth + 1).copyFrom(worldTransform);
+		inverse.invert();
+		var left = -margin - width * slack, top = -margin - height * slack;
+		var right = width + margin + width * slack, bottom = height + margin + height * slack;
+		var minX = Math.POSITIVE_INFINITY, minY = Math.POSITIVE_INFINITY, maxX = Math.NEGATIVE_INFINITY, maxY = Math.NEGATIVE_INFINITY;
+		for (corner in 0...4)
+		{
+			var x = (corner & 1) == 0 ? left : right, y = (corner & 2) == 0 ? top : bottom;
+			var localX = inverse.a * x + inverse.c * y + inverse.tx, localY = inverse.b * x + inverse.d * y + inverse.ty;
+			if (localX < minX) minX = localX;
+			if (localX > maxX) maxX = localX;
+			if (localY < minY) minY = localY;
+			if (localY > maxY) maxY = localY;
+		}
+		var clipLeft = Math.max(bounds.x, minX), clipTop = Math.max(bounds.y, minY);
+		var clipRight = Math.min(bounds.right, maxX), clipBottom = Math.min(bounds.bottom, maxY);
+		if (clipRight <= clipLeft || clipBottom <= clipTop) bounds.setTo(bounds.x, bounds.y, 0, 0);
+		else bounds.setTo(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+	}
+
 	private function drawSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int,
 			?projection:Projection3D, forMask:Bool = false):Bool
 	{
-		if (!prepareSourceCachedContainer(container, context, depth + 1, projection)) return false;
+		if (!prepareSourceCachedContainer(container, context, depth + 1, projection, worldTransform)) return false;
 
 		var sourceTexture = container._sourceCacheTexture;
 		if (sourceTexture == null) return true;
@@ -960,7 +1019,7 @@ class Painter
 	{
 		var flattened = object._flattenTexture != null;
 		var cachedContainer:DisplayObjectContainer = !flattened && object.clipRect == null ? Std.downcast(object, DisplayObjectContainer) : null;
-		var useSourceCache = cachedContainer != null && prepareSourceCachedContainer(cachedContainer, context, depth + 21);
+		var useSourceCache = cachedContainer != null && prepareSourceCachedContainer(cachedContainer, context, depth + 21, null, worldTransform);
 		var cachedSourceBounds = useSourceCache ? getRectAtDepth(depth + 23).copyFrom(cachedContainer._sourceCacheBounds) : null;
 		var bounds = flattened ? tempBounds.copyFrom(object._flattenBounds) : (useSourceCache ? tempBounds.copyFrom(cachedSourceBounds) : object.getLocalBounds(tempBounds));
 		var objectClipRect = !flattened ? object.clipRect : null;

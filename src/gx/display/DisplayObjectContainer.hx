@@ -26,6 +26,21 @@ class DisplayObjectContainer extends DisplayObject
 
 	/** Source-caching policy for the container subtree. */
 	public var cacheMode(get, set):CacheMode;
+	/**
+	 * With `cacheMode` `SOURCE`: cache only the part of the content on the render target (the screen, or the texture
+	 * being drawn into), plus a margin for filters reaching in and some slack, not all of it. For a container much larger
+	 * than the screen, such as a long scrolling list, this keeps the cache texture about screen-sized. The cache is drawn
+	 * again when the container moves past the slack, as it is when its content changes.
+	 */
+	public var cacheClipsToTarget(default, set):Bool = false;
+
+	private function set_cacheClipsToTarget(value:Bool):Bool
+	{
+		if (cacheClipsToTarget == value) return value;
+		cacheClipsToTarget = value;
+		markOwnSourceCacheDirty();
+		return value;
+	}
 	/** Whether child targets are returned directly during hit testing. */
 	public var interactiveChildren(get, set):Bool;
 	/** Number of child display objects currently attached. */

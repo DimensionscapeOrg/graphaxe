@@ -92,6 +92,17 @@ class Rectangle
 	}
 
 	/**
+	 * Returns `true` when another rectangle lies wholly inside this one (edges may touch).
+	 *
+	 * @param other The rectangle to test.
+	 * @return Whether the rectangle is contained.
+	 */
+	public function containsRect(other:Rectangle):Bool
+	{
+		return other != null && other.x >= x && other.y >= y && other.right <= right && other.bottom <= bottom;
+	}
+
+	/**
 	 * Returns `true` when this rectangle overlaps another rectangle.
 	 *
 	 * @param other The rectangle to test.

@@ -99,6 +99,39 @@ class GlowFilterWebGlTest extends Test
 		});
 	}
 
+	public function testACacheClippedToTheTargetStaysTargetSized():Void
+	{
+		forEachApi(function(render) {
+			var plain = render(new CountingGlow());
+			var glow = new CountingGlow();
+			var list = new Sprite();
+			list.cacheMode = CacheMode.SOURCE;
+			list.cacheClipsToTarget = true;
+			var clipped = render(glow, list);
+			// Content far off the target: the whole of it would need a cache thousands of pixels wide
+			var far = new Quad(40, 40, 0x00FF00);
+			far.x = 5000;
+			list.addChild(far);
+			clipped = render(glow, list, false);
+			var bounds:gx.math.Rectangle = @:privateAccess list._sourceCacheBounds;
+			Assert.isTrue(bounds.width <= 80 * 1.5 + 128 && bounds.height <= 80 * 1.5 + 128, 'target-sized: $bounds');
+			for (point in [[40, 40], [61, 40], [40, 61], [19, 40], [10, 10]])
+				Assert.equals(plain.getPixel32(point[0], point[1]), clipped.getPixel32(point[0], point[1]), 'at ${point[0]},${point[1]}');
+			var runs = glow.runs;
+			list.x = 10;
+			var moved = render(glow, list, false);
+			Assert.equals(runs, glow.runs, "moving within the slack keeps the cache");
+			Assert.equals(plain.getPixel32(61, 40), moved.getPixel32(71, 40), "which moves with the list");
+			list.x = -4980;
+			var other = render(glow, list, false);
+			Assert.isTrue(@:privateAccess list._sourceCacheBounds.x >= 4000, "moving past it draws the cache again, around what's now on the target");
+			Assert.equals(0xFF00FF00, other.getPixel32(40, 20), "now around the far content");
+			list.x = -20000;
+			render(glow, list, false);
+			Assert.isNull(@:privateAccess list._sourceCacheTexture, "nothing on the target, no cache");
+		});
+	}
+
 	public function testAGlowInsideAFilteredObjectKeepsItsPlace():Void
 	{
 		forEachApi(function(render) {
