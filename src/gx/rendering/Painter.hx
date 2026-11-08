@@ -867,8 +867,8 @@ class Painter
 	private static inline final SOURCE_CACHE_CLIP_MARGIN:Float = 64.0;
 
 	/**
-		The extra share of the target's size a clipped source cache takes in on each side when it is drawn again, so the
-		container can move that far before the cache has to follow it.
+		The extra share of the target's size a clipped source cache takes in on each side when it is drawn again because
+		the container moved past it, so it can move that far again before the cache has to follow.
 	**/
 	private static inline final SOURCE_CACHE_CLIP_SLACK:Float = 0.25;
 
@@ -897,10 +897,12 @@ class Painter
 				container.__clearSourceCache();
 				return true;
 			}
-			// Keep the cache while it still covers the part on the target; otherwise draw it again, taking in some slack
+			// Keep the cache while it still covers the part on the target. When the container moved past it, draw it again
+			// with some slack to move into; when its content changed, it's drawn again anyway, so only the margin
 			var cached = container._sourceCacheBounds;
-			if (!container.__isSourceCacheDirty() && container._sourceCacheTexture != null && cached.containsRect(bounds)) bounds.copyFrom(cached);
-			else
+			var dirty = container.__isSourceCacheDirty() || container._sourceCacheTexture == null;
+			if (!dirty && cached.containsRect(bounds)) bounds.copyFrom(cached);
+			else if (!dirty)
 			{
 				bounds.copyFrom(full);
 				clipToTarget(bounds, worldTransform, SOURCE_CACHE_CLIP_MARGIN, depth, SOURCE_CACHE_CLIP_SLACK);

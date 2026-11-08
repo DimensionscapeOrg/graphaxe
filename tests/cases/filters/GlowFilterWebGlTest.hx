@@ -114,7 +114,7 @@ class GlowFilterWebGlTest extends Test
 			list.addChild(far);
 			clipped = render(glow, list, false);
 			var bounds:gx.math.Rectangle = @:privateAccess list._sourceCacheBounds;
-			Assert.isTrue(bounds.width <= 80 * 1.5 + 128 && bounds.height <= 80 * 1.5 + 128, 'target-sized: $bounds');
+			Assert.isTrue(bounds.width <= 80 + 128 && bounds.height <= 80 + 128, 'target-sized: $bounds');
 			for (point in [[40, 40], [61, 40], [40, 61], [19, 40], [10, 10]])
 				Assert.equals(plain.getPixel32(point[0], point[1]), clipped.getPixel32(point[0], point[1]), 'at ${point[0]},${point[1]}');
 			var runs = glow.runs;

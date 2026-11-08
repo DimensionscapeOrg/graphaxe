@@ -28,9 +28,10 @@ class DisplayObjectContainer extends DisplayObject
 	public var cacheMode(get, set):CacheMode;
 	/**
 	 * With `cacheMode` `SOURCE`: cache only the part of the content on the render target (the screen, or the texture
-	 * being drawn into), plus a margin for filters reaching in and some slack, not all of it. For a container much larger
-	 * than the screen, such as a long scrolling list, this keeps the cache texture about screen-sized. The cache is drawn
-	 * again when the container moves past the slack, as it is when its content changes.
+	 * being drawn into), plus a margin for filters reaching in, not all of it. For a container much larger than the
+	 * screen, such as a long scrolling list, this keeps the cache texture about screen-sized. The cache is drawn again
+	 * when its content changes, or when the container moves so that part of what's on the target is outside it; then it
+	 * also takes in some slack, so moving on doesn't draw it again every frame.
 	 */
 	public var cacheClipsToTarget(default, set):Bool = false;
 
