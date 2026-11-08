@@ -69,6 +69,7 @@ import gx.display.BitmapData;
 class GraphaxeRuntime extends EventDispatcher
 {
 	private static final PRESENT_NEAREST_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.NONE);
+	private static final PRESENT_LINEAR_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.BILINEAR);
 	// Profiler zones. Without `-D telemetry` these are the constant 0 and every Profile call compiles away.
 	private static final ZONE_UPDATE:Int = Profile.zone("runtime.update");
 	private static final ZONE_UPDATE_POINTER:Int = Profile.zone("runtime.update.pointer");
@@ -156,6 +157,13 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Optional Graphaxe-owned antialiasing mode applied after the main stage render. */
 	public var antialiasMode(get, set):AntialiasMode;
 
+	/**
+	 * Fraction of the native resolution the stage renders at, from 0.25 to 1 (the default). Below 1 the stage is drawn
+	 * into an offscreen target that much smaller and stretched to the viewport with bilinear filtering: less fill and
+	 * shading work for slower GPUs, at the cost of softer art and text. Antialiasing modes run on the smaller target.
+	 */
+	public var renderScale(get, set):Float;
+
 	#if telemetry
 	/** Lazy telemetry router used for profiler sinks and external trace export. */
 	public var telemetry(get, never):RuntimeTelemetry;
@@ -163,6 +171,8 @@ class GraphaxeRuntime extends EventDispatcher
 
 	/** Enables per-update timing counters in {@link lastUpdateMetrics}. */
 	public var updateMetricsEnabled:Bool = false;
+
+	private var renderScaleValue:Float = 1.0;
 
 	/**
 	 * Skips drawing and presenting a frame when nothing changed since the last one presented: the stage was not
@@ -609,6 +619,8 @@ class GraphaxeRuntime extends EventDispatcher
 			Profile.begin(ZONE_RENDER_SCENE);
 			var stats = AntialiasModeTools.isEnabled(antialiasMode)
 				? renderWithAntialiasing(antialiasMode, hostTransform, clear)
+				: renderScaleValue < 1.0
+				? renderScaled(hostTransform, clear)
 				: painter.render(stage, context, viewportState, hostTransform, config.clearColor, config.clearAlpha, clear,
 					allowRetainedReuse && !renderTexturesDirtySinceLastRender);
 			Profile.end(ZONE_RENDER_SCENE);
@@ -855,7 +867,7 @@ class GraphaxeRuntime extends EventDispatcher
 		antialiasStatsScratch.reset();
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
-		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, filteredTexture, PRESENT_NEAREST_SAMPLER);
+		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, filteredTexture, presentSampler());
 		painter.finishContextFrame(context);
 		if (filteredTexture != sceneTexture)
 		{
@@ -880,7 +892,7 @@ class GraphaxeRuntime extends EventDispatcher
 
 		var sceneTexture = ensureAntialiasTexture(stage != null ? stage.stageWidth : (config != null ? config.stageWidth : 0),
 			stage != null ? stage.stageHeight : (config != null ? config.stageHeight : 0),
-			config != null && config.contentScaleFactor > 0.0 ? config.contentScaleFactor : 1.0, samples);
+			(config != null && config.contentScaleFactor > 0.0 ? config.contentScaleFactor : 1.0) * renderScaleValue, samples);
 		if (sceneTexture == null)
 		{
 			return painter.render(stage, context, viewportState, hostTransform, config.clearColor, config.clearAlpha, clear, false);
@@ -898,7 +910,7 @@ class GraphaxeRuntime extends EventDispatcher
 		antialiasStatsScratch.reset();
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
-		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, PRESENT_NEAREST_SAMPLER);
+		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, presentSampler());
 		painter.finishContextFrame(context);
 
 		antialiasStatsScratch.drawCalls = context.getDrawCallCount();
@@ -907,6 +919,62 @@ class GraphaxeRuntime extends EventDispatcher
 		antialiasStatsScratch.textureUploads = context.getTextureUploadCount();
 		sceneStats.addFrom(antialiasStatsScratch);
 		return sceneStats;
+	}
+
+	/** Renders the stage at {@link renderScale} into an offscreen target, then stretches it over the viewport. */
+	private function renderScaled(hostTransform:Matrix, clear:Bool):RenderStats
+	{
+		var sceneTexture = ensureAntialiasTexture(stage != null ? stage.stageWidth : (config != null ? config.stageWidth : 0),
+			stage != null ? stage.stageHeight : (config != null ? config.stageHeight : 0),
+			(config != null && config.contentScaleFactor > 0.0 ? config.contentScaleFactor : 1.0) * renderScaleValue, 1);
+		if (sceneTexture == null)
+		{
+			return painter.render(stage, context, viewportState, hostTransform, config.clearColor, config.clearAlpha, clear, false);
+		}
+
+		var sceneTransform = getRenderTextureTransform(sceneTexture, null);
+		if (sceneTransform == null)
+		{
+			renderTextureTransformHelper.identity();
+			sceneTransform = renderTextureTransformHelper;
+		}
+
+		var sceneStats = painter.renderStageToTarget(stage, context, sceneTexture.renderTarget, sceneTexture.renderTarget.width, sceneTexture.renderTarget.height,
+			sceneTransform, 0x000000, 0.0, true);
+		antialiasStatsScratch.reset();
+		renderPresentTransformHelper.identity();
+		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
+		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, PRESENT_LINEAR_SAMPLER);
+		painter.finishContextFrame(context);
+
+		antialiasStatsScratch.drawCalls = context.getDrawCallCount();
+		antialiasStatsScratch.quads = context.getRenderedQuadCount();
+		context.copyRenderPhaseMetrics(antialiasStatsScratch.rendererMetrics);
+		antialiasStatsScratch.textureUploads = context.getTextureUploadCount();
+		sceneStats.addFrom(antialiasStatsScratch);
+		return sceneStats;
+	}
+
+	/** Nearest when the offscreen target matches the viewport pixel for pixel, bilinear when it's upscaled. */
+	private inline function presentSampler():SamplerState
+	{
+		return renderScaleValue < 1.0 ? PRESENT_LINEAR_SAMPLER : PRESENT_NEAREST_SAMPLER;
+	}
+
+	private inline function get_renderScale():Float
+	{
+		return renderScaleValue;
+	}
+
+	private function set_renderScale(value:Float):Float
+	{
+		var resolved = Math.isNaN(value) ? 1.0 : Math.max(0.25, Math.min(1.0, value));
+		if (resolved == renderScaleValue) return resolved;
+		renderScaleValue = resolved;
+		// Back at full scale with no antialiasing, the offscreen target has nothing left to do
+		if (resolved >= 1.0 && !AntialiasModeTools.isEnabled(get_antialiasMode())) releaseAntialiasResources();
+		requestPresent();
+		return resolved;
 	}
 
 	private function ensureAntialiasTexture(width:Float, height:Float, scale:Float, sampleCount:Int):RenderTexture
@@ -943,7 +1011,7 @@ class GraphaxeRuntime extends EventDispatcher
 	{
 		var width = stage != null ? stage.stageWidth : (config != null ? config.stageWidth : 0);
 		var height = stage != null ? stage.stageHeight : (config != null ? config.stageHeight : 0);
-		var scale = config != null && config.contentScaleFactor > 0.0 ? config.contentScaleFactor : 1.0;
+		var scale = (config != null && config.contentScaleFactor > 0.0 ? config.contentScaleFactor : 1.0) * renderScaleValue;
 		var sampleCount = AntialiasModeTools.getMSAASamples(mode);
 		return ensureAntialiasTexture(width, height, scale, sampleCount);
 	}
