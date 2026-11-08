@@ -1922,6 +1922,16 @@ class AssetManager
 		candidates.push(new PackedTextureVariant(family, path));
 	}
 
+	/**
+	 * Whether this manager can load textures of `family` on its render context: always for raw images, for BC7 or
+	 * ASTC only where the GPU decodes them. An app that makes its own variants (`gx.textures.Bc7Encoder`) loads the
+	 * compressed file where this is true and the image where it is not.
+	 */
+	public function supportsTextureFamily(family:PackedTextureVariantFamily):Bool
+	{
+		return supportsTextureVariant(family);
+	}
+
 	private function supportsTextureVariant(family:PackedTextureVariantFamily):Bool
 	{
 		if (family == null || family == PackedTextureVariantFamily.RAW || family == PackedTextureVariantFamily.RGBA8_KTX2) return true;

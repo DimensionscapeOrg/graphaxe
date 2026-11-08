@@ -322,6 +322,24 @@ The recommended shape is:
 
 That keeps the renderer hot path simple while letting residency stay smart.
 
+## BC7 Made At Run Time
+
+The build compresses packed pages to BC7 with Compressonator. Textures an app makes on the player's machine, such
+as content cooked from files the player owns, can be compressed there with `gx.textures.Bc7Encoder`, which writes the
+same DDS file (DX10 header, `BC7_UNORM`, one level, straight alpha) in plain Haxe:
+
+```haxe
+var dds = Bc7Encoder.encodeImage(lime.graphics.Image.fromFile(pngPath)); // all cores; or encodeDds(rgba, w, h)
+sys.io.File.saveBytes(ddsPath, dds);
+// Later, where the GPU decodes BC7, load the DDS; elsewhere the PNG
+assets.loadTexture(key, assets.supportsTextureFamily(PackedTextureVariantFamily.BC7) ? ddsPath : pngPath);
+```
+
+BC7 takes a quarter of the memory of RGBA8. `Bc7Quality.BALANCED` (the default) tries modes 6, 1 and 5 per block;
+`FAST` only mode 6, at about twice the speed. Colour counts by alpha, as a shader shows it, so soft sprite edges stay
+clean. On a 4096x4096 page of game art BALANCED reads 45 dB PSNR as seen (Compressonator: 43) and takes about 0.7 s on
+all cores of a desktop processor, 6 s on one.
+
 ## Choosing Between The Texture Types
 
 Use `Texture` when:
