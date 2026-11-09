@@ -105,6 +105,13 @@ class DisplayObject extends EventDispatcher
 	public var cursor(get, set):CursorStyle;
 	/** Optional filter attached to the object for rendering. */
 	public var filter(get, set):FragmentFilter;
+	/**
+	 * Optional filter for what lies behind the object, like CSS `backdrop-filter`: before the object draws, the part
+	 * of the target already drawn under its bounds is copied, run through this filter and drawn back under the
+	 * object, inside its mask and clip rectangle. A `BackdropBlurFilter` makes frosted glass. Inside a filtered or
+	 * source-cached ancestor, the backdrop is what that ancestor has drawn so far. Costs nothing while null.
+	 */
+	public var backdropFilter(get, set):FragmentFilter;
 	/** Height in the parent's coordinate space. */
 	public var height(get, set):Float;
 	/** Whether rendering currently uses a flattened snapshot texture. */
@@ -161,6 +168,8 @@ class DisplayObject extends EventDispatcher
 	private var _clipRect:Rectangle = null;
 	private var _cursor:CursorStyle = CursorStyle.INHERIT;
 	private var _filter:FragmentFilter = null;
+	@:allow(gx.rendering.Painter)
+	private var _backdropFilter:FragmentFilter = null;
 	@:allow(gx.rendering.Painter)
 	private var _flattenBounds:Rectangle = new Rectangle();
 	private var _flattenBoundsHelper:Rectangle = new Rectangle();
@@ -244,6 +253,11 @@ class DisplayObject extends EventDispatcher
 			// ownership of the filter instance and may reuse or dispose it.
 			_filter.removeEventListener(Event.CHANGE, onFilterChanged);
 			_filter = null;
+		}
+		if (_backdropFilter != null)
+		{
+			_backdropFilter.removeEventListener(Event.CHANGE, onFilterChanged);
+			_backdropFilter = null;
 		}
 
 		if (_mask != null)
@@ -911,6 +925,21 @@ class DisplayObject extends EventDispatcher
 		if (_filter != null) _filter.removeEventListener(Event.CHANGE, onFilterChanged);
 		_filter = value;
 		if (_filter != null) _filter.addEventListener(Event.CHANGE, onFilterChanged);
+		invalidateRenderState();
+		return value;
+	}
+
+	private inline function get_backdropFilter():FragmentFilter
+	{
+		return _backdropFilter;
+	}
+
+	private function set_backdropFilter(value:FragmentFilter):FragmentFilter
+	{
+		if (_backdropFilter == value) return value;
+		if (_backdropFilter != null) _backdropFilter.removeEventListener(Event.CHANGE, onFilterChanged);
+		_backdropFilter = value;
+		if (_backdropFilter != null) _backdropFilter.addEventListener(Event.CHANGE, onFilterChanged);
 		invalidateRenderState();
 		return value;
 	}

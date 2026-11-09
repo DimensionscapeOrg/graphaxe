@@ -147,6 +147,29 @@ filter's capture upside down so the texture holds it top row first, and each pas
 in the row order of its input. The runtime's own antialiasing over the whole scene is the one place
 that starts from a texture stored bottom row first; its passes keep that order among themselves.
 
+## Backdrop Filters: Frosted Glass
+
+`DisplayObject.backdropFilter` filters what lies behind an object, as CSS `backdrop-filter` does. Before the object
+draws, the part of the target already drawn under its bounds is copied (never more than the target), run through the
+filter and drawn back under the object's own content, inside its mask and clip rectangle. `BackdropBlurFilter` makes
+frosted glass:
+
+```haxe
+var drawer = new Sprite();
+drawer.backdropFilter = new BackdropBlurFilter(24, 0xFFFFFF, 0.15, 1.2, 16); // blur px, tint, tint alpha, saturation, corner radius
+```
+
+- `blur` is the blur's standard deviation in pixels, as CSS `blur()` takes it. It runs at `resolution` of the target's
+  size, half by default, which glass hides.
+- `tint`, `tintAlpha`, `saturation` and `cornerRadius` are applied as the result is drawn and cost no extra pass. The
+  tint shows even where nothing was drawn behind, as a background colour would; for another shape than a rounded
+  rectangle, give the object a `mask`.
+- Any `FragmentFilter` works as a backdrop filter, at full resolution.
+- Inside a filtered or source-cached ancestor, the backdrop is what that ancestor has drawn so far, much as a CSS
+  backdrop root. A source cache keeps the glass it drew until something in it changes.
+- Unset, it costs nothing. Set, it is a copy, a downscale, the blur's passes and one draw, on textures kept from frame
+  to frame: a 480x720 panel over a 1280x720 scene adds 11 draws and about 0.13 ms on a desktop GPU.
+
 ## FilterChain
 
 `FilterChain` lets you run several filters in sequence.

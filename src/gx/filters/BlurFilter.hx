@@ -50,7 +50,20 @@ class BlurFilter extends FragmentFilter
 		var radius = Std.int(Math.round(Math.abs(pixels))) >> 1;
 		var rounds = quality < 1 ? 1 : (quality > 3 ? 3 : quality);
 		// A stack blur of radius r is a tent of variance r(r + 2) / 6; each round adds one
-		var target = rounds * radius * (radius + 2) / 6.0;
+		return blurForVariance(rounds * radius * (radius + 2) / 6.0);
+	}
+
+	/**
+	 * The Graphaxe blur amount whose spread has a standard deviation of `pixels`, as CSS's `blur(<pixels>px)` and
+	 * `backdrop-filter` have.
+	 */
+	public static function blurForSigma(pixels:Float):Float
+	{
+		return blurForVariance(pixels * pixels);
+	}
+
+	private static function blurForVariance(target:Float):Float
+	{
 		if (target <= 0.0) return 0.0;
 		var low = 0.0, high = 64.0;
 		for (_ in 0...48)

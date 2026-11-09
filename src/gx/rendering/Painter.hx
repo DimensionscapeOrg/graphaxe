@@ -11,6 +11,8 @@ import gx.display.Stage;
 import gx.display.TileMap;
 import gx.display.TileMapView;
 import gx.display._internal.BackdropCompositeFilter;
+import gx.display._internal.BackdropPresentFilter;
+import gx.filters.BackdropBlurFilter;
 import gx.filters.FragmentFilter;
 import gx.math.Matrix;
 import gx.math.Point;
@@ -84,6 +86,10 @@ class Painter
 	#end
 	#if !disable_advanced_compositing
 	private var compositeFilter:BackdropCompositeFilter;
+	/** Draws a processed backdrop back under its object; made when the first backdrop filter is drawn. */
+	private var backdropPresenter:BackdropPresentFilter;
+	/** Scales a backdrop copy down for a filter that runs at less than full resolution. */
+	private var backdropDownsample:FragmentFilter;
 	#end
 	#if advanced_stats
 	private var advancedBlendPassCount:Int = 0;
@@ -1015,6 +1021,73 @@ class Painter
 		return true;
 	}
 
+	/**
+	 * `DisplayObject.backdropFilter`: copies what is drawn under `object`'s bounds (on the target, never more), scales it
+	 * down for a filter that runs at less than full resolution, runs the filter and draws the result over the bounds,
+	 * each fragment reading it where it lies on the target. The copy and the passes use the filter's pooled textures.
+	 */
+	private function drawBackdrop(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
+	{
+		if (object.runtime == null) return;
+		var bounds = object.getLocalBounds(getRectAtDepth(depth));
+		var objectClipRect = object.clipRect;
+		if (objectClipRect != null) bounds = bounds.intersection(objectClipRect, getRectAtDepth(depth));
+		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+
+		var screenBounds = transformRectangle(worldTransform, bounds, getRectAtDepth(depth + 1));
+		extendRectangleToWholePixels(screenBounds, 1.0);
+		var region = screenBounds.intersection(currentViewRect, getRectAtDepth(depth + 2));
+		if (region.width <= 0.0 || region.height <= 0.0) return;
+		extendRectangleToWholePixels(region, 1.0);
+		var width = snappedPixelLength(region.width, 1.0), height = snappedPixelLength(region.height, 1.0);
+		if (width <= 0 || height <= 0) return;
+
+		var glass:BackdropBlurFilter = Std.downcast(filter, BackdropBlurFilter);
+		var resolution = glass != null ? glass.resolution : 1.0;
+		if (backdropPresenter == null)
+		{
+			backdropPresenter = new BackdropPresentFilter();
+			backdropDownsample = new FragmentFilter();
+		}
+		var copied = getRectAtDepth(depth + 3);
+		var caughtError:Dynamic = null;
+		try
+		{
+			var copy = filter.getCacheTexture(object.runtime, width, height);
+			// A copy of the target, in its own row order; the presenter reads it by fragment position
+			copy.data.topRowFirst = false;
+			context.copyCurrentRenderTargetToTexture(copy, region, copied);
+			var source:Texture = copy;
+			var passWidth = width, passHeight = height;
+			if (resolution < 1.0)
+			{
+				passWidth = Std.int(Math.max(1, Math.round(width * resolution)));
+				passHeight = Std.int(Math.max(1, Math.round(height * resolution)));
+				var small = filter.getCacheTexture(object.runtime, passWidth, passHeight);
+				filter.runPass(context, small, copy, passWidth, passHeight, backdropDownsample);
+				source = small;
+			}
+			var result = filter.process(context, object.runtime, source, passWidth, passHeight);
+			if (glass != null) backdropPresenter.configure(result, copied, result, bounds.width, bounds.height, glass.tint, glass.tintAlpha, glass.saturation,
+				glass.cornerRadius);
+			else backdropPresenter.configure(result, copied, result, bounds.width, bounds.height, 0xFFFFFF, 0.0, 1.0, 0.0);
+			var transform = getMatrixAtDepth(depth + 4);
+			transform.copyFrom(worldTransform);
+			appendTranslation(transform, bounds.x, bounds.y);
+			context.drawFilteredQuad(transform, bounds.width, bounds.height, worldAlpha, BlendMode.NORMAL, result, backdropPresenter);
+			#if telemetry
+			recordDirectDrawGroup("backdrop_quad", BlendMode.NORMAL, 1, 4, 6, false, null, result, null, describeClassInstance(filter, "backdrop filter"));
+			#end
+		}
+		catch (error:Dynamic)
+		{
+			caughtError = error;
+		}
+		backdropPresenter.clear();
+		filter.releaseCacheTexture();
+		if (caughtError != null) throw caughtError;
+	}
+
 	#if !disable_advanced_compositing
 	private function drawCompositeObject(object:DisplayObject, mode:BlendMode, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float,
 			depth:Int):Void
@@ -1202,6 +1275,14 @@ class Painter
 	private function renderObjectContents(object:DisplayObject, context:RenderContext, world:Matrix, worldAlpha:Float, depth:Int, ignoreCurrentFilter:Bool,
 			?projection:Projection3D):Void
 	{
+		// Under everything the object draws, inside its mask and clip rectangle; not again inside its own filter's capture
+		var backdropFilter = object._backdropFilter;
+		if (backdropFilter != null && !ignoreCurrentFilter && projection == null)
+		{
+			finishCompositeBarrier(context);
+			drawBackdrop(object, backdropFilter, context, world, worldAlpha, depth + 1);
+		}
+
 		var renderKind = object._renderKind;
 		var projectedSprite:Sprite = renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
 		var flattened = object._flattenTexture != null;

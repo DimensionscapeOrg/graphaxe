@@ -322,7 +322,7 @@ class DisplayObjectContainer extends DisplayObject
 			&& _flattenTexture == null
 			&& _clipRect == null
 			&& _mask == null
-			&& (ignoreCurrentFilter || _filter == null);
+			&& (ignoreCurrentFilter || (_filter == null && _backdropFilter == null));
 	}
 
 	@:allow(gx.runtime.GraphaxeRuntime)
