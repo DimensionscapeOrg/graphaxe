@@ -28,6 +28,7 @@ class CompressedTextureParser
 			throw new AssetError("Compressed texture bytes must not be empty.");
 		}
 
+		if (isKtx2(bytes)) return parseKtx2(bytes, sourcePath);
 		var resolvedFamily = family != null ? family : inferFamily(sourcePath, bytes);
 		return switch (resolvedFamily)
 		{
@@ -165,6 +166,34 @@ class CompressedTextureParser
 		}
 
 		return new CompressedTextureData(PackedTextureVariantFamily.ASTC, glInternalFormat, width, height, levels, sourcePath);
+	}
+
+	/** KTX2, plain or supercompressed, through `Ktx2Reader`: every level, inflated. */
+	private static function parseKtx2(bytes:Bytes, sourcePath:String):CompressedTextureData
+	{
+		var source = new gx.assets.BytesAssetSource(bytes);
+		try
+		{
+			var reader = new Ktx2Reader(source);
+			if (reader.family == PackedTextureVariantFamily.RAW)
+				throw new AssetError("RGBA8 KTX2 is not a compressed texture payload" + describeSource(sourcePath) + ".");
+			var levels = [for (i in 0...reader.levelCount) new CompressedTextureLevel(reader.level(i).width, reader.level(i).height, reader.readLevel(i))];
+			source.close();
+			return new CompressedTextureData(reader.family, reader.internalFormat, reader.width, reader.height, levels, sourcePath);
+		}
+		catch (error:Dynamic)
+		{
+			source.close();
+			throw error;
+		}
+	}
+
+	private static function isKtx2(bytes:Bytes):Bool
+	{
+		var identifier = [0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+		if (bytes.length < identifier.length) return false;
+		for (index in 0...identifier.length) if (bytes.get(index) != identifier[index]) return false;
+		return true;
 	}
 
 	private static function inferFamily(sourcePath:String, bytes:Bytes):PackedTextureVariantFamily

@@ -1851,6 +1851,10 @@ class AssetManager
 				try { texture = Texture.fromKtx2Reader(new gx.textures.Ktx2Reader(source)); }
 				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
 				source.close();
+				#if sys
+				// As DDS: the blocks go once uploaded, and a new render context reads (and inflates) the file again
+				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
+				#end
 				if (name != null) textures.set(name, texture);
 				if (onComplete != null) onComplete(texture);
 			}, onError != null ? onError : function(_:Dynamic) {});

@@ -340,6 +340,15 @@ BC7 takes a quarter of the memory of RGBA8. `Bc7Quality.BALANCED` (the default) 
 clean. On a 4096x4096 page of game art BALANCED reads 45 dB PSNR as seen (Compressonator: 43) and takes about 0.7 s on
 all cores of a desktop processor, 6 s on one.
 
+For less disk, write KTX2 with ZLIB supercompression instead: `Bc7Encoder.encodeImage(image, BALANCED, 0,
+Bc7Container.KTX2_ZLIB)`, or `encodeKtx2(rgba, width, height)` (`Ktx2Writer.bc7` for blocks you already have). A
+4096x4096 page of game art goes from 16 MB to 4.3 MB; sparser pages shrink further. `loadTexture` reads `.ktx2` as it
+reads DDS, including reading it again after a context loss with `releaseCompressedTextureBytes`. The cost is the
+inflate: about 45 to 50 ms per 4096 page natively when a level is read whole, as `loadTexture` does, so do that while
+loading. `TextureUploadQueue` reads a few rows a step and the reader inflates only as far as they reach, which keeps
+each step to a few milliseconds (the first, which reads the compressed level, is the longest). Zstandard and Basis
+supercompression are refused.
+
 ## Choosing Between The Texture Types
 
 Use `Texture` when:

@@ -104,6 +104,22 @@ class Bc7Encoder
 		return out;
 	}
 
+	/**
+	 * A KTX2 file of `rgba`, as `encodeDds` but in KTX2 (`Ktx2Writer.bc7`): with `zlibLevel` 1 to 9 supercompressed,
+	 * with 0 stored plain. Threaded where the target has threads (`threads` 0: one per processor).
+	 */
+	public static function encodeKtx2(rgba:Bytes, width:Int, height:Int, quality:Bc7Quality = Bc7Quality.BALANCED, zlibLevel:Int = 6,
+			threads:Int = 0):Bytes
+	{
+		var blocks = Bytes.alloc(blockBytes(width, height));
+		#if target.threaded
+		encodeBlocksThreaded(rgba, width, height, blocks, 0, quality, threads);
+		#else
+		new Bc7Encoder(quality).encodeBlocks(rgba, width, height, blocks, 0);
+		#end
+		return Ktx2Writer.bc7(blocks, width, height, zlibLevel);
+	}
+
 	#if target.threaded
 	/**
 	 * As `encodeDds`, with the image's block rows split between `threads` threads, each with an encoder of its own
@@ -113,13 +129,20 @@ class Bc7Encoder
 	{
 		var out = Bytes.alloc(DDS_HEADER_BYTES + blockBytes(width, height));
 		writeDdsHeader(out, width, height);
+		encodeBlocksThreaded(rgba, width, height, out, DDS_HEADER_BYTES, quality, threads);
+		return out;
+	}
+
+	/** `encodeBlocks` with the block rows split between threads, each with an encoder of its own. */
+	static function encodeBlocksThreaded(rgba:Bytes, width:Int, height:Int, out:Bytes, offset:Int, quality:Bc7Quality, threads:Int):Void
+	{
 		var rows = (height + 3) >> 2;
 		var count = threads > 0 ? threads : processorCount();
 		if (count > rows) count = rows;
 		if (count <= 1)
 		{
-			new Bc7Encoder(quality).encodeBlocks(rgba, width, height, out, DDS_HEADER_BYTES);
-			return out;
+			new Bc7Encoder(quality).encodeBlocks(rgba, width, height, out, offset);
+			return;
 		}
 		var finished = new sys.thread.Lock(), guard = new sys.thread.Mutex();
 		var failure:Dynamic = null;
@@ -133,7 +156,7 @@ class Bc7Encoder
 				// Threads write disjoint ranges of `out`
 				try
 				{
-					if (share > 0) new Bc7Encoder(quality).encodeBlocks(rgba, width, height, out, DDS_HEADER_BYTES, first, share);
+					if (share > 0) new Bc7Encoder(quality).encodeBlocks(rgba, width, height, out, offset, first, share);
 				}
 				catch (error:Dynamic)
 				{
@@ -146,7 +169,6 @@ class Bc7Encoder
 		}
 		for (_ in 0...count) finished.wait();
 		if (failure != null) throw failure;
-		return out;
 	}
 
 	static function processorCount():Int
@@ -167,12 +189,16 @@ class Bc7Encoder
 
 	#if lime
 	/**
-	 * A DDS file of `image`, as `encodeDds`. Its pixels are read as straight RGBA whatever its own format, so a
-	 * premultiplied image is encoded as the build pipeline encodes a PNG.
+	 * A file of `image` in `container`: DDS as `encodeDds`, or KTX2, plain or supercompressed, as `encodeKtx2`. Its
+	 * pixels are read as straight RGBA whatever its own format, so a premultiplied image is encoded as the build
+	 * pipeline encodes a PNG.
 	 */
-	public static function encodeImage(image:lime.graphics.Image, quality:Bc7Quality = Bc7Quality.BALANCED, threads:Int = 0):Bytes
+	public static function encodeImage(image:lime.graphics.Image, quality:Bc7Quality = Bc7Quality.BALANCED, threads:Int = 0,
+			container:Bc7Container = Bc7Container.DDS):Bytes
 	{
 		var rgba:Bytes = image.getPixels(new lime.math.Rectangle(0, 0, image.width, image.height), lime.graphics.PixelFormat.RGBA32);
+		if (container != Bc7Container.DDS)
+			return encodeKtx2(rgba, image.width, image.height, quality, container == Bc7Container.KTX2_ZLIB ? 6 : 0, threads);
 		#if target.threaded
 		return encodeDdsThreaded(rgba, image.width, image.height, quality, threads);
 		#else

@@ -11,6 +11,8 @@ class ToolTestMain
 		var runner = new Runner();
 		runner.addCases(cases.build);
 		runner.addCase(new cases.text.GlyphAccentEncodingTest());
+		// Writing ZLIB-supercompressed KTX2 needs zlib, which the browser runtime suite lacks
+		runner.addCase(new cases.textures.Ktx2SupercompressionTest());
 		Report.create(runner);
 		runner.run();
 	}
