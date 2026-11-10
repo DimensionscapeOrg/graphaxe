@@ -313,8 +313,8 @@ class CanvasGraphics
 	 * @param y Rectangle y-coordinate.
 	 * @param width Rectangle width.
 	 * @param height Rectangle height.
-	 * @param ellipseWidth Corner ellipse width.
-	 * @param ellipseHeight Optional corner ellipse height. `null` reuses `ellipseWidth`.
+	 * @param ellipseWidth Corner ellipse width; 0 draws a plain rectangle.
+	 * @param ellipseHeight Optional corner ellipse height. `null` reuses `ellipseWidth`; 0 draws a plain rectangle.
 	 * @return This graphics object for chaining.
 	 */
 	public function drawRoundRect(x:Float, y:Float, width:Float, height:Float, ellipseWidth:Float, ?ellipseHeight:Float):CanvasGraphics
@@ -324,8 +324,10 @@ class CanvasGraphics
 		// If you are working from a design measured in `border-radius`,
 		// reach for `drawRoundRectComplex` instead: it takes radii, and
 		// takes one per corner.
-		if (width <= 0.0 || height <= 0.0 || ellipseWidth <= 0.0) return this;
+		if (width <= 0.0 || height <= 0.0) return this;
 		var resolvedEllipseHeight = ellipseHeight != null ? ellipseHeight : ellipseWidth;
+		// No rounding is a plain rectangle, as in Flash and OpenFL
+		if (ellipseWidth <= 0.0 || resolvedEllipseHeight <= 0.0) return drawRect(x, y, width, height);
 		commands.push(CanvasCommand.DrawRoundRect(x, y, width, height, ellipseWidth, resolvedEllipseHeight));
 		includeRect(x, y, width, height, currentStrokeThickness * 0.5);
 		invalidate();
