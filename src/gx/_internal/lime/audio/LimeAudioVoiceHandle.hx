@@ -61,6 +61,7 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 		if (source != null)
 		{
 			source.onComplete.remove(source_onComplete);
+			backend.cancelTogether(source);
 			source.dispose();
 			source = null;
 		}
@@ -68,12 +69,14 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 
 	public function pause():Void
 	{
-		if (source != null) source.pause();
+		if (source == null) return;
+		backend.cancelTogether(source);
+		source.pause();
 	}
 
 	public function resume():Void
 	{
-		if (source != null) source.play();
+		if (source != null) backend.playSource(source);
 		applySpatialState();
 	}
 
@@ -99,6 +102,7 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 
 	public function stop():Void
 	{
+		if (source != null) backend.cancelTogether(source);
 		if (source != null) source.stop();
 	}
 

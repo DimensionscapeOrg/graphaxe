@@ -39,6 +39,9 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 
 	private var distanceModelValue:AudioDistanceModel = AudioDistanceModel.INVERSE_CLAMPED;
 	private var loadedClips:Array<AudioClipData> = [];
+	/** Sources played inside `startTogether`, started together when the outermost call returns; null outside one. */
+	private var together:Array<AudioSource> = null;
+	private var togetherDepth:Int = 0;
 
 	public function new() {}
 
@@ -58,7 +61,7 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		handle.pitch = options.pitch;
 		handle.setPan(options.pan);
 		handle.setSpatial(options.spatial, options.x, options.y, options.z, options.referenceDistance, options.rolloffFactor, options.maxDistance);
-		source.play();
+		playSource(source);
 		return handle;
 	}
 
@@ -412,10 +415,50 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		#end
 	}
 
-	/** Lime starts every source `start` plays or resumes in one alSourcePlayv: the same mixer update, sample-aligned. */
+	/**
+	 * Collects the sources this backend's voices play or resume while `start` runs and starts them with one
+	 * `AudioSource.playTogether` (one alSourcePlayv: the same mixer update, sample-aligned) when the outermost call
+	 * returns; a nested call adds to the outer one's list. Only this backend's voices are collected, not every Lime
+	 * source. A voice paused, stopped or disposed inside `start` is left out. If `start` throws, what it played still
+	 * starts, as it would have without `startTogether`, and the error is thrown on.
+	 */
 	public function startTogether(start:Void->Void):Void
 	{
-		AudioSource.playTogether(start);
+		togetherDepth++;
+		if (togetherDepth == 1) together = [];
+		var error:Dynamic = null, failed = false;
+		try
+		{
+			start();
+		}
+		catch (e:Dynamic)
+		{
+			error = e;
+			failed = true;
+		}
+		togetherDepth--;
+		if (togetherDepth == 0)
+		{
+			var sources = together;
+			together = null;
+			if (sources.length > 0) AudioSource.playTogether(sources);
+		}
+		if (failed) throw error;
+	}
+
+	/** Plays `source` now, or with the rest when the outermost `startTogether` returns. */
+	@:allow(gx._internal.lime.audio.LimeAudioVoiceHandle)
+	private function playSource(source:AudioSource):Void
+	{
+		if (together == null) source.play();
+		else if (together.indexOf(source) < 0) together.push(source);
+	}
+
+	/** Leaves `source` out of the sources waiting for `startTogether` to return, when it is one. */
+	@:allow(gx._internal.lime.audio.LimeAudioVoiceHandle)
+	private function cancelTogether(source:AudioSource):Void
+	{
+		if (together != null) together.remove(source);
 	}
 
 	@:allow(gx._internal.lime.audio.LimeAudioVoiceHandle)
