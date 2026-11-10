@@ -200,8 +200,14 @@ class NativeVideo
 		};
 		if (requested != format) {reopen(requested); sourceContextGeneration = generation;}
 		if (playback == null || !readPending) return;
+		if (!playback.readFrame(frame))
+		{
+			// After a seek or stop the frame may take a few renders to decode: with none held, keep asking, or a video
+			// paused straight after seeking stays blank until it plays again
+			readPending = !hasFrame;
+			return;
+		}
 		readPending = false;
-		if (!playback.readFrame(frame)) return;
 		hasFrame = true; frameSerial++;
 		sourceTextureWidth = frame.width; sourceTextureHeight = frame.height;
 		if (frame.format == VideoFrameFormat.NV12) {
