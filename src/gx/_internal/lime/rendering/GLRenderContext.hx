@@ -4122,7 +4122,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	public function getVideoMemoryBytes():Float
 	{
-		#if advanced_stats
+		// The texture totals are always kept; reporting them is off unless asked for (advanced_stats, or vram_stats on its own)
+		#if (advanced_stats || vram_stats)
 		return textureMemory.totalBytes;
 		#else
 		return -1.0;
