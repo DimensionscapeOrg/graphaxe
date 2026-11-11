@@ -2546,7 +2546,9 @@ class Window extends EventDispatcher
 				if (exclusiveDisplayModeValue != null) nativeWindow.displayMode = exclusiveDisplayModeValue;
 
 			case FullScreenMode.DESKTOP, FullScreenMode.WINDOWED:
-				if (desktopDisplayModeValue != null) nativeWindow.displayMode = desktopDisplayModeValue;
+				// No display mode is desktop fullscreen in Lime; setting the desktop's mode
+				// would make it exclusive, which minimizes when a dialog takes focus
+				nativeWindow.displayMode = null;
 		}
 
 		return resolved;
