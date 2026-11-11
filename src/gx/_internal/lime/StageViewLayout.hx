@@ -5,6 +5,9 @@ import gx.utils.StageAlign;
 
 class StageViewLayout
 {
+	/** The most `ScaleMode.EXPAND` scales the design size up (0: no limit); past it the stage just grows. */
+	public static var maxExpandScale:Float = 0;
+
 	public var contentScaleFactor(default, null):Float = 1.0;
 	public var renderScaleX(default, null):Float = 1.0;
 	public var renderScaleY(default, null):Float = 1.0;
@@ -70,6 +73,7 @@ class StageViewLayout
 
 			case EXPAND:
 				var expandScale = Math.min(resolvedWindowWidth / resolvedBaseStageWidth, resolvedWindowHeight / resolvedBaseStageHeight);
+				if (maxExpandScale > 0 && expandScale > maxExpandScale) expandScale = maxExpandScale;
 				stageScaleX = expandScale;
 				stageScaleY = expandScale;
 				// The design size fits; the stage takes the rest of the window along its longer side
