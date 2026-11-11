@@ -2599,6 +2599,8 @@ class Window extends EventDispatcher
 	private function resolvePreferredContentWidth():Int
 	{
 		if (nativeWindow != null && get_scaleMode() == ScaleMode.NO_SCALE && nativeWindow.width > 0) return nativeWindow.width;
+		// An expanding stage's size follows the window; the content is the design size
+		if (get_scaleMode() == ScaleMode.EXPAND && config != null && config.stageWidth > 0) return config.stageWidth;
 		if (runtime != null && runtime.stage != null && runtime.stage.stageWidth > 0) return runtime.stage.stageWidth;
 		if (config != null && config.stageWidth > 0) return config.stageWidth;
 		return nativeWindow != null && nativeWindow.width > 0 ? nativeWindow.width : 0;
@@ -2607,6 +2609,7 @@ class Window extends EventDispatcher
 	private function resolvePreferredContentHeight():Int
 	{
 		if (nativeWindow != null && get_scaleMode() == ScaleMode.NO_SCALE && nativeWindow.height > 0) return nativeWindow.height;
+		if (get_scaleMode() == ScaleMode.EXPAND && config != null && config.stageHeight > 0) return config.stageHeight;
 		if (runtime != null && runtime.stage != null && runtime.stage.stageHeight > 0) return runtime.stage.stageHeight;
 		if (config != null && config.stageHeight > 0) return config.stageHeight;
 		return nativeWindow != null && nativeWindow.height > 0 ? nativeWindow.height : 0;
@@ -2687,7 +2690,7 @@ class Window extends EventDispatcher
 		{
 			case ScaleMode.SHOW_ALL, ScaleMode.NO_BORDER:
 				mode.width * contentHeight == mode.height * contentWidth;
-			case ScaleMode.EXACT_FIT, ScaleMode.NO_SCALE:
+			case ScaleMode.EXACT_FIT, ScaleMode.NO_SCALE, ScaleMode.EXPAND:
 				true;
 			default:
 				true;

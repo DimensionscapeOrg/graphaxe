@@ -68,6 +68,18 @@ class StageViewLayout
 				viewX = resolveAlignedX(resolvedWindowWidth, viewWidth, resolvedStageAlign);
 				viewY = resolveAlignedY(resolvedWindowHeight, viewHeight, resolvedStageAlign);
 
+			case EXPAND:
+				var expandScale = Math.min(resolvedWindowWidth / resolvedBaseStageWidth, resolvedWindowHeight / resolvedBaseStageHeight);
+				stageScaleX = expandScale;
+				stageScaleY = expandScale;
+				// The design size fits; the stage takes the rest of the window along its longer side
+				stageWidth = Std.int(Math.max(resolvedBaseStageWidth, Math.round(resolvedWindowWidth / expandScale)));
+				stageHeight = Std.int(Math.max(resolvedBaseStageHeight, Math.round(resolvedWindowHeight / expandScale)));
+				viewWidth = stageWidth * expandScale;
+				viewHeight = stageHeight * expandScale;
+				viewX = resolveAlignedX(resolvedWindowWidth, viewWidth, resolvedStageAlign);
+				viewY = resolveAlignedY(resolvedWindowHeight, viewHeight, resolvedStageAlign);
+
 			case SHOW_ALL:
 				var fittedScale = Math.min(resolvedWindowWidth / resolvedBaseStageWidth, resolvedWindowHeight / resolvedBaseStageHeight);
 				stageScaleX = fittedScale;
