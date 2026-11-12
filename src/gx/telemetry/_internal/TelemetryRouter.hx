@@ -122,7 +122,7 @@ class TelemetryRouter implements RuntimeTelemetry
 		if (event == null || sinks.length == 0) return;
 		ensureSessionStarted(event.timestampUs);
 		var payload:Dynamic = RenderFrameTelemetryPayload.fromEvent(event).toDynamic();
-		var heap = HeapStats.sample();
+		var heap = HeapStats.sample(event.runtime);
 		if (heap != null) Reflect.setField(payload, "heap", heap);
 		emit("render", "frame", event.timestampUs, payload, event.frameIndex);
 	}

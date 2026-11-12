@@ -5,6 +5,9 @@ import { escapeHtml, formatBytes, formatCount, formatMs } from "../format.js";
 import { CanvasSurface, tooltip } from "../view.js";
 
 const SERIES = [
+	["processBytes", "Process (private)", "#f59e0b"],
+	["gpuTextureBytes", "GPU textures", "#a855f7"],
+	["gpuRenderTargetBytes", "of which render targets", "#c084fc"],
 	["currentBytes", "In use", "#38bdf8"],
 	["usageBytes", "Live after GC", "#14b8a6"],
 	["reservedBytes", "Reserved", "#64748b"],
