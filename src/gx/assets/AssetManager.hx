@@ -1860,6 +1860,23 @@ class AssetManager
 			}, onError != null ? onError : function(_:Dynamic) {});
 			return;
 		}
+		#if sys
+		if (haxe.io.Path.extension(path).toLowerCase() == "dds")
+		{
+			// Header first, then each level read into its own buffer: the file is never in memory whole beside them
+			openByteSource(path, function(source)
+			{
+				var texture:Texture;
+				try { texture = Texture.fromCompressedData(gx.textures.CompressedTextureParser.parseDdsSource(source, path)); }
+				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
+				source.close();
+				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
+				if (name != null) textures.set(name, texture);
+				if (onComplete != null) onComplete(texture);
+			}, onError != null ? onError : function(_:Dynamic) {});
+			return;
+		}
+		#end
 		backend.loadBytes(path, function(bytes)
 		{
 			try
@@ -1880,14 +1897,27 @@ class AssetManager
 
 	#if sys
 	/** Lets the texture's encoded bytes go once uploaded, read again from `path` when a render context needs them. */
+	@:allow(gx.textures.TextureStream)
 	private function keepCompressedBytesOnFile(texture:Texture, path:String):Void
 	{
 		var payload = texture != null && texture.data != null ? texture.data.compressed : null;
 		if (payload == null) return;
 		var source = backend;
+		var dds = haxe.io.Path.extension(path).toLowerCase() == "dds";
 		payload.setReloader(function()
 		{
 			// the native backend reads files synchronously, as a reloader must
+			if (dds)
+			{
+				// Level by level, as the first load reads it
+				var parsed:gx.textures.CompressedTextureData = null;
+				openByteSource(path, function(input)
+				{
+					try { parsed = gx.textures.CompressedTextureParser.parseDdsSource(input, path); } catch (_:Dynamic) {}
+					input.close();
+				}, function(_) {});
+				return parsed;
+			}
 			var bytes:haxe.io.Bytes = null;
 			source.loadBytes(path, function(value) bytes = value, function(_) {});
 			return bytes != null ? gx.textures.CompressedTextureParser.parse(bytes, path) : null;

@@ -878,6 +878,17 @@ class TextureStream extends EventDispatcher
 		return true;
 	}
 
+	/**
+	 * Whole-payload compressed loads follow their asset manager's `releaseCompressedTextureBytes`: the blocks go once on
+	 * the GPU and a new render context reads the file again, as the asset manager's own compressed loads do.
+	 */
+	private function releaseCompressedAfterUpload(texture:Texture, path:String):Void
+	{
+		#if sys
+		if (assetManager != null && assetManager.releaseCompressedTextureBytes) assetManager.keepCompressedBytesOnFile(texture, path);
+		#end
+	}
+
 	private function loadCompressedPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
 			?isCurrent:Void->Bool):Void
 	{
@@ -944,6 +955,7 @@ class TextureStream extends EventDispatcher
 					}
 					texture = Texture.fromKtx2Reader(reader, index, source.containerLevel < 0, resolved);
 					input.close();
+					releaseCompressedAfterUpload(texture, source.path);
 					if (source.logicalWidth <= 0) source.logicalWidth = texture.frameWidth;
 					if (source.logicalHeight <= 0) source.logicalHeight = texture.frameHeight;
 				}
@@ -960,6 +972,7 @@ class TextureStream extends EventDispatcher
 			try
 			{
 				texture = Texture.fromCompressedBytes(bytes, source.path, source.textureOptions);
+				releaseCompressedAfterUpload(texture, source.path);
 				if (source.logicalWidth <= 0.0) source.logicalWidth = texture.frameWidth;
 				if (source.logicalHeight <= 0.0) source.logicalHeight = texture.frameHeight;
 				if (source.estimatedBytes <= 0) source.estimatedBytes = estimateResidentBytes(texture);
