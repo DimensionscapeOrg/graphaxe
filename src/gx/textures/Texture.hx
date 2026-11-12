@@ -192,7 +192,12 @@ class Texture
 	 */
 	public static function fromCompressedBytes(bytes:Bytes, ?sourcePath:String, ?options:TextureOptions):Texture
 	{
-		var payload = CompressedTextureParser.parse(bytes, sourcePath);
+		return fromCompressedData(CompressedTextureParser.parse(bytes, sourcePath), options);
+	}
+
+	/** Creates a texture from an already parsed compressed payload (`CompressedTextureParser`). */
+	public static function fromCompressedData(payload:CompressedTextureData, ?options:TextureOptions):Texture
+	{
 		var resolvedOptions = options != null ? options.clone() : new TextureOptions();
 		resolvedOptions.mipMapping = payload.levels != null && payload.levels.length > 1;
 		resolvedOptions.premultipliedAlpha = false;

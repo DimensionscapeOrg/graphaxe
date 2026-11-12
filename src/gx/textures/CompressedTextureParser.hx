@@ -45,7 +45,30 @@ class CompressedTextureParser
 
 	private static function parseDds(bytes:Bytes, sourcePath:String):CompressedTextureData
 	{
-		if (bytes.length < 148) throw new AssetError("DDS texture is truncated" + describeSource(sourcePath) + ".");
+		return parseDdsLayout(bytes, bytes.length, sourcePath, (offset, size) -> bytes.sub(offset, size));
+	}
+
+	/**
+	 * Parses a DDS BC7 payload from a byte source without holding the whole file: the 148-byte header, then each mip
+	 * level read straight into its own buffer, so a load never has the file and its levels in memory together.
+	 */
+	public static function parseDdsSource(source:gx.assets.IAssetByteSource, ?sourcePath:String):CompressedTextureData
+	{
+		if (source.length < 148) throw new AssetError("DDS texture is truncated" + describeSource(sourcePath) + ".");
+		var header = Bytes.alloc(148);
+		source.readAt(0, header, 0, 148);
+		return parseDdsLayout(header, source.length, sourcePath, function(offset, size)
+		{
+			var level = Bytes.alloc(size);
+			source.readAt(offset, level, 0, size);
+			return level;
+		});
+	}
+
+	/** The DDS header in `bytes` (at least its first 148), levels read from a payload `length` bytes long. */
+	private static function parseDdsLayout(bytes:Bytes, length:Int, sourcePath:String, readLevel:(Int, Int) -> Bytes):CompressedTextureData
+	{
+		if (length < 148) throw new AssetError("DDS texture is truncated" + describeSource(sourcePath) + ".");
 		if (readAscii(bytes, 0, 4) != "DDS ") throw new AssetError("Invalid DDS header" + describeSource(sourcePath) + ".");
 		if (readInt32LE(bytes, 4) != 124) throw new AssetError("Unsupported DDS header size" + describeSource(sourcePath) + ".");
 
@@ -87,12 +110,12 @@ class CompressedTextureParser
 			var blockWidth = Std.int(Math.ceil(levelWidth / 4.0));
 			var blockHeight = Std.int(Math.ceil(levelHeight / 4.0));
 			var levelSize = blockWidth * blockHeight * 16;
-			if (offset + levelSize > bytes.length)
+			if (offset + levelSize > length)
 			{
 				throw new AssetError("DDS mip level data is truncated" + describeSource(sourcePath) + ".");
 			}
 
-			levels.push(new CompressedTextureLevel(levelWidth, levelHeight, bytes.sub(offset, levelSize)));
+			levels.push(new CompressedTextureLevel(levelWidth, levelHeight, readLevel(offset, levelSize)));
 			offset += levelSize;
 			levelWidth = levelWidth > 1 ? levelWidth >> 1 : 1;
 			levelHeight = levelHeight > 1 ? levelHeight >> 1 : 1;
