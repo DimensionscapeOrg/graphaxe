@@ -349,6 +349,13 @@ loading. `TextureUploadQueue` reads a few rows a step and the reader inflates on
 each step to a few milliseconds (the first, which reads the compressed level, is the longest). Zstandard and Basis
 supercompression are refused.
 
+On native targets, set both `assets.releaseCompressedTextureBytes = true` and
+`assets.deferCompressedTextureBytes = true` before loading DDS textures to read only their headers during asset
+loading. The mip layout and encoded sizes are available immediately; the GL context reads each texture's blocks
+when it uploads it and releases them afterwards. A later upload, including after context loss, reads the file
+again, so keep the source available. This option applies to DDS only; it does not defer PNG or KTX2 decoding. Array
+preparation that stages every member together can still make all of their blocks resident at once.
+
 ## Choosing Between The Texture Types
 
 Use `Texture` when:

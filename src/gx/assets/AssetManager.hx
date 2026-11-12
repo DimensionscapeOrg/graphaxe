@@ -71,6 +71,13 @@ class AssetManager
 	public var releaseCompressedTextureBytes:Bool = false;
 
 	/**
+	 * Native targets, with `releaseCompressedTextureBytes`: a DDS texture loads its header only (format and level
+	 * sizes), and its blocks are read from the file when a render context uploads it, then released. Loading a set of
+	 * compressed pages then holds none of their blocks; each is read, uploaded and let go in turn.
+	 */
+	public var deferCompressedTextureBytes:Bool = false;
+
+	/**
 	 * Creates a new asset manager.
 	 *
 	 * @param backend Optional backend used for loading external assets.
@@ -1867,7 +1874,12 @@ class AssetManager
 			openByteSource(path, function(source)
 			{
 				var texture:Texture;
-				try { texture = Texture.fromCompressedData(gx.textures.CompressedTextureParser.parseDdsSource(source, path)); }
+				var deferred = deferCompressedTextureBytes && releaseCompressedTextureBytes;
+				try
+				{
+					texture = Texture.fromCompressedData(deferred ? gx.textures.CompressedTextureParser.parseDdsHeader(source, path)
+						: gx.textures.CompressedTextureParser.parseDdsSource(source, path));
+				}
 				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
 				source.close();
 				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);

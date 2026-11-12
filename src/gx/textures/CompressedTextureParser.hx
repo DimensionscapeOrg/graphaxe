@@ -65,7 +65,22 @@ class CompressedTextureParser
 		});
 	}
 
-	/** The DDS header in `bytes` (at least its first 148), levels read from a payload `length` bytes long. */
+	/**
+	 * Parses only a DDS BC7 payload's header from a byte source: the format and every mip level's size, with no level
+	 * read. Set a reloader before uploading it (`AssetManager.deferCompressedTextureBytes`): the levels are read then.
+	 */
+	public static function parseDdsHeader(source:gx.assets.IAssetByteSource, ?sourcePath:String):CompressedTextureData
+	{
+		if (source.length < 148) throw new AssetError("DDS texture is truncated" + describeSource(sourcePath) + ".");
+		var header = Bytes.alloc(148);
+		source.readAt(0, header, 0, 148);
+		return parseDdsLayout(header, source.length, sourcePath, (_, _) -> null);
+	}
+
+	/**
+	 * The DDS header in `bytes` (at least its first 148), levels read from a payload `length` bytes long; a level
+	 * `readLevel` gives null for is left unread, with its size.
+	 */
 	private static function parseDdsLayout(bytes:Bytes, length:Int, sourcePath:String, readLevel:(Int, Int) -> Bytes):CompressedTextureData
 	{
 		if (length < 148) throw new AssetError("DDS texture is truncated" + describeSource(sourcePath) + ".");
@@ -115,7 +130,7 @@ class CompressedTextureParser
 				throw new AssetError("DDS mip level data is truncated" + describeSource(sourcePath) + ".");
 			}
 
-			levels.push(new CompressedTextureLevel(levelWidth, levelHeight, readLevel(offset, levelSize)));
+			levels.push(new CompressedTextureLevel(levelWidth, levelHeight, readLevel(offset, levelSize), levelSize));
 			offset += levelSize;
 			levelWidth = levelWidth > 1 ? levelWidth >> 1 : 1;
 			levelHeight = levelHeight > 1 ? levelHeight >> 1 : 1;

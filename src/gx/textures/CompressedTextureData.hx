@@ -55,8 +55,8 @@ class CompressedTextureData
 		totalBytes = 0;
 		for (level in this.levels)
 		{
-			if (level == null || level.bytes == null) continue;
-			totalBytes += level.bytes.length;
+			if (level == null) continue;
+			totalBytes += level.byteLength;
 		}
 	}
 
@@ -135,14 +135,15 @@ class CompressedTextureLevel
 	 *
 	 * @param width Native width in pixels.
 	 * @param height Native height in pixels.
-	 * @param bytes Encoded level bytes.
+	 * @param bytes Encoded level bytes, or null for a level not read yet (its payload reads it through its reloader).
+	 * @param byteLength The encoded length when `bytes` is null.
 	 */
-	public function new(width:Int, height:Int, bytes:Bytes)
+	public function new(width:Int, height:Int, bytes:Bytes, byteLength:Int = 0)
 	{
 		this.width = width;
 		this.height = height;
 		this.bytes = bytes;
-		this.byteLength = bytes != null ? bytes.length : 0;
+		this.byteLength = bytes != null ? bytes.length : byteLength;
 	}
 
 	@:allow(gx.textures.CompressedTextureData)
