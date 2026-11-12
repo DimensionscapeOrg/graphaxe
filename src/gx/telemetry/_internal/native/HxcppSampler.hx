@@ -97,8 +97,14 @@ class HxcppSampler
 	public static function applyOptions(link:ProfilerLink):Void
 	{
 		ensureStarted(link);
-		if (link != null && !ownWorkActive) applyAllocationOption(link.allocationTracking);
+		if (link != null && !ownWorkActive) applyAllocationOption(link.allocationTracking || allocationsFromEnvironment);
 	}
+
+	/**
+	 * `GRAPHAXE_PROFILER_ALLOCATIONS=1` tracks allocations from the start, as the viewer's Allocations option does, for
+	 * runs with nobody at the viewer (a scripted session recorded into the companion's trace).
+	 */
+	static final allocationsFromEnvironment:Bool = Sys.getEnv("GRAPHAXE_PROFILER_ALLOCATIONS") == "1";
 
 	/**
 	 * Stops tracking allocations while the profiler does its own per-frame work (encoding records, copying
