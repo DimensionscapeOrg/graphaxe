@@ -1938,6 +1938,17 @@ class GraphaxeRuntime extends EventDispatcher
 		return context.getVideoMemoryBytes();
 	}
 
+	/**
+	 * @return The render context's texture memory ledger (2D, array and render-target bytes, peak, staging and decoder
+	 * reservations), or `null` when the context keeps none or is unavailable.
+	 */
+	public function getTextureMemoryStats():Null<gx.rendering.TextureMemoryStats>
+	{
+		if (disposed || faulted || contextLost || context == null) return null;
+		var ledger = Std.downcast(cast context, gx.rendering.ITextureMemoryContext);
+		return ledger != null ? ledger.getTextureMemoryStats() : null;
+	}
+
 	/** @return Last-frame single-texture batch draw call count. */
 	public function getSingleTextureBatchDrawCallCount():Int
 	{

@@ -29,6 +29,18 @@ class System
 		return getSystemMemoryBytes();
 	}
 
+	/**
+	 * The process's own memory as the operating system counts it (private bytes on Windows, the resident set on Linux):
+	 * native allocations such as drivers, audio and decoders included, unlike `getSystemMemoryBytes`, which is the
+	 * Haxe heap on native targets.
+	 * @return Bytes, or `UNKNOWN_MEMORY_BYTES` where the platform doesn't report it.
+	 */
+	public static function getProcessMemoryBytes():Float
+	{
+		var bytes = gx.system._internal.ProcessMemory.privateBytes();
+		return bytes >= 0 ? bytes : UNKNOWN_MEMORY_BYTES;
+	}
+
 	/** Presents an immediate host alert when possible, falling back to trace output. */
 	public static function alert(message:String, title:String = "Graphaxe"):Void
 	{
