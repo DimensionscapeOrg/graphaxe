@@ -898,14 +898,17 @@ class TileRenderPacket
 	public function new(textureInfo:BatchTextureInfo, samplerState:SamplerState, quadCount:Int)
 	{
 		this.samplerState = new SamplerState();
-		this.textureInfo = textureInfo;
+		this.textureInfo = new BatchTextureInfo(textureInfo.mode);
 		quadCapacity = 0;
 		reset(textureInfo, samplerState, quadCount);
 	}
 
 	public function reset(textureInfo:BatchTextureInfo, samplerState:SamplerState, quadCount:Int):Void
 	{
-		this.textureInfo = textureInfo;
+		// Build groups are scratch objects reused across chunks. A cached packet must own its descriptor and selectors.
+		this.textureInfo.mode = textureInfo.mode;
+		this.textureInfo.texture = textureInfo.texture;
+		this.textureInfo.arrayFamily = textureInfo.arrayFamily;
 		this.samplerState.copyFrom(samplerState);
 		this.quadCount = quadCount;
 		vertexCount = quadCount * 4;
@@ -918,18 +921,18 @@ class TileRenderPacket
 			transformedVertices = new Float32Array(vertexCapacity * gx.rendering.VertexData.ELEMENTS_PER_VERTEX);
 			indices = new UInt16Array(quadCapacity * 6);
 		}
-		if (textureInfo != null && textureInfo.mode == gx.rendering.TextureBatchMode.TEXTURE_ARRAY)
+		if (this.textureInfo.mode == gx.rendering.TextureBatchMode.TEXTURE_ARRAY)
 		{
-			if (textureInfo.selectorData == null || textureInfo.selectorData.length < vertexCount)
+			if (this.textureInfo.selectorData == null || this.textureInfo.selectorData.length < vertexCount)
 			{
-				textureInfo.selectorData = new Float32Array(vertexCount);
+				this.textureInfo.selectorData = new Float32Array(vertexCount);
 			}
-			textureInfo.selectorCount = vertexCount;
+			this.textureInfo.selectorCount = vertexCount;
 		}
-		else if (textureInfo != null)
+		else
 		{
-			textureInfo.selectorData = null;
-			textureInfo.selectorCount = 0;
+			this.textureInfo.selectorData = null;
+			this.textureInfo.selectorCount = 0;
 		}
 	}
 }
