@@ -1,0 +1,19 @@
+# Standalone native streamed-audio test: real OpenAL and lime streams, with lime's opt-in test hooks.
+-cp src
+-cp tests/native/audio-streaming
+-lib lime
+-lib emitter
+-main Main
+-D graphaxe_generated_project_runtime
+-D lime_audio_test_hooks
+-D lime-native
+-D lime-cffi
+-D lime-openal
+-D lime-openalsoft
+-D lime-vorbis
+-D lime_vorbis
+-D lime_sdl_sound
+-D lime-threads
+-D native
+-D desktop
+-D windows
