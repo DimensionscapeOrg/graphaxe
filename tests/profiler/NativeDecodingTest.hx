@@ -147,6 +147,49 @@ class NativeDecodingTest extends Test
 		Assert.floatEquals(30.0, next.liveBytes);
 	}
 
+	function testLiveDeltasRetainAllocationStackAcrossFramesAndEpochs():Void
+	{
+		var names = new NameTable();
+		var nodes = new NodeTable();
+		names.setNativeNames(1, 1, ["Game.spawn", "Bullet"]);
+		var decoder = new AllocationDecoder(names, nodes);
+		decoder.acceptStacks(1, 0, [1, 1]);
+		var node = nodes.child(0, names.viewerId(1));
+		var type = names.viewerId(2);
+		decoder.acceptAllocations(1, [0, 100, 2, 32, 0, 0, 101, 2, 32, 0]);
+		var first:Dynamic = decoder.takeFramePayload(0);
+		Assert.same([[type, node, 2, 64.0]], first.liveDeltas);
+		// A resized buffer keeps its original allocation stack, even after native stack ids reset.
+		decoder.acceptAllocations(2, [2, 100, 102, 80, 1, 101]);
+		var next:Dynamic = decoder.takeFramePayload(0);
+		Assert.same([[type, node, -1, 16.0]], next.liveDeltas);
+		Assert.floatEquals(80.0, next.liveBytes);
+		decoder.acceptAllocations(2, [1, 102]);
+		var last:Dynamic = decoder.takeFramePayload(0);
+		Assert.same([[type, node, -1, -80.0]], last.liveDeltas);
+		Assert.equals(0, last.liveCount);
+	}
+
+	function testMoveOnlyFrameAndReusedObjectIdKeepLiveDeltas():Void
+	{
+		var names = new NameTable();
+		names.setNativeNames(1, 1, ["T", "U"]);
+		var decoder = new AllocationDecoder(names, new NodeTable());
+		decoder.acceptAllocations(1, [0, 1, 1, 10, -1]);
+		decoder.takeFramePayload(0);
+		decoder.acceptAllocations(1, [2, 1, 2, 30]);
+		Assert.isTrue(decoder.hasFrameData);
+		var moved:Dynamic = decoder.takeFramePayload(0);
+		Assert.same([[names.viewerId(1), 0, 0, 20.0]], moved.liveDeltas);
+		decoder.acceptAllocations(1, [0, 2, 2, 40, -1]);
+		var reused:Dynamic = decoder.takeFramePayload(0);
+		var rows:Array<Array<Dynamic>> = reused.liveDeltas;
+		rows.sort((a, b) -> Std.int(a[0]) - Std.int(b[0]));
+		Assert.same([[names.viewerId(1), 0, -1, -30.0], [names.viewerId(2), 0, 1, 40.0]], rows);
+		Assert.equals(1, reused.liveCount);
+		Assert.floatEquals(40.0, reused.liveBytes);
+	}
+
 	function testMalformedAllocationDataIsCounted():Void
 	{
 		var names = new NameTable();

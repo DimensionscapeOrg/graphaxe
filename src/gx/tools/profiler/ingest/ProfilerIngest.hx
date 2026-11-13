@@ -116,10 +116,14 @@ class ProfilerIngest
 				var downlink = new ProfilerDownlinkCommands();
 				new RPCSession(connection, downlink, new ProfilerUplinkHandler(this, downlink, transport));
 				downlinks.push(downlink);
-				connection.onClose = function(_):Void
+				connection.onError = function(reason):Void
+				{
+					Sys.println("Graphaxe profiler runtime link error (" + transport + "): " + Std.string(reason));
+				};
+				connection.onClose = function(reason):Void
 				{
 					downlinks.remove(downlink);
-					Sys.println("Graphaxe profiler runtime disconnected (" + transport + ").");
+					Sys.println("Graphaxe profiler runtime disconnected (" + transport + "): " + Std.string(reason));
 				};
 			});
 			host.listen();

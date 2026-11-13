@@ -21,7 +21,7 @@ class AllocationDecoder
 	private var stackNodes:Array<Int> = [];
 	private var epoch:Int = -1;
 
-	// Live objects: objectId -> [typeNameId, sizeBytes]. Disabled (null) after MAX_LIVE_OBJECTS.
+	// Live objects: objectId -> [typeNameId, sizeBytes, nodeId]. Disabled (null) after MAX_LIVE_OBJECTS.
 	private var live:Map<Int, Array<Int>> = new Map();
 	private var liveObjects:Int = 0;
 	private var liveBytes:Float = 0.0;
@@ -29,6 +29,8 @@ class AllocationDecoder
 	// Per-frame aggregation, key "typeNameId:nodeId" -> [count, bytes].
 	private var rows:Map<String, Array<Float>> = new Map();
 	private var rowCount:Int = 0;
+	// Signed changes to live objects by allocating stack, including collections and buffer resizes.
+	private var liveRows:Map<String, Array<Float>> = new Map();
 	private var freedCount:Int = 0;
 	private var freedBytes:Float = 0.0;
 	private var malformed:Int = 0;
@@ -92,7 +94,7 @@ class AllocationDecoder
 					var stackId = data[index + 4];
 					var node = stackId >= 0 && stackId < stackNodes.length ? stackNodes[stackId] : 0;
 					addRow(typeNameId, node, size);
-					trackLive(objectId, typeNameId, size);
+					trackLive(objectId, typeNameId, size, node);
 					index += 5;
 				case 1 if (index + 2 <= data.length):
 					collect(data[index + 1]);
@@ -111,7 +113,7 @@ class AllocationDecoder
 
 	private function get_hasFrameData():Bool
 	{
-		return rowCount > 0 || freedCount > 0;
+		return rowCount > 0 || freedCount > 0 || liveRows.keys().hasNext();
 	}
 
 	/** @return The `memory/allocations` payload for the frame, then starts a new frame. */
@@ -136,6 +138,11 @@ class AllocationDecoder
 			names: names.takeNew(),
 			nodes: nodes.takeNew(),
 			rows: rowList,
+			liveDeltas: [for (key in liveRows.keys()) {
+				var parts = key.split(":");
+				var totals = liveRows.get(key);
+				([Std.parseInt(parts[0]), Std.parseInt(parts[1]), Std.int(totals[0]), totals[1]] : Array<Dynamic>);
+			}],
 			freedCount: freedCount,
 			freedBytes: freedBytes,
 			liveCount: live != null ? liveObjects : -1,
@@ -161,7 +168,20 @@ class AllocationDecoder
 		totals[1] += size / 1;
 	}
 
-	private function trackLive(objectId:Int, typeNameId:Int, size:Int):Void
+	private function addLiveRow(typeNameId:Int, node:Int, count:Int, bytes:Float):Void
+	{
+		var key = typeNameId + ":" + node;
+		var totals = liveRows.get(key);
+		if (totals == null)
+		{
+			totals = [0.0, 0.0];
+			liveRows.set(key, totals);
+		}
+		totals[0] += count;
+		totals[1] += bytes;
+	}
+
+	private function trackLive(objectId:Int, typeNameId:Int, size:Int, node:Int):Void
 	{
 		if (live == null) return;
 		if (!live.exists(objectId))
@@ -175,10 +195,13 @@ class AllocationDecoder
 		}
 		else
 		{
-			liveBytes -= live.get(objectId)[1] / 1;
+			var previous = live.get(objectId);
+			liveBytes -= previous[1] / 1;
+			addLiveRow(previous[0], previous[2], -1, -previous[1] / 1);
 		}
-		live.set(objectId, [typeNameId, size]);
+		live.set(objectId, [typeNameId, size, node]);
 		liveBytes += size / 1;
+		addLiveRow(typeNameId, node, 1, size / 1);
 	}
 
 	private function collect(objectId:Int):Void
@@ -194,6 +217,7 @@ class AllocationDecoder
 		live.remove(objectId);
 		liveObjects--;
 		liveBytes -= entry[1] / 1;
+		addLiveRow(entry[0], entry[2], -1, -entry[1] / 1);
 		freedCount++;
 		freedBytes += entry[1] / 1;
 	}
@@ -206,7 +230,8 @@ class AllocationDecoder
 		live.remove(oldId);
 		liveObjects--;
 		liveBytes -= entry[1] / 1;
-		trackLive(newId, entry[0], newSize);
+		addLiveRow(entry[0], entry[2], -1, -entry[1] / 1);
+		trackLive(newId, entry[0], newSize, entry[2]);
 	}
 
 	private function switchEpoch(value:Int):Void
@@ -219,6 +244,7 @@ class AllocationDecoder
 	private function clearFrame():Void
 	{
 		rows = new Map();
+		liveRows = new Map();
 		rowCount = 0;
 		freedCount = 0;
 		freedBytes = 0.0;
