@@ -22,14 +22,17 @@ final class TextShapingSettings {
 	public var thickness(default, null):Float;
 	/** Requested bidi direction mode. */
 	public var directionMode(default, null):TextDirectionMode;
+	/** Reuse and retain complete shaped strings. Disable for one-use animated counter values. Glyph caches are unaffected. */
+	public var cacheShapes(default, null):Bool;
 
 	/** Creates a new shaping-settings bundle. */
 	public function new(?antiAliasType:AntiAliasType, sharpness:Float = 0.0, thickness:Float = 0.0,
-			directionMode:TextDirectionMode = AUTO) {
+			directionMode:TextDirectionMode = AUTO, cacheShapes:Bool = true) {
 		this.antiAliasType = antiAliasType == null ? AntiAliasType.NORMAL : antiAliasType;
 		this.sharpness = sharpness;
 		this.thickness = thickness;
 		this.directionMode = directionMode;
+		this.cacheShapes = cacheShapes;
 	}
 
 	/** Returns `DEFAULT` when `settings` is `null`. */
@@ -44,7 +47,8 @@ final class TextShapingSettings {
 		return resolvedLeft.antiAliasType == resolvedRight.antiAliasType
 			&& Math.abs(resolvedLeft.sharpness - resolvedRight.sharpness) <= 0.0001
 			&& Math.abs(resolvedLeft.thickness - resolvedRight.thickness) <= 0.0001
-			&& resolvedLeft.directionMode == resolvedRight.directionMode;
+			&& resolvedLeft.directionMode == resolvedRight.directionMode
+			&& resolvedLeft.cacheShapes == resolvedRight.cacheShapes;
 	}
 
 	/** Returns a compact cache key for shaping and raster caches. */

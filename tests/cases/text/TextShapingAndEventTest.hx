@@ -5,6 +5,7 @@ import gx.text.engine.TextDirectionMode;
 import gx.text.engine.TextShapingSettings;
 import gx.text.events.TextEvent;
 import gx.text.extensions.semantic.BidiSemanticExtension;
+import gx.text.extensions.semantic.ShapeCacheSemanticExtension;
 import lime.text.harfbuzz.HBDirection;
 import utest.Assert;
 import utest.Test;
@@ -100,5 +101,23 @@ class TextShapingAndEventTest extends Test
 		Assert.equals("payload", custom.text);
 		Assert.isFalse(custom.bubbles);
 		Assert.isNull(custom.data);
+	}
+
+	public function testShapeCachePolicyPreservesMetricsAndBidiSettings():Void {
+		var original = new TextShapingSettings(AntiAliasType.SUBPIXEL, 8, -4, TextDirectionMode.RTL);
+		var disabled = new ShapeCacheSemanticExtension(false);
+		var settings = disabled.applyShapingSettings(original);
+		Assert.isTrue(original.cacheShapes);
+		Assert.isFalse(settings.cacheShapes);
+		Assert.isFalse(TextShapingSettings.equals(original, settings));
+		// Admission policy must not fragment glyph raster caches or change shape identity.
+		Assert.equals(original.cacheKey(), settings.cacheKey());
+		Assert.isTrue(disabled.applyShapingSettings(settings) == settings);
+		var ltr = new BidiSemanticExtension(TextDirectionMode.LTR).applyShapingSettings(settings);
+		Assert.isFalse(ltr.cacheShapes);
+		Assert.equals(TextDirectionMode.LTR, ltr.directionMode);
+		Assert.equals(AntiAliasType.SUBPIXEL, ltr.antiAliasType);
+		Assert.floatEquals(8, ltr.sharpness);
+		Assert.floatEquals(-4, ltr.thickness);
 	}
 }

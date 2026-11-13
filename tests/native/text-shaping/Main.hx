@@ -88,6 +88,21 @@ class Main {
 			if (text.length > 0) equal(run.info, cached.info, label + " cached glyphs");
 			for (i in 0...run.info.length) equal(actualInfo[i].cluster, run.info[i].cluster, label + " run cluster " + i);
 		}
-		Sys.println('Native text shaping passed: $checks checks / 30 cases');
+		var counter = "LEVEL SCORE: 1,234";
+		var cachedCounter = TextShaper.shape(counter, format);
+		var beforeCounters = TextShaper._shapeCacheSize;
+		var transientSettings = new TextShapingSettings(null, 0, 0, AUTO, false);
+		var transientCounter = TextShaper.shape(counter, format, transientSettings);
+		equal(cachedCounter.width, transientCounter.width, "transient counter width");
+		equal(cachedCounter.info.length, transientCounter.info.length, "transient counter glyph count");
+		for (i in 0...cachedCounter.info.length) {
+			equal(cachedCounter.info[i].codepoint, transientCounter.info[i].codepoint, "transient counter glyph");
+			equal(cachedCounter.info[i].cluster, transientCounter.info[i].cluster, "transient counter cluster");
+			equal(cachedCounter.metrics[i].xAdvance, transientCounter.metrics[i].xAdvance, "transient counter advance");
+		}
+		for (i in 0...1000) TextShaper.shape("LEVEL SCORE: " + i, format, transientSettings);
+		equal(beforeCounters, TextShaper._shapeCacheSize, "one thousand transient counters do not populate shared shape cache");
+		equal(cachedCounter.info, TextShaper.shape(counter, format).info, "normal cached shape remains reusable");
+		Sys.println('Native text shaping passed: $checks checks / 30 cases and transient counters');
 	}
 }

@@ -37,7 +37,8 @@ class BidiSemanticExtension implements ITextSemanticExtension {
 			resolvedSettings.antiAliasType,
 			resolvedSettings.sharpness,
 			resolvedSettings.thickness,
-			directionMode
+			directionMode,
+			resolvedSettings.cacheShapes
 		);
 	}
 }

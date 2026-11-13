@@ -212,7 +212,7 @@ final class TextShaper {
 	private static function _shapeAndCache(chars:String, format:RichTextFormat, shapingSettings:TextShapingSettings, styleCacheKey:String):GlyphRun {
 		#if (js && html5)
 		var html5Run:GlyphRun = Html5TextShaper.shape(chars, format, shapingSettings);
-		_rememberShape(styleCacheKey, chars, html5Run);
+		if (shapingSettings.cacheShapes) _rememberShape(styleCacheKey, chars, html5Run);
 		return html5Run;
 		#end
 
@@ -230,7 +230,7 @@ final class TextShaper {
 		}
 		var metrics:Array<HBGlyphPosition> = buffer.getGlyphPositions();
 		var shapedRun:GlyphRun = new GlyphRun(chars, format, glyphs, metrics, info, false, true, shapingSettings, null, resolvedDirection);
-		_rememberShape(styleCacheKey, chars, shapedRun);
+		if (shapingSettings.cacheShapes) _rememberShape(styleCacheKey, chars, shapedRun);
 		return shapedRun;
 	}
 
@@ -245,7 +245,7 @@ final class TextShaper {
 		}
 
 		var styleCacheKey:String = _getStyleCacheKey(format, resolvedShapingSettings);
-		var bucket = _getShapeBucket(styleCacheKey, false);
+		var bucket = resolvedShapingSettings.cacheShapes ? _getShapeBucket(styleCacheKey, false) : null;
 		var cached:ShapeCacheEntry = bucket == null ? null : bucket.entries.get(chars);
 		if (cached != null) {
 			_touchShapeCacheEntry(cached);

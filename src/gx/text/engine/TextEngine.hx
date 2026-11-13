@@ -903,7 +903,8 @@ final class TextEngine {
 				_shapingSettings.antiAliasType,
 				_shapingSettings.sharpness,
 				_shapingSettings.thickness,
-				directionMode
+				directionMode,
+				_shapingSettings.cacheShapes
 			)
 		);
 	}
