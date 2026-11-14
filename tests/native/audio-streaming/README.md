@@ -4,7 +4,9 @@ A standalone Lime application that plays streamed sounds through real OpenAL, in
 queues and when it starts each source. Nothing is listened to: Lime's opt-in test hooks (`-D lime_audio_test_hooks`,
 compiled out otherwise) report every buffer a stream queues and every way a source is started (`play`, `together`,
 `starved`), and each queued buffer is located in a full decode of the same file. A repeated, skipped or misplaced
-stretch, a source started twice, or a reported time that steps backwards fails a check.
+stretch, a source started twice, or a reported time that steps backwards fails a check. Every frame it also compares
+OpenAL's own count of each stream's queued buffers with Lime's: a buffer Lime failed to unqueue stays in OpenAL's queue,
+OpenAL then keeps its old audio when Lime refills it, and the same stretch replays however right the refills look.
 
 It writes its own fixture: a 44.1 kHz stereo WAV whose frames encode their own index, which SDL_sound streams
 through the same path as Ogg Vorbis. Set `GRAPHAXE_AUDIO_TEST_OGG` to a real Ogg file to run the stream scenarios on
@@ -18,6 +20,7 @@ it as well (located with a small tolerance, as the reference and the stream may 
 | `play_together` | Three fresh sources from one position: each started once inside the batch, still together. |
 | `resume_together` | Three sources that played and paused, started together again (a song's resume). |
 | `stall` | A 1.5 s main-thread block: one starved restart, nothing repeated across it. |
+| `menu_music` | A pause menu's music: the music group, the whole sound as the loop range, started part way in, its volume rising every frame. |
 | `inline_loops` | Lime's finite stream loops wrap to frame 0 twice, then complete once. |
 | `voice_loop_start` / `voice_loop_range` | Graphaxe's infinite loop from a start position restarts there; with the whole sound as its range, at 0. |
 

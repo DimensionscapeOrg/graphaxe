@@ -230,6 +230,8 @@ private class Scenario {
 	public var finish:Void->Void;
 	public var started = 0.0;
 	public var timeout = 30.0;
+	/** The first time OpenAL held a different number of buffers for a source than lime thought it had queued. **/
+	public var queueMismatch:String = null;
 
 	public function new(name:String, fixture:Fixture) {
 		this.name = name;
@@ -276,6 +278,7 @@ private class Runner {
 			scenarios.push(playTogether(f));
 			scenarios.push(resumeTogether(f));
 			scenarios.push(stall(f));
+			scenarios.push(menuMusic(f));
 		}
 		scenarios.push(inlineLoops(shortWav));
 		scenarios.push(voiceLoop(shortWav, false));
@@ -320,7 +323,12 @@ private class Runner {
 		var now = haxe.Timer.stamp();
 		if (now < waitUntil) return false;
 		if (current < 0 || stepIndex >= scenarios[current].steps.length) {
-			if (current >= 0 && scenarios[current].finish != null) scenarios[current].finish();
+			if (current >= 0 && scenarios[current].finish != null) {
+				var done = scenarios[current];
+				checkQueues(done);
+				done.finish();
+				done.check("OpenAL holds the buffers lime queued", done.queueMismatch == null, done.queueMismatch == null ? "" : done.queueMismatch);
+			}
 			current++;
 			stepIndex = 0;
 			if (current >= scenarios.length) return true;
@@ -328,6 +336,7 @@ private class Runner {
 			Sys.println('Running ${scenarios[current].name}');
 		}
 		var s = scenarios[current];
+		checkQueues(s);
 		if (now - s.started > s.timeout) {
 			s.check("finishes in time", false, 'still at step $stepIndex after ${s.timeout} s');
 			stepIndex = s.steps.length;
@@ -335,6 +344,25 @@ private class Runner {
 		}
 		if (s.steps[stepIndex]()) stepIndex++;
 		return false;
+	}
+
+	/**
+		OpenAL's own count of a stream's queued buffers against lime's: a buffer lime failed to unqueue stays in OpenAL's
+		queue, and then the audio lime writes into it never plays (OpenAL keeps the old contents of a queued buffer).
+	**/
+	@:access(lime.media.AudioSource)
+	@:access(lime._internal.backend.native.NativeAudioSource)
+	static function checkQueues(s:Scenario):Void {
+		if (s.queueMismatch != null) return;
+		for (i in 0...s.record.sources.length) {
+			var backend = s.record.sources[i].__backend;
+			if (backend == null || backend.handle == null || !backend.stream) continue;
+			var held = lime.media.openal.AL.getSourcei(backend.handle, lime.media.openal.AL.BUFFERS_QUEUED);
+			if (held != backend.queuedBufferCount) {
+				s.queueMismatch = 'source $i: OpenAL holds $held buffers, lime counts ${backend.queuedBufferCount}';
+				return;
+			}
+		}
 	}
 
 	function wait(seconds:Float):Void->Bool {
@@ -426,7 +454,8 @@ private class Runner {
 			checkContinuity(s, q, "playback");
 			s.check("starts at the beginning", q.length > 0 && q[0].at == 0, q.length > 0 ? 'first buffer at frame ${q[0].at}' : "nothing queued");
 			var last = q.length > 0 ? q[q.length - 1] : null;
-			s.check("reaches the end", last != null && last.at + last.frames >= f.frames - 1, last != null ? 'last frame ${last.at + last.frames} of ${f.frames}' : "");
+			// Decoders may disagree on a compressed file's exact length by a few frames
+			s.check("reaches the end", last != null && last.at + last.frames >= f.frames - f.rate / 100, last != null ? 'last frame ${last.at + last.frames} of ${f.frames}' : "");
 			s.check("started once", s.record.starts.length == 1, Std.string(s.record.starts));
 			s.check("completes once", completes == 1, '$completes completions');
 			s.check("reported time never steps back", time.maxBack <= 30, 'largest step back ${time.maxBack} ms, from ${time.backAt} ms, over ${time.samples} samples');
@@ -698,6 +727,41 @@ private class Runner {
 			s.check(whole ? "loops back to the beginning" : "loops back to where it started",
 				restart > 0 && Math.abs(q[restart].at - expected) <= f.rate / 100,
 				restart > 0 ? 'loop restarted at frame ${q[restart].at}, expected ${expected}' : "never looped");
+			if (voice != null) voice.stop();
+		};
+		return s;
+	}
+
+	/**
+		Music the way a game's pause menu plays it: through the engine's music group, looping the whole sound from a point
+		in its first half, its volume rising from silence a little every frame.
+	**/
+	function menuMusic(f:Fixture):Scenario {
+		var s = new Scenario('menu_music (${f.name})', f);
+		var voice:AudioVoice = null, sound:Sound = null, from = f.seconds / 3, last = 0.0;
+		s.steps = [
+			once(() -> {
+				Sound.stream(f.path, function(loaded) sound = loaded, e -> s.check("streams", false, Std.string(e)), engine);
+				voice = engine.playMusic(sound, new PlaybackOptions().withLoops(-1).withVolume(0).withRange(0, sound.length).from(from));
+				last = haxe.Timer.stamp();
+			}),
+			function() {
+				var now = haxe.Timer.stamp();
+				if (voice.volume < 0.75) voice.volume = Math.min(0.75, voice.volume + 0.75 * (now - last) / 5);
+				last = now;
+				return now - s.started > 8;
+			}
+		];
+		s.finish = function() {
+			var q = s.record.played(s.record.queuedSince(""));
+			checkContinuity(s, q, "the music");
+			s.check("starts where asked", q.length > 0 && Math.abs(q[0].at - Std.int(from * f.rate)) <= f.rate / 100,
+				q.length > 0 ? 'first buffer at frame ${q[0].at}, expected ${Std.int(from * f.rate)}' : "nothing queued");
+			// Each loop starts a new source; none may be started twice
+			var counts = new Map<Int, Int>();
+			for (x in s.record.starts) counts.set(x.source, (counts.exists(x.source) ? counts.get(x.source) : 0) + 1);
+			var twice = [for (source => n in counts) if (n > 1) source];
+			s.check("no source started twice", twice.length == 0, Std.string([for (x in s.record.starts) x.how]));
 			if (voice != null) voice.stop();
 		};
 		return s;
