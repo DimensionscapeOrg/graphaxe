@@ -157,7 +157,13 @@ class ShaderMaterial extends Material
 	 */
 	public function setUniform1(name:String, x:Float):ShaderMaterial
 	{
-		return setUniformValues(name, ShaderUniformType.FLOAT1, [x]);
+		var uniform = existingUniform(name, ShaderUniformType.FLOAT1, 1);
+		if (uniform == null) return setUniformValues(name, ShaderUniformType.FLOAT1, [x]);
+		var v = uniform.values;
+		if (v[0] == x) return this;
+		v[0] = x;
+		invalidateOwnerMaterial();
+		return this;
 	}
 
 	/**
@@ -170,7 +176,14 @@ class ShaderMaterial extends Material
 	 */
 	public function setUniform2(name:String, x:Float, y:Float):ShaderMaterial
 	{
-		return setUniformValues(name, ShaderUniformType.FLOAT2, [x, y]);
+		var uniform = existingUniform(name, ShaderUniformType.FLOAT2, 2);
+		if (uniform == null) return setUniformValues(name, ShaderUniformType.FLOAT2, [x, y]);
+		var v = uniform.values;
+		if (v[0] == x && v[1] == y) return this;
+		v[0] = x;
+		v[1] = y;
+		invalidateOwnerMaterial();
+		return this;
 	}
 
 	/**
@@ -185,7 +198,27 @@ class ShaderMaterial extends Material
 	 */
 	public function setUniform4(name:String, x:Float, y:Float, z:Float, w:Float):ShaderMaterial
 	{
-		return setUniformValues(name, ShaderUniformType.FLOAT4, [x, y, z, w]);
+		var uniform = existingUniform(name, ShaderUniformType.FLOAT4, 4);
+		if (uniform == null) return setUniformValues(name, ShaderUniformType.FLOAT4, [x, y, z, w]);
+		var v = uniform.values;
+		if (v[0] == x && v[1] == y && v[2] == z && v[3] == w) return this;
+		v[0] = x;
+		v[1] = y;
+		v[2] = z;
+		v[3] = w;
+		invalidateOwnerMaterial();
+		return this;
+	}
+
+	/**
+	 * The uniform `name` when it already holds `count` values of `type`, so a per-frame setter can write them in place:
+	 * no new arrays, and nothing invalidated when the value doesn't change. Values are compared and uploaded by
+	 * value (ShaderUniform copies on construction), so writing in place is safe.
+	 */
+	private inline function existingUniform(name:String, type:ShaderUniformType, count:Int):ShaderUniform
+	{
+		var uniform = getUniformByName(name);
+		return uniform != null && uniform.type == type && uniform.values != null && uniform.values.length == count ? uniform : null;
 	}
 
 	/**
