@@ -22,6 +22,7 @@ it as well (located with a small tolerance, as the reference and the stream may 
 | `stall` | A 1.5 s main-thread block, longer than the queued audio: lime's feeding thread keeps the stream playing, with no starved restart and nothing repeated across it. |
 | `menu_music` | A pause menu's music: the music group, the whole sound as the loop range, started part way in, its volume rising every frame. |
 | `inline_loops` | Lime's finite stream loops wrap to frame 0 twice, then complete once. |
+| `read_streamed` (Ogg only) | `Sound.readFrames` on a stream while it plays: windows stepping at 60 fps, overlapping at 240 fps, after a jump ahead and a jump back, each matching the full decode; reads stop at the end. |
 | `voice_loop_start` / `voice_loop_range` | Graphaxe's infinite loop from a start position restarts there; with the whole sound as its range, at 0. |
 
 From the Graphaxe repository root, on Windows, with the current Lime sources (`haxelib path lime`):

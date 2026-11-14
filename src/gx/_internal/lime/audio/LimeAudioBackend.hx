@@ -42,6 +42,10 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	/** Sources played inside `startTogether`, started together when the outermost call returns; null outside one. */
 	private var together:Array<AudioSource> = null;
 	private var togetherDepth:Int = 0;
+	#if (lime_cffi && lime_vorbis)
+	/** `readFrames`' readers for streamed clips, opened on first use (null where the clip can't be read that way). */
+	private final streamReaders = new Map<AudioClipData, LimeStreamReader>();
+	#end
 
 	public function new() {}
 
@@ -68,6 +72,20 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	public function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
 	{
 		var buffer:AudioBuffer = data != null && Std.isOfType(data.nativeData, AudioBuffer) ? cast data.nativeData : null;
+		#if (lime_cffi && lime_vorbis)
+		// A streamed clip has no decoded data: its frames come from a reader of its own on the same file
+		if (buffer != null && buffer.data == null && data.streaming)
+		{
+			var reader = streamReaders.get(data);
+			if (reader == null && !streamReaders.exists(data))
+			{
+				reader = LimeStreamReader.open(resolveFilePath(data.sourcePath), buffer.channels);
+				// Null too (not Ogg Vorbis, or no file), so it isn't tried again every call
+				streamReaders.set(data, reader);
+			}
+			return reader != null ? reader.read(startFrame, frameCount, out) : 0;
+		}
+		#end
 		if (buffer == null || buffer.data == null || buffer.channels <= 0) return 0;
 		var bytes:lime.utils.UInt8Array = buffer.data;
 		var channels = buffer.channels;
@@ -103,6 +121,11 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		{
 			var index = loadedClips.indexOf(data);
 			if (index >= 0) loadedClips.splice(index, 1);
+			#if (lime_cffi && lime_vorbis)
+			var reader = streamReaders.get(data);
+			if (reader != null) reader.dispose();
+			streamReaders.remove(data);
+			#end
 		}
 		var buffer:AudioBuffer = cast data.nativeData;
 		if (buffer != null) buffer.dispose();

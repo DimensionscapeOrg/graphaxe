@@ -70,6 +70,10 @@ private class Fixture {
 
 	function get_seconds():Float return frames / rate;
 
+	public inline function sampleAt(frame:Int, channel:Int):Int {
+		return sample(frame, channel);
+	}
+
 	inline function sample(frame:Int, channel:Int):Int {
 		var at = frame * frameBytes + channel * 2;
 		var v = reference.data[at] | (reference.data[at + 1] << 8);
@@ -280,6 +284,8 @@ private class Runner {
 			scenarios.push(stall(f));
 			scenarios.push(menuMusic(f));
 		}
+		// The stream reader for `readFrames` decodes Ogg Vorbis (the counting WAV streams through SDL_sound)
+		for (f in fixtures) if (f.name == "ogg") scenarios.push(readStreamed(f));
 		scenarios.push(inlineLoops(shortWav));
 		scenarios.push(voiceLoop(shortWav, false));
 		scenarios.push(voiceLoop(shortWav, true));
@@ -784,6 +790,64 @@ private class Runner {
 			for (x in s.record.starts) counts.set(x.source, (counts.exists(x.source) ? counts.get(x.source) : 0) + 1);
 			var twice = [for (source => n in counts) if (n > 1) source];
 			s.check("no source started twice", twice.length == 0, Std.string([for (x in s.record.starts) x.how]));
+			if (voice != null) voice.stop();
+		};
+		return s;
+	}
+
+	/**
+		`Sound.readFrames` on a streamed Ogg (a spectrum display reading the song as it plays), while the stream plays:
+		windows stepping as a 60 fps game does, overlapping as a 240 fps one does, a jump ahead and a jump back. Each window
+		is compared with the full decode.
+	**/
+	function readStreamed(f:Fixture):Scenario {
+		var s = new Scenario('read_streamed (${f.name})', f);
+		var voice:AudioVoice = null, sound:Sound = null;
+		final N = 256;
+		var out = new haxe.ds.Vector<Float>(N * 2);
+		function window(label:String, at:Int, into:{worst:Int, short:Int, where:String}):Void {
+			var read = sound.readFrames(at, N, out);
+			if (read < N) into.short++;
+			for (i in 0...read) for (c in 0...f.reference.channels) {
+				var d = Std.int(Math.abs(Math.round(out[i * f.reference.channels + c] * 32768) - f.sampleAt(at + i, c)));
+				if (d > into.worst) {
+					into.worst = d;
+					into.where = '$label frame ${at + i}';
+				}
+			}
+		}
+		s.steps = [
+			once(() -> {
+				Sound.stream(f.path, function(loaded) sound = loaded, e -> s.check("streams", false, Std.string(e)), engine);
+				voice = engine.play(sound, new PlaybackOptions().withVolume(0));
+			}),
+			wait(0.5),
+			once(() -> {
+				var step60 = {worst: 0, short: 0, where: ""}, step240 = {worst: 0, short: 0, where: ""};
+				var ahead = {worst: 0, short: 0, where: ""}, back = {worst: 0, short: 0, where: ""};
+				var at = 0;
+				for (_ in 0...120) {
+					window("60 fps", at, step60);
+					at += Std.int(f.rate / 60);
+				}
+				for (_ in 0...240) {
+					window("240 fps", at, step240);
+					at += Std.int(f.rate / 240);
+				}
+				var far = Std.int(f.frames * 0.75);
+				for (i in 0...30) window("after a jump ahead", far + i * 735, ahead);
+				var early = Std.int(f.rate / 2);
+				for (i in 0...30) window("after a jump back", early + i * 735, back);
+				var tolerance = TOLERANCE_OGG;
+				for (pair in [{name: "stepping at 60 fps", r: step60}, {name: "overlapping at 240 fps", r: step240},
+					{name: "after a jump ahead", r: ahead}, {name: "after a jump back", r: back}])
+					s.check('${pair.name}: every window is the file\'s audio', pair.r.short == 0 && pair.r.worst <= tolerance,
+						'largest difference ${pair.r.worst} at ${pair.r.where}, ${pair.r.short} short reads');
+				var end = sound.readFrames(f.frames - 100, N, out);
+				s.check("reads stop at the end", end == 100, '$end frames read 100 before the end');
+			})
+		];
+		s.finish = function() {
 			if (voice != null) voice.stop();
 		};
 		return s;
