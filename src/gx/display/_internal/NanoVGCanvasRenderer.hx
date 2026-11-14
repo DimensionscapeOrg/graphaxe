@@ -113,6 +113,11 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		activeDrawContext.closePath();
 	}
 
+	public function markPathHole():Void
+	{
+		activeDrawContext.markPathHole();
+	}
+
 	public function rect(x:Float, y:Float, width:Float, height:Float):Void
 	{
 		activeDrawContext.rect(x, y, width, height);

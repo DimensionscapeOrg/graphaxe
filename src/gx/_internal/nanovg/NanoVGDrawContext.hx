@@ -56,6 +56,11 @@ class NanoVGDrawContext
 		NanoVGNative.closePath(handle);
 	}
 
+	public function markPathHole():Void
+	{
+		NanoVGNative.pathWinding(handle, NanoVGNative.HOLE);
+	}
+
 	public function rect(x:Float, y:Float, width:Float, height:Float):Void
 	{
 		NanoVGNative.rect(handle, x, y, width, height);

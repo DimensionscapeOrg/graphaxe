@@ -12,6 +12,7 @@ interface CanvasCommandSink
 	function curveTo(controlX:Float, controlY:Float, anchorX:Float, anchorY:Float):Void;
 	function cubicCurveTo(controlX1:Float, controlY1:Float, controlX2:Float, controlY2:Float, anchorX:Float, anchorY:Float):Void;
 	function closePath():Void;
+	function markPathHole():Void;
 	function rect(x:Float, y:Float, width:Float, height:Float):Void;
 	function roundRect(x:Float, y:Float, width:Float, height:Float, ellipseWidth:Float, ellipseHeight:Float):Void;
 

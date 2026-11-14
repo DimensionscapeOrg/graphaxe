@@ -17,6 +17,7 @@ enum CanvasCommand
 	CurveTo(controlX:Float, controlY:Float, anchorX:Float, anchorY:Float);
 	CubicCurveTo(controlX1:Float, controlY1:Float, controlX2:Float, controlY2:Float, anchorX:Float, anchorY:Float);
 	ClosePath;
+	MarkPathHole;
 	DrawRect(x:Float, y:Float, width:Float, height:Float);
 	DrawRoundRect(x:Float, y:Float, width:Float, height:Float, ellipseWidth:Float, ellipseHeight:Float);
 	DrawRoundRectComplex(x:Float, y:Float, width:Float, height:Float, topLeft:Float, topRight:Float, bottomRight:Float, bottomLeft:Float);

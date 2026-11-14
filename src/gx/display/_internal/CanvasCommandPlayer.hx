@@ -102,6 +102,9 @@ class CanvasCommandPlayer
 						pathDirty = true;
 					}
 
+				case MarkPathHole:
+					if (pathActive) sink.markPathHole();
+
 				case DrawRect(x, y, width, height):
 					ensurePath();
 					sink.rect(x, y, width, height);

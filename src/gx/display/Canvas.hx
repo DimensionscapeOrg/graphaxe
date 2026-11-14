@@ -8,6 +8,7 @@ import gx.display._internal.WebCanvasRenderer;
 import gx.display.BitmapData;
 import gx.errors.StateError;
 import gx.events.Event;
+import gx.events.ResizeEvent;
 import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
@@ -23,7 +24,11 @@ class Canvas extends DisplayObject
 	/** Drawing command builder for this canvas. */
 	public var graphics(default, null):CanvasGraphics;
 	/** Explicit canvas pixel resolution scale. Negative values use runtime content scale. */
-	public var resolution:Float = -1.0;
+	public var resolution(default, set):Float = -1.0;
+	/** Multiplier for the raster scale, useful when zooming the canvas. */
+	public var resolutionScale(default, set):Float = 1.0;
+	/** Fixed local rectangle to rasterize. Null fits the texture to the drawing commands. */
+	public var rasterBounds(get, set):Rectangle;
 	/** `true` when the active backend can render this canvas type. */
 	public var supported(get, never):Bool;
 
@@ -37,6 +42,9 @@ class Canvas extends DisplayObject
 	private var surfaceContext:gx.rendering.ITextureGenerationContext;
 	private var surfaceGeneration:Int = -1;
 	private var syncScheduled:Bool = false;
+	private var scaleStage:Stage;
+	private var rasterScale:Float = 0.0;
+	private var fixedRasterBounds:Rectangle;
 
 	/** Creates an empty canvas. */
 	public function new()
@@ -55,7 +63,7 @@ class Canvas extends DisplayObject
 	{
 		removeEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
 		removeEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
-		unscheduleSync();
+		onRemovedFromStage(null);
 		if (surface != null)
 		{
 			surface.dispose();
@@ -87,14 +95,18 @@ class Canvas extends DisplayObject
 		var activeRuntime = resolveActiveRuntime();
 		if (activeRuntime != null && activeRuntime.contextLost) return;
 		if (surfaceGenerationChanged()) dirty = true;
-		if (!dirty) return;
-
 		var pixelScale = resolvePixelScale();
+		if (!dirty && pixelScale == rasterScale) return;
 		var nextBounds = graphics.copyBounds(boundsHelper);
+		if (fixedRasterBounds != null && nextBounds.width > 0.0 && nextBounds.height > 0.0)
+		{
+			nextBounds.copyFrom(fixedRasterBounds);
+		}
 		snapBoundsToPixels(nextBounds, pixelScale);
 		if (nextBounds.width <= 0.0 || nextBounds.height <= 0.0)
 		{
 			dirty = false;
+			rasterScale = pixelScale;
 			renderBounds.setTo(0.0, 0.0, 0.0, 0.0);
 			if (surface != null)
 			{
@@ -154,6 +166,7 @@ class Canvas extends DisplayObject
 		renderBounds.copyFrom(nextBounds);
 		surfaceContext = activeRuntime != null ? activeRuntime.getTextureGenerationContext() : null;
 		surfaceGeneration = surfaceContext != null ? surfaceContext.getTextureGeneration() : -1;
+		rasterScale = pixelScale;
 		dirty = false;
 
 		unscheduleSync();
@@ -161,17 +174,18 @@ class Canvas extends DisplayObject
 
 	public override function getLocalBounds(?out:Rectangle):Rectangle
 	{
+		if (fixedRasterBounds != null) return out == null ? fixedRasterBounds.clone() : out.copyFrom(fixedRasterBounds);
 		return graphics.copyBounds(out);
 	}
 
 	public override function getLocalBoundsWidth():Float
 	{
-		return graphics.copyBounds(boundsHelper).width;
+		return getLocalBounds(boundsHelper).width;
 	}
 
 	public override function getLocalBoundsHeight():Float
 	{
-		return graphics.copyBounds(boundsHelper).height;
+		return getLocalBounds(boundsHelper).height;
 	}
 
 	@:dox(hide)
@@ -248,12 +262,21 @@ class Canvas extends DisplayObject
 
 	private function onAddedToStage(_):Void
 	{
+		scaleStage = stage;
+		scaleStage.addEventListener(ResizeEvent.RESIZE, onStageResize);
 		scheduleSync();
 	}
 
 	private function onRemovedFromStage(_):Void
 	{
+		if (scaleStage != null) scaleStage.removeEventListener(ResizeEvent.RESIZE, onStageResize);
+		scaleStage = null;
 		unscheduleSync();
+	}
+
+	private function onStageResize(_:ResizeEvent):Void
+	{
+		if (rasterScale != resolvePixelScale()) onGraphicsChanged();
 	}
 
 	private function onSyncRender(_):Void
@@ -277,10 +300,42 @@ class Canvas extends DisplayObject
 
 	private function resolvePixelScale():Float
 	{
-		if (resolution > 0.0) return resolution;
+		if (resolution > 0.0) return resolution * resolutionScale;
 		var activeRuntime = resolveActiveRuntime();
-		if (activeRuntime != null && activeRuntime.config != null && activeRuntime.config.contentScaleFactor > 0.0) return activeRuntime.config.contentScaleFactor;
-		return 1.0;
+		if (activeRuntime != null && activeRuntime.config != null && activeRuntime.config.contentScaleFactor > 0.0)
+		{
+			return activeRuntime.config.contentScaleFactor * resolutionScale;
+		}
+		return resolutionScale;
+	}
+
+	private function set_resolution(value:Float):Float
+	{
+		if (value == resolution) return value;
+		resolution = value;
+		onGraphicsChanged();
+		return value;
+	}
+
+	private function set_resolutionScale(value:Float):Float
+	{
+		if (value <= 0.0 || !Math.isFinite(value) || value == resolutionScale) return resolutionScale;
+		resolutionScale = value;
+		onGraphicsChanged();
+		return value;
+	}
+
+	private function get_rasterBounds():Rectangle
+	{
+		return fixedRasterBounds == null ? null : fixedRasterBounds.clone();
+	}
+
+	private function set_rasterBounds(value:Rectangle):Rectangle
+	{
+		if (fixedRasterBounds == null ? value == null : fixedRasterBounds.equals(value)) return value;
+		fixedRasterBounds = value == null ? null : value.clone();
+		onGraphicsChanged();
+		return value;
 	}
 
 	private static function snapBoundsToPixels(bounds:Rectangle, pixelScale:Float):Void

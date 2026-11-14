@@ -85,6 +85,9 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 		cairo.closePath();
 	}
 
+	// The nonzero fill rule already uses the winding from CanvasGraphics.drawContour.
+	public function markPathHole():Void {}
+
 	public function rect(x:Float, y:Float, width:Float, height:Float):Void
 	{
 		cairo.rectangle(x, y, width, height);

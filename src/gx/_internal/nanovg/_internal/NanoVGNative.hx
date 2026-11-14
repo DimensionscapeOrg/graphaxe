@@ -10,6 +10,7 @@ class NanoVGNative
 {
 	public static inline var ANTIALIAS = 1 << 0;
 	public static inline var STENCIL_STROKES = 1 << 1;
+	public static inline var HOLE = 2;
 	public static inline var IMAGE_REPEATX = 1 << 1;
 	public static inline var IMAGE_REPEATY = 1 << 2;
 	public static inline var IMAGE_FLIPY = 1 << 3;

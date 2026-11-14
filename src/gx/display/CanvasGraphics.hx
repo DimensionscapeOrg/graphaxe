@@ -289,6 +289,45 @@ class CanvasGraphics
 	}
 
 	/**
+	 * Adds a closed polygon to the current fill. A hole cuts out an area of a
+	 * surrounding contour in the same fill. Input winding may be either direction.
+	 *
+	 * @param coordinates Interleaved x, y coordinates, with at least three vertices.
+	 * @param hole Whether this contour subtracts from the fill.
+	 * @return This graphics object for chaining.
+	 */
+	public function drawContour(coordinates:Array<Float>, hole:Bool = false):CanvasGraphics
+	{
+		if (coordinates.length < 6 || coordinates.length % 2 != 0) return this;
+		var last = coordinates.length - 2;
+		var area = 0.0;
+		var previous = last;
+		var index = 0;
+		while (index <= last)
+		{
+			area += coordinates[previous] * coordinates[index + 1] - coordinates[index] * coordinates[previous + 1];
+			previous = index;
+			index += 2;
+		}
+
+		var reverse = (area < 0.0) != hole;
+		var step = reverse ? -2 : 2;
+		index = reverse ? last : 0;
+		beginUpdate();
+		moveTo(coordinates[index], coordinates[index + 1]);
+		index += step;
+		while (index >= 0 && index <= last)
+		{
+			lineTo(coordinates[index], coordinates[index + 1]);
+			index += step;
+		}
+		closePath();
+		if (hole) commands.push(CanvasCommand.MarkPathHole);
+		endUpdate();
+		return this;
+	}
+
+	/**
 	 * Adds a rectangle primitive.
 	 *
 	 * @param x Rectangle x-coordinate.
