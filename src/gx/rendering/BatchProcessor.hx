@@ -1544,6 +1544,15 @@ class BatchProcessor
 	private function flush(context:RenderContext):Void
 	{
 		if (batchVertexCount == 0 || batchIndexCount == 0 || currentBlendMode == null) return;
+		// A batch can end before a second page promotes it (a blend boundary, or an animation
+		// using just one page this frame). Keep explicit array members on their array storage;
+		// otherwise that one frame reloads and uploads a redundant standalone copy of the page.
+		if (currentBatchMode == TextureBatchMode.SINGLE
+			&& supportsAutomaticTextureBatching(currentMaterial, currentMaterial)
+			&& canUseTextureArray(currentTexture, currentTexture, currentMaterial, currentMaterial, context))
+		{
+			switchSingleToTextureArray();
+		}
 
 		var textureInfo = switch (currentBatchMode)
 		{
@@ -1907,6 +1916,8 @@ class BatchProcessor
 		return mesh.supportsFastQuadRendering()
 			&& mesh.material != null
 			&& mesh.material.supportsSingleFastPath()
+			&& !(supportsAutomaticTextureBatching(mesh.material, mesh.material)
+				&& canUseTextureArray(mesh.material.texture, mesh.material.texture, mesh.material, mesh.material, context))
 			&& resolveMeshTexture(mesh, context) == mesh.material.texture;
 	}
 

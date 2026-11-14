@@ -189,6 +189,12 @@ That gives strong batching without making gameplay code think about page managem
 Texture arrays are the explicit path for same-sized textures that should batch together without
 being repacked into one atlas page.
 
+Compatible array members keep using their array even when a batch contains only one page. A blend
+boundary or a disappearing neighbor must not cause that page to be uploaded again as a standalone
+2D texture. Materials without compatible array transport and devices without arrays retain their
+normal fallback. This avoids duplicate storage and first-use uploads during animation; it does not
+merge different blend modes or change draw order.
+
 Use them when:
 
 - textures stay separate
