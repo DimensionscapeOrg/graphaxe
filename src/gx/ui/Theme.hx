@@ -69,10 +69,14 @@ class Theme
 		else if (Std.isOfType(control, TextInput)) styleTextInput(cast control);
 		else if (Std.isOfType(control, Label)) styleLabel(cast control);
 		else if (Std.isOfType(control, Button)) styleButton(cast control);
+
+		if (control.styleName != null) styleVariant(control, control.styleName);
 	}
 
 	/** Base control styling hook. */
 	public function styleControl(control:Control):Void {}
+	/** Named style applied after the control's normal style hooks. */
+	public function styleVariant(control:Control, styleName:String):Void {}
 	/** Button styling hook. */
 	public function styleButton(button:Button):Void {}
 	/** CheckBox styling hook. */

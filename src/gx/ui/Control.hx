@@ -25,7 +25,7 @@ class Control extends Sprite implements IFocusable
 	public var isFocused(get, never):Bool;
 	/** Optional explicit theme override for this control subtree. */
 	public var theme(get, set):Theme;
-	/** Optional theme style name. */
+	/** Optional named variant. Changing it reapplies the resolved theme. */
 	public var styleName(get, set):String;
 
 	private var actualHeightValue:Float = 0.0;
@@ -44,6 +44,7 @@ class Control extends Sprite implements IFocusable
 	private var styleNameValue:String = null;
 	private var themeValue:Theme = null;
 	private var validating:Bool = false;
+	private var applyingTheme:Bool = false;
 
 	/** Creates a control and wires its lifecycle listeners. */
 	public function new()
@@ -108,7 +109,7 @@ class Control extends Sprite implements IFocusable
 	/** Validates the control until no further invalidation remains. */
 	public function validate():Void
 	{
-		if (validating) return;
+		if (validating || applyingTheme) return;
 		if (!invalid) return;
 
 		validating = true;
@@ -327,7 +328,8 @@ class Control extends Sprite implements IFocusable
 	{
 		if (styleNameValue == value) return value;
 		styleNameValue = value;
-		invalidate();
+		__refreshCurrentTheme(true);
+		if (!automaticThemeValue || resolveCurrentTheme() == null) invalidate();
 		return value;
 	}
 
@@ -399,8 +401,18 @@ class Control extends Sprite implements IFocusable
 
 	private inline function applyResolvedTheme(theme:Theme):Void
 	{
-		if (theme == null) return;
-		theme.apply(this);
+		if (theme == null || applyingTheme) return;
+		applyingTheme = true;
+		try
+		{
+			theme.apply(this);
+		}
+		catch (error:Dynamic)
+		{
+			applyingTheme = false;
+			throw error;
+		}
+		applyingTheme = false;
 		appliedThemeValue = theme;
 		invalidate();
 	}
