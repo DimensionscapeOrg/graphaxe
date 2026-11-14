@@ -19,7 +19,7 @@ it as well (located with a small tolerance, as the reference and the stream may 
 | `pause_resume` | Resumes where it paused, one start, time never steps back after. |
 | `play_together` | Three fresh sources from one position: each started once inside the batch, still together. |
 | `resume_together` | Three sources that played and paused, started together again (a song's resume). |
-| `stall` | A 1.5 s main-thread block: one starved restart, nothing repeated across it. |
+| `stall` | A 1.5 s main-thread block, longer than the queued audio: lime's feeding thread keeps the stream playing, with no starved restart and nothing repeated across it. |
 | `menu_music` | A pause menu's music: the music group, the whole sound as the loop range, started part way in, its volume rising every frame. |
 | `inline_loops` | Lime's finite stream loops wrap to frame 0 twice, then complete once. |
 | `voice_loop_start` / `voice_loop_range` | Graphaxe's infinite loop from a start position restarts there; with the whole sound as its range, at 0. |

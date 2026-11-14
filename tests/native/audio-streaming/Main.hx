@@ -288,38 +288,55 @@ private class Runner {
 			for (s in scenarios.copy()) if (keep.indexOf(s.name.split(" ")[0]) < 0) scenarios.remove(s);
 		}
 
-		NativeAudioSource.onTestQueue = function(source, bytes, time, emptied) {
-			if (current < 0 || current >= scenarios.length) return;
-			var s = scenarios[current];
-			var f = s.fixture;
-			var where = s.record.queue(source, emptied);
-			var tolerance = f.name == "ogg" ? TOLERANCE_OGG : TOLERANCE_WAV;
-			// Within a segment a buffer belongs straight after the one before (silence matches anywhere, so look there
-			// first); the first buffer of a segment, after a seek, is looked for around its stream time
-			var previous:Queued = null;
-			for (i in 0...s.record.queued.length) {
-				var q = s.record.queued[s.record.queued.length - 1 - i];
-				if (q.source == where.id) {
-					if (q.segment == where.segment && q.matched) previous = q;
-					break;
-				}
+		// Lime feeds streams from a thread of its own, so the hooks only post what happened; the main thread takes it in
+		// order (drainHooks), as a hook can't wait for the main thread while lime holds the source's locks
+		NativeAudioSource.onTestQueue = function(source, bytes, time, emptied) hooks.add(() -> onQueue(source, bytes, time, emptied));
+		NativeAudioSource.onTestStart = function(source, how) hooks.add(() -> onStart(source, how));
+	}
+
+	final hooks = new sys.thread.Deque<Void->Void>();
+
+	function drainHooks():Void {
+		var hook = hooks.pop(false);
+		while (hook != null) {
+			hook();
+			hook = hooks.pop(false);
+		}
+	}
+
+	function onQueue(source:AudioSource, bytes:Bytes, time:Float, emptied:Bool):Void {
+		if (current < 0 || current >= scenarios.length) return;
+		var s = scenarios[current];
+		var f = s.fixture;
+		var where = s.record.queue(source, emptied);
+		var tolerance = f.name == "ogg" ? TOLERANCE_OGG : TOLERANCE_WAV;
+		// Within a segment a buffer belongs straight after the one before (silence matches anywhere, so look there
+		// first); the first buffer of a segment, after a seek, is looked for around its stream time
+		var previous:Queued = null;
+		for (i in 0...s.record.queued.length) {
+			var q = s.record.queued[s.record.queued.length - 1 - i];
+			if (q.source == where.id) {
+				if (q.segment == where.segment && q.matched) previous = q;
+				break;
 			}
-			var at = -1;
-			if (previous != null && f.matches(bytes, previous.at + previous.frames, tolerance)) at = previous.at + previous.frames;
-			if (at < 0) at = f.locate(bytes, Std.int(time * f.rate), f.name == "ogg" ? 4096 : 64, tolerance);
-			// After a seek a decoder may need a few frames to settle; the rest of the buffer must match
-			var matched = at >= 0 && f.matches(bytes, at, tolerance, f.name == "ogg" && previous == null ? 2048 : 0);
-			s.record.queued.push({source: where.id, segment: where.segment, time: time, frames: Std.int(bytes.length / f.frameBytes), at: at, matched: matched});
-		};
-		NativeAudioSource.onTestStart = function(source, how) {
-			if (current < 0 || current >= scenarios.length) return;
-			var s = scenarios[current];
-			s.record.start(source, how);
-		};
+		}
+		var at = -1;
+		if (previous != null && f.matches(bytes, previous.at + previous.frames, tolerance)) at = previous.at + previous.frames;
+		if (at < 0) at = f.locate(bytes, Std.int(time * f.rate), f.name == "ogg" ? 4096 : 64, tolerance);
+		// After a seek a decoder may need a few frames to settle; the rest of the buffer must match
+		var matched = at >= 0 && f.matches(bytes, at, tolerance, f.name == "ogg" && previous == null ? 2048 : 0);
+		s.record.queued.push({source: where.id, segment: where.segment, time: time, frames: Std.int(bytes.length / f.frameBytes), at: at, matched: matched});
+	}
+
+	function onStart(source:AudioSource, how:String):Void {
+		if (current < 0 || current >= scenarios.length) return;
+		var s = scenarios[current];
+		s.record.start(source, how);
 	}
 
 	/** Advances the scenarios; true when all have run. **/
 	public function step():Bool {
+		drainHooks();
 		var now = haxe.Timer.stamp();
 		if (now < waitUntil) return false;
 		if (current < 0 || stepIndex >= scenarios[current].steps.length) {
@@ -357,9 +374,13 @@ private class Runner {
 		for (i in 0...s.record.sources.length) {
 			var backend = s.record.sources[i].__backend;
 			if (backend == null || backend.handle == null || !backend.stream) continue;
+			// Under the source's state lock, as lime's feeding thread changes the queue
+			#if !lime_audio_no_stream_thread backend.stateMutex.acquire(); #end
 			var held = lime.media.openal.AL.getSourcei(backend.handle, lime.media.openal.AL.BUFFERS_QUEUED);
-			if (held != backend.queuedBufferCount) {
-				s.queueMismatch = 'source $i: OpenAL holds $held buffers, lime counts ${backend.queuedBufferCount}';
+			var counted = backend.queuedBufferCount;
+			#if !lime_audio_no_stream_thread backend.stateMutex.release(); #end
+			if (held != counted) {
+				s.queueMismatch = 'source $i: OpenAL holds $held buffers, lime counts $counted';
 				return;
 			}
 		}
@@ -646,7 +667,8 @@ private class Runner {
 			}),
 			wait(0.6),
 			once(() -> {
-				// Longer than the queued audio (three buffers, about 0.8 s): OpenAL runs out and stops the source
+				// Longer than the queued audio (three buffers, about 0.8 s): fed only from the main thread, OpenAL would run
+				// out and stop the source
 				Sys.sleep(1.5);
 			}),
 			playFor(() -> source, 1.0, after)
@@ -654,7 +676,7 @@ private class Runner {
 		s.finish = function() {
 			checkContinuity(s, s.record.played(s.record.queuedSince("")), "across the stall");
 			var starts = [for (x in s.record.starts) x.how];
-			s.check("the starved source is started again once", starts.length == 2 && starts[1] == "starved", Std.string(starts));
+			s.check("the stream is fed through the stall, never starving", starts.length == 1 && starts[0] == "play", Std.string(starts));
 			s.check("reported time after the stall never steps back", after.maxBack <= 30, 'largest step back ${after.maxBack} ms, from ${after.backAt} ms');
 			source.dispose();
 		};
