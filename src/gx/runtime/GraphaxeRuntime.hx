@@ -172,6 +172,15 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public var renderScale(get, set):Float;
 
+	/**
+		Display objects drawn at the viewport's full resolution whatever {@link renderScale} is: text and interface, whose
+		sharpness matters more than their fill cost. Below full scale they are left out of the smaller render and drawn
+		over the stretched result, in this order, with their place in the stage kept (their parents' transforms and
+		alpha). At full scale they draw as usual. Add a layer whole (a HUD's root), not single fields scattered in a scene:
+		a native layer always draws over everything rendered at the smaller scale.
+	**/
+	public final nativeLayers:Array<DisplayObject> = [];
+
 	#if telemetry
 	/** Lazy telemetry router used for profiler sinks and external trace export. */
 	public var telemetry(get, never):RuntimeTelemetry;
@@ -947,12 +956,16 @@ class GraphaxeRuntime extends EventDispatcher
 			sceneTransform = renderTextureTransformHelper;
 		}
 
+		// The native layers are left out of the smaller render, and drawn over its stretched result
+		var hidden = hideNativeLayers();
 		var sceneStats = painter.renderStageToTarget(stage, context, sceneTexture.renderTarget, sceneTexture.renderTarget.width, sceneTexture.renderTarget.height,
 			sceneTransform, 0x000000, 0.0, true);
+		restoreNativeLayers(hidden);
 		antialiasStatsScratch.reset();
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
 		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, PRESENT_LINEAR_SAMPLER);
+		drawNativeLayers(hostTransform, hidden);
 		painter.finishContextFrame(context);
 
 		antialiasStatsScratch.drawCalls = context.getDrawCallCount();
@@ -962,6 +975,55 @@ class GraphaxeRuntime extends EventDispatcher
 		sceneStats.addFrom(antialiasStatsScratch);
 		return sceneStats;
 	}
+
+	/** Hides the visible native layers for the smaller render; the ones hidden, to show and draw again. */
+	private function hideNativeLayers():Array<DisplayObject>
+	{
+		var hidden = nativeLayerScratch;
+		hidden.resize(0);
+		for (layer in nativeLayers)
+		{
+			if (layer == null || !layer.visible || layer.stage != stage) continue;
+			layer.visible = false;
+			hidden.push(layer);
+		}
+		return hidden;
+	}
+
+	private inline function restoreNativeLayers(hidden:Array<DisplayObject>):Void
+	{
+		for (layer in hidden) layer.visible = true;
+	}
+
+	/** Draws each native layer at the viewport's resolution, from its parent's place in the stage. */
+	private function drawNativeLayers(hostTransform:Matrix, layers:Array<DisplayObject>):Void
+	{
+		for (layer in layers)
+		{
+			var parent = layer.parent;
+			var parentAlpha = 1.0;
+			if (parent != null && parent != stage)
+			{
+				parent.getTransformationMatrix(stage, nativeLayerMatrix);
+				nativeLayerMatrix.concat(hostTransform);
+				var walk:DisplayObject = parent;
+				while (walk != null && walk != stage)
+				{
+					parentAlpha *= walk.alpha;
+					walk = walk.parent;
+				}
+			}
+			else
+			{
+				nativeLayerMatrix.copyFrom(hostTransform);
+			}
+			painter.drawOverlay(layer, context, nativeLayerMatrix, parentAlpha);
+		}
+		layers.resize(0);
+	}
+
+	private final nativeLayerScratch:Array<DisplayObject> = [];
+	private final nativeLayerMatrix = new Matrix();
 
 	/** Nearest when the offscreen target matches the viewport pixel for pixel, bilinear when it's upscaled. */
 	private inline function presentSampler():SamplerState

@@ -203,6 +203,18 @@ class Painter
 		return stats;
 	}
 
+	/**
+		Draws `root` and its children into the frame `context` has open, over what is there, with `parentTransform` as its
+		parent's world transform: layers kept at the viewport's resolution when the rest of the stage renders smaller.
+		The caller has begun the frame and finishes it.
+	**/
+	public function drawOverlay(root:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float = 1.0):Void
+	{
+		batchProcessor.reset();
+		drawObject(root, context, parentTransform, parentAlpha, 0);
+		finishFrameBatch(context);
+	}
+
 	public function renderToTarget(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float, clearColor:Int,
 			clearAlpha:Float, clear:Bool):RenderStats
 	{
