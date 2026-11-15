@@ -204,15 +204,50 @@ class Painter
 	}
 
 	/**
-		Draws `root` and its children into the frame `context` has open, over what is there, with `parentTransform` as its
-		parent's world transform: layers kept at the viewport's resolution when the rest of the stage renders smaller.
-		The caller has begun the frame and finishes it.
+		While the stage renders into a smaller or antialiased target, the subtrees marked `nativeResolution` are left out
+		and kept here with their parent's world transform and alpha, to draw over the presented result
+		({@link drawDeferredNative}). Only at the scene's own level: inside a filter, cache or composite they draw as usual.
 	**/
-	public function drawOverlay(root:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float = 1.0):Void
+	public var deferNativeResolution:Bool = false;
+	private var nestedTargetDepth:Int = 0;
+	private final deferredNative:Array<DisplayObject> = [];
+	private final deferredNativeMatrices:Array<Matrix> = [];
+	private final deferredNativeAlphas:Array<Float> = [];
+	private final deferredSceneInverse = new Matrix();
+
+	private function deferNative(object:DisplayObject, parentTransform:Matrix, parentAlpha:Float):Void
 	{
+		var at = deferredNative.length;
+		deferredNative.push(object);
+		if (at >= deferredNativeMatrices.length) deferredNativeMatrices.push(new Matrix());
+		var matrix = deferredNativeMatrices[at];
+		if (parentTransform != null) matrix.copyFrom(parentTransform) else matrix.identity();
+		deferredNativeAlphas[at] = parentAlpha;
+	}
+
+	/**
+		Draws the subtrees the scene render left out, in the order met, into the frame `context` has open: each from its
+		parent's world transform in the scene's target (`sceneTransform` there), moved onto `hostTransform`. The caller
+		has begun the frame and finishes it.
+	**/
+	public function drawDeferredNative(context:RenderContext, sceneTransform:Matrix, hostTransform:Matrix):Void
+	{
+		if (deferredNative.length == 0) return;
+		deferredSceneInverse.copyFrom(sceneTransform);
+		deferredSceneInverse.invert();
+		var was = deferNativeResolution;
+		deferNativeResolution = false;
 		batchProcessor.reset();
-		drawObject(root, context, parentTransform, parentAlpha, 0);
+		for (i in 0...deferredNative.length)
+		{
+			var matrix = deferredNativeMatrices[i];
+			matrix.concat(deferredSceneInverse);
+			matrix.concat(hostTransform);
+			drawObject(deferredNative[i], context, matrix, deferredNativeAlphas[i], 0);
+		}
 		finishFrameBatch(context);
+		deferNativeResolution = was;
+		deferredNative.resize(0);
 	}
 
 	public function renderToTarget(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float, clearColor:Int,
@@ -696,6 +731,11 @@ class Painter
 		// Display objects that are currently assigned as masks render through drawMaskTree
 		// and should not also appear in the normal scene traversal.
 		if (object.__isAssignedMask()) return;
+		if (deferNativeResolution && object._nativeResolution && nestedTargetDepth == 0 && projection == null)
+		{
+			deferNative(object, parentTransform, parentAlpha);
+			return;
+		}
 		var flattened = object._flattenTexture != null;
 
 		var world = getMatrixAtDepth(depth);
@@ -803,7 +843,15 @@ class Painter
 		#end
 	}
 
+	/** Nested in its own target: native-resolution subtrees inside draw with it, not over the scene. */
 	private function drawFilteredObject(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
+	{
+		nestedTargetDepth++;
+		drawFilteredObjectNested(object, filter, context, worldTransform, worldAlpha, depth);
+		nestedTargetDepth--;
+	}
+
+	private function drawFilteredObjectNested(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
 	{
 		var bounds = getFilteredContentBounds(object, tempBounds);
 		var objectClipRect = object.clipRect;
@@ -892,7 +940,17 @@ class Painter
 
 	private var sourceCacheClipBounds:Rectangle = new Rectangle();
 
+	/** Nested in its own target: native-resolution subtrees inside draw with it, not over the scene. */
 	private function prepareSourceCachedContainer(container:DisplayObjectContainer, context:RenderContext, depth:Int, ?projection:Projection3D,
+			?worldTransform:Matrix):Bool
+	{
+		nestedTargetDepth++;
+		var prepared = prepareSourceCachedContainerNested(container, context, depth, projection, worldTransform);
+		nestedTargetDepth--;
+		return prepared;
+	}
+
+	private function prepareSourceCachedContainerNested(container:DisplayObjectContainer, context:RenderContext, depth:Int, ?projection:Projection3D,
 			?worldTransform:Matrix):Bool
 	{
 		if (projection != null || container == null || !container.__supportsSourceCache()) return false;
@@ -1101,8 +1159,17 @@ class Painter
 	}
 
 	#if !disable_advanced_compositing
+	/** Nested in its own target: native-resolution subtrees inside draw with it, not over the scene. */
 	private function drawCompositeObject(object:DisplayObject, mode:BlendMode, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float,
 			depth:Int):Void
+	{
+		nestedTargetDepth++;
+		drawCompositeObjectNested(object, mode, filter, context, worldTransform, worldAlpha, depth);
+		nestedTargetDepth--;
+	}
+
+	private function drawCompositeObjectNested(object:DisplayObject, mode:BlendMode, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix,
+			worldAlpha:Float, depth:Int):Void
 	{
 		var flattened = object._flattenTexture != null;
 		var cachedContainer:DisplayObjectContainer = !flattened && object.clipRect == null ? Std.downcast(object, DisplayObjectContainer) : null;

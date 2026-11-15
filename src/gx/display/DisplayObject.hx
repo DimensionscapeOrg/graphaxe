@@ -155,6 +155,15 @@ class DisplayObject extends EventDispatcher
 	public var transformationMatrix(get, set):Matrix;
 	/** Whether the object is visible. */
 	public var visible(get, set):Bool;
+	/**
+	 * Whether this object and its children draw at the viewport's full resolution when the stage itself renders smaller
+	 * or through antialiasing ({@link gx.runtime.GraphaxeRuntime.renderScale}, `antialiasMode`): for text and interface,
+	 * whose sharpness matters more than their fill. In those modes the subtree is left out of the scene's render and
+	 * drawn over the presented result, so it draws above everything else in the stage; set it on a whole layer (a HUD,
+	 * a lobby's names and chat), not on one field in the middle of a scene. Inside a filtered, cached or composited
+	 * ancestor it draws with that ancestor instead. At full scale with no antialiasing it changes nothing.
+	 */
+	public var nativeResolution(get, set):Bool;
 	/** Width in the parent's coordinate space. */
 	public var width(get, set):Float;
 	/** Local x-position. */
@@ -202,6 +211,7 @@ class DisplayObject extends EventDispatcher
 	private var _transformationHelperAlt:Matrix = new Matrix();
 	private var _transformationStackHelper:Array<DisplayObject> = [];
 	private var _visible:Bool = true;
+	@:allow(gx.rendering.Painter) private var _nativeResolution:Bool = false;
 	private var _x:Float = 0.0;
 	private var _y:Float = 0.0;
 	@:allow(gx.rendering.Painter)
@@ -1110,6 +1120,19 @@ class DisplayObject extends EventDispatcher
 	private inline function get_visible():Bool
 	{
 		return _visible;
+	}
+
+	private inline function get_nativeResolution():Bool
+	{
+		return _nativeResolution;
+	}
+
+	private function set_nativeResolution(value:Bool):Bool
+	{
+		if (_nativeResolution == value) return value;
+		_nativeResolution = value;
+		invalidateRenderState();
+		return value;
 	}
 
 	private inline function set_visible(value:Bool):Bool
