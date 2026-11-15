@@ -253,6 +253,7 @@ class BatchProcessor
 	public function addMesh(mesh:Mesh, transform:Matrix, alpha:Float, context:RenderContext):Void
 	{
 		if (mesh == null) return;
+		mesh.__syncTexturePlacement();
 		observeTexture(mesh.material != null ? mesh.material.texture : null);
 		if (!hasRenderableTexture(mesh.material != null ? mesh.material.texture : null)) return;
 
@@ -670,6 +671,7 @@ class BatchProcessor
 
 	public function addMeshProjected(mesh:Mesh, transform:Matrix, alpha:Float, projection:Projection3D, context:RenderContext):Void
 	{
+		if (mesh != null) mesh.__syncTexturePlacement();
 		if (mesh == null) return;
 		observeTexture(mesh.material != null ? mesh.material.texture : null);
 		if (!hasRenderableTexture(mesh.material != null ? mesh.material.texture : null)) return;

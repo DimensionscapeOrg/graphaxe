@@ -73,7 +73,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements gx.rendering.IContextLossContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext
+class GLRenderContext implements gx.rendering.IContextLossContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext implements gx.rendering.ITextureRegionWriteContext
 {
 	private static final ZONE_ARRAY_ALLOCATION=Profile.zone("texture.array.allocate");
 	private static final ZONE_ARRAY_VALIDATE=Profile.zone("texture.array.validate");
@@ -822,6 +822,48 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		textureHandles.set(data, handle); data.__registerContext(this, handle);
 		textureMemory.set(handle, 0, spec.byteLength);
 		return new GLTextureUploadSession(this, texture, handle, contextGeneration, spec);
+	}
+	public function allocateRegionTexture(spec:gx.rendering.TextureUploadSpec):Texture
+	{
+		// The same storage as a strip upload, published at once: its owner writes regions and samples only those
+		var session:GLTextureUploadSession = cast beginTextureUpload(spec);
+		var texture = @:privateAccess session.texture;
+		var handle = textureHandles.get(texture.data);
+		handle.uploadPending = false;
+		handle.sourceRevision = texture.data.contentRevision;
+		@:privateAccess session.texture = null;
+		return texture;
+	}
+	public function writeTextureRegion(texture:Texture, x:Int, y:Int, width:Int, height:Int, bytes:haxe.io.Bytes, offset:Int, length:Int):Void
+	{
+		if (isFrameActive()) throw new StateError("Write texture regions outside rendering.");
+		var data = texture != null ? texture.data : null;
+		var handle = data != null ? textureHandles.get(data) : null;
+		var spec = data != null ? data.uploadSpec : null;
+		if (handle == null || spec == null || !data.uploadOnly || data.disposed) throw new StateError("Not a live region texture of this context.");
+		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > handle.width || y + height > handle.height)
+			throw new ArgumentError("Texture region out of bounds.");
+		if (spec.isCompressed && ((x % spec.blockWidth) != 0 || (y % spec.blockHeight) != 0
+			|| ((width % spec.blockWidth) != 0 && x + width != handle.width) || ((height % spec.blockHeight) != 0 && y + height != handle.height)))
+			throw new ArgumentError("Compressed texture regions must be block-aligned.");
+		var expected = spec.isCompressed
+			? Math.ceil(width / spec.blockWidth) * Math.ceil(height / spec.blockHeight) * spec.blockBytes
+			: width * height * 4;
+		if (bytes == null || offset < 0 || length != expected || offset > bytes.length - length) throw new ArgumentError("Invalid texture region bytes.");
+		bindTexture0(cast handle.native); GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1); drainGlErrors();
+		var view = UInt8Array.fromBytes(bytes, offset, length);
+		if (spec.isCompressed)
+		{
+			#if (js && html5)
+			GL.compressedTexSubImage2DWEBGL(GL.TEXTURE_2D, 0, x, y, width, height, spec.internalFormat, view);
+			#else
+			GL.compressedTexSubImage2D(GL.TEXTURE_2D, 0, x, y, width, height, spec.internalFormat, length, DataPointer.fromArrayBufferView(view));
+			#end
+		}
+		else glTexSubImage2DCompat(GL.TEXTURE_2D, 0, x, y, width, height, GL.RGBA, GL.UNSIGNED_BYTE, view);
+		var error = GL.getError();
+		if (error != GL.NO_ERROR) throw new RenderError("Texture region write failed: " + error);
+		textureUploadCount++;
 	}
 	public function prepareTextureArrayBinding(family:TextureArrayFamily,layer:Int):TextureHandle {
 		if(family==null || layer<0 || layer>=family.layerCount || family.getTextureDataAt(layer)==null || family.getTextureDataAt(layer).disposed)

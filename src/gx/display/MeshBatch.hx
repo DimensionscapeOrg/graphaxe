@@ -83,6 +83,8 @@ class MeshBatch extends Mesh
 	 */
 	public function addMesh(mesh:Mesh, ?transform:Matrix, alpha:Float = 1.0):Bool
 	{
+		// Its UVs are copied now: a texture moved to other storage since they were built rebuilds them first
+		if (mesh != null) mesh.__syncTexturePlacement();
 		if (!canAddMesh(mesh)) return false;
 
 		var vertexOffset = vertexData.numVertices;
@@ -134,6 +136,7 @@ class MeshBatch extends Mesh
 			ignoreTransformations:Bool = false):Bool
 	{
 		if (mesh == null) return false;
+		mesh.__syncTexturePlacement();
 		if (!canAddMesh(mesh)) return false;
 
 		var oldVertexCount = vertexData.numVertices;

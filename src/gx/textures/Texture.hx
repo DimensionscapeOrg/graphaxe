@@ -31,6 +31,11 @@ class Texture
 	public var region(default, null):Rectangle;
 	/** Whether UVs should be interpreted as a rotated atlas region. */
 	public var rotated(default, null):Bool;
+	/**
+	 * Bumped each time the texture is moved to other storage (`gx.textures.RegionCache` retargets the textures it
+	 * manages): geometry built from its old UVs is stale. Meshes compare it as they are drawn.
+	 */
+	public var placementRevision(default, null):Int = 0;
 	/** Content scale factor applied when converting native pixels to logical units. */
 	public var scale(get, never):Float;
 	/**
@@ -379,6 +384,20 @@ class Texture
 	/**
 	 * Disposes the texture wrapper and, when owned, the underlying native texture data.
 	 */
+	/**
+	 * Moves the texture to `region` (logical units) of `data`, keeping its frame, so it draws at the same logical size
+	 * from other storage (a cache slot, or a smaller fallback page). The texture never owns retargeted data.
+	 */
+	@:allow(gx.textures)
+	private function __retarget(data:TextureData, region:Rectangle):Void
+	{
+		this.data = data;
+		this.region = region;
+		rotated = false;
+		ownsData = false;
+		placementRevision++;
+	}
+
 	public function dispose():Void
 	{
 		if (disposed) return;

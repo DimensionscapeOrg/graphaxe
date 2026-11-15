@@ -54,6 +54,11 @@ class Image extends Quad
 		return value;
 	}
 
+	override private function __onTexturePlacementChanged():Void
+	{
+		if (material.texture != null) updateTextureGeometry();
+	}
+
 	override function set_width(value:Float):Float
 	{
 		if (width == value) return value;

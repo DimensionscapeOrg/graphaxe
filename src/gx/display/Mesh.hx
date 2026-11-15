@@ -54,6 +54,8 @@ class Mesh extends DisplayObject
 	private var _usesCanonicalQuadIndices:Bool = false;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	private var _vertexDataRevision:Int = 1;
+	/** The texture's `placementRevision` the geometry was last checked against. **/
+	private var _seenTexturePlacement:Int = 0;
 
 	/**
 	 * Creates a mesh from vertex data, index data, and an optional material.
@@ -117,6 +119,25 @@ class Mesh extends DisplayObject
 		updateTopologyCache();
 		return _supportsFastQuadRendering;
 	}
+
+	/**
+	 * Called as the mesh is drawn: when its texture was moved to other storage since the last check
+	 * (`Texture.placementRevision`), geometry built from its UVs is rebuilt (`__onTexturePlacementChanged`). One integer
+	 * compare when nothing moved.
+	 */
+	@:allow(gx.rendering) @:allow(gx.display)
+	private inline function __syncTexturePlacement():Void
+	{
+		var texture = _material != null ? _material.texture : null;
+		if (texture != null && texture.placementRevision != _seenTexturePlacement)
+		{
+			_seenTexturePlacement = texture.placementRevision;
+			__onTexturePlacementChanged();
+		}
+	}
+
+	/** Rebuilds geometry that holds the texture's UVs; meshes whose UVs don't come from their texture keep theirs. */
+	private function __onTexturePlacementChanged():Void {}
 
 	public override function getLocalBoundsHeight():Float
 	{
