@@ -263,6 +263,45 @@ class RegionCacheWebGlTest extends Test {
 		Assert.pass();
 		#end
 	}
+	public function testGrowsUnderPressureAndTrimsBack():Void {
+		#if (js && html5)
+		if (!setupGl(32, 16)) { Assert.pass(); return; }
+		var source = new SolidSource();
+		// One slot, growable to two: both regions drawn every frame can't fit until it grows
+		var cache = new RegionCache(context, new TextureUploadSpec(16, 16), 1 << 20, 32, 16);
+		cache.attach(painter);
+		var green = managed(cache, source, 0xFF00FF00), blue = managed(cache, source, 0xFF0000FF);
+		var a = new Image(green), b = new Image(blue);
+		b.x = 16;
+		root.addChild(a);
+		root.addChild(b);
+		try {
+			for (_ in 0...130) {
+				render(32, 16);
+				cache.update();
+			}
+			Assert.equals(1, cache.growths);
+			Assert.equals(32, cache.width);
+			Assert.equals(2, cache.residentCount, "both fit once it grew");
+			render(32, 16);
+			Assert.equals(0xFF00FF00, pixel(4, 4));
+			Assert.equals(0xFF0000FF, pixel(20, 4));
+			cache.trim();
+			Assert.equals(16, cache.width);
+			Assert.equals(0, cache.residentCount, "trimming puts everything back on its fallback");
+			render(32, 16);
+			Assert.equals(RED, pixel(4, 4));
+			Assert.equals(GL.NO_ERROR, GL.getError());
+		} catch (error:Dynamic) {
+			Assert.fail(Std.string(error));
+		}
+		cache.detach();
+		cleanupGl();
+		#else
+		Assert.pass();
+		#end
+	}
+
 	public function testBc7RegionsAreWrittenBlockAligned():Void {
 		#if (js && html5)
 		if (!setupGl(32, 16)) { Assert.pass(); return; }

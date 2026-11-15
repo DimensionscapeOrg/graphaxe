@@ -125,6 +125,14 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Low-level stage renderer. */
 	public var painter(default, null):Painter;
 
+	/** The context the runtime renders with (for systems that keep GPU resources of their own, such as a region cache). */
+	public var renderContext(get, never):RenderContext;
+
+	private inline function get_renderContext():RenderContext
+	{
+		return context;
+	}
+
 	/** Application root display object created by the runtime root factory. */
 	public var root(default, null):DisplayObject;
 

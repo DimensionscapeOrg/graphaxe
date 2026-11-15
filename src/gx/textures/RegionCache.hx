@@ -34,9 +34,19 @@ class RegionCache implements ITextureUsageObserver
 {
 	/** Frames a region must go undrawn before it may be evicted (it was drawn in neither the current nor the last). */
 	static inline final KEEP_FRAMES = 2;
+	/** An eviction of a region drawn within this many frames is thrashing: the cache is smaller than what is drawn. */
+	static inline final THRASH_FRAMES = 30;
+	/** Thrashing evictions within `THRASH_WINDOW` frames that make a growable cache grow. */
+	static inline final THRASH_LIMIT = 16;
+	static inline final THRASH_WINDOW = 60;
 
-	public final width:Int;
-	public final height:Int;
+	/** The texture's size now: it starts at the size `new` was given and may grow up to `maxWidth` x `maxHeight`. */
+	public var width(default, null):Int;
+	public var height(default, null):Int;
+	public final maxWidth:Int;
+	public final maxHeight:Int;
+	/** Times the cache grew (each time every region went back to its fallback once). */
+	public var growths(default, null):Int = 0;
 	/** Bytes of region data written per `update` (at least one region is written, however large). */
 	public var uploadBudget:Int;
 	/** The cache's GPU texture (null until the first `update`). */
@@ -53,9 +63,17 @@ class RegionCache implements ITextureUsageObserver
 	public var residentBytes(default, null):Float = 0;
 	/** Requested regions still drawing from their fallback. */
 	public var pendingCount(get, never):Int;
+	/**
+	 * Bumped whenever any managed texture moves (in or out of the cache). Owners that copied UVs from several managed
+	 * textures at once (a mesh batch of animation parts) rebuild when it changes.
+	 */
+	public var revision(default, null):Int = 0;
 
 	final context:ITextureRegionWriteContext;
-	final spec:TextureUploadSpec;
+	var spec:TextureUploadSpec;
+	final baseSpec:TextureUploadSpec;
+	var thrashEvictions = 0;
+	var thrashWindowStart = 0;
 	final block:Int;
 	final entries = new ObjectMap<Texture, RegionCacheEntry>();
 	final queue:Array<RegionCacheEntry> = [];
@@ -70,16 +88,20 @@ class RegionCache implements ITextureUsageObserver
 	var painter:gx.rendering.Painter;
 
 	/**
-	 * A cache of `width` x `height` texels in the storage `spec` describes (the format the sources' bytes are in) on
-	 * `context`. `uploadBudget` caps the bytes `update` writes a frame.
+	 * A cache of `spec.width` x `spec.height` texels in the storage `spec` describes (the format the sources' bytes are
+	 * in) on `context`. `uploadBudget` caps the bytes `update` writes a frame. Given `maxWidth` and `maxHeight` larger, the
+	 * cache doubles (width first) whenever it thrashes, evicting regions drawn within the last half second to fit others,
+	 * up to that size; `trim` takes it back.
 	 */
-	public function new(context:ITextureRegionWriteContext, spec:TextureUploadSpec, uploadBudget:Int = 1 << 20)
+	public function new(context:ITextureRegionWriteContext, spec:TextureUploadSpec, uploadBudget:Int = 1 << 20, maxWidth:Int = 0, maxHeight:Int = 0)
 	{
 		if (context == null || spec == null) throw new ArgumentError("A region cache needs a context and a storage description.");
 		this.context = context;
-		this.spec = spec;
+		this.spec = baseSpec = spec;
 		this.width = spec.width;
 		this.height = spec.height;
+		this.maxWidth = maxWidth > spec.width ? maxWidth : spec.width;
+		this.maxHeight = maxHeight > spec.height ? maxHeight : spec.height;
 		this.uploadBudget = uploadBudget;
 		block = spec.isCompressed ? spec.blockWidth : 1;
 		resetSlots();
@@ -108,7 +130,7 @@ class RegionCache implements ITextureUsageObserver
 	{
 		if (texture == null || source == null) throw new ArgumentError("A cached region needs a texture and a source.");
 		if (entries.exists(texture)) throw new ArgumentError("The texture is already in the cache.");
-		if (cutWidth <= 0 || cutHeight <= 0 || cutWidth > width || cutHeight > height || cutWidth % block != 0 || cutHeight % block != 0)
+		if (cutWidth <= 0 || cutHeight <= 0 || cutWidth > maxWidth || cutHeight > maxHeight || cutWidth % block != 0 || cutHeight % block != 0)
 			throw new ArgumentError('Region $index (${cutWidth}x$cutHeight) does not fit the cache\'s slots.');
 		var entry = new RegionCacheEntry(texture, source, index, cutWidth, cutHeight, innerX, innerY);
 		entries.set(texture, entry);
@@ -198,6 +220,8 @@ class RegionCache implements ITextureUsageObserver
 				continue;
 			}
 			if (!allocate(entry) && !(evictFor(entry) && allocate(entry))) {
+				// Wanted and no room even after evicting what may go: the same pressure as thrashing
+				thrashEvictions++;
 				queue.push(entry);
 				continue;
 			}
@@ -209,7 +233,10 @@ class RegionCache implements ITextureUsageObserver
 			entry.fallbackData = entry.texture.data;
 			entry.fallbackRegion = entry.texture.region;
 			var region = entry.texture.region;
-			entry.texture.__retarget(texture.data, new Rectangle(entry.slotX + entry.innerX, entry.shelf.y + entry.innerY, region.width, region.height));
+			if (entry.cacheRegion == null) entry.cacheRegion = new Rectangle();
+			entry.cacheRegion.setTo(entry.slotX + entry.innerX, entry.shelf.y + entry.innerY, region.width, region.height);
+			entry.texture.__retarget(texture.data, entry.cacheRegion);
+			revision++;
 			residentCount++;
 			residentBytes += slotBytes(entry);
 			written += length;
@@ -217,6 +244,11 @@ class RegionCache implements ITextureUsageObserver
 			totalUploads++;
 		}
 		lastUploadBytes = written;
+		if (frame - thrashWindowStart >= THRASH_WINDOW) {
+			if (thrashEvictions >= THRASH_LIMIT) grow();
+			thrashEvictions = 0;
+			thrashWindowStart = frame;
+		}
 		// The next frame begins: what this one drew is what a replayed frame draws again
 		frame++;
 		var swap = touchedBefore;
@@ -230,6 +262,29 @@ class RegionCache implements ITextureUsageObserver
 		var n = 0;
 		for (entry in queue) if (entry.state == QUEUED) n++;
 		return n;
+	}
+
+	/** Doubles the texture (width first, then height) when it can grow; every region comes back as it is drawn again. */
+	function grow():Void
+	{
+		if (width >= maxWidth && height >= maxHeight) return;
+		var w = width, h = height;
+		if (w < maxWidth && (w <= h || h >= maxHeight)) w = Std.int(Math.min(w * 2, maxWidth)) else h = Std.int(Math.min(h * 2, maxHeight));
+		spec = new TextureUploadSpec(w, h, spec.options(), spec.family, spec.internalFormat);
+		width = w;
+		height = h;
+		growths++;
+		rebuild();
+	}
+
+	/** Back to the size the cache started at (call when what it held is gone, a scene released, say). */
+	public function trim():Void
+	{
+		if (width == baseSpec.width && height == baseSpec.height) return;
+		spec = baseSpec;
+		width = spec.width;
+		height = spec.height;
+		if (texture != null) rebuild();
 	}
 
 	/** Every region back to its fallback and the slots empty; the texture again from the context. */
@@ -247,13 +302,14 @@ class RegionCache implements ITextureUsageObserver
 		generation = context.getTextureGeneration();
 	}
 
-	function evict(entry:RegionCacheEntry):Void
+	function evict(entry:RegionCacheEntry, toFit:Bool = false):Void
 	{
+		if (toFit && frame - entry.lastTouched < THRASH_FRAMES) thrashEvictions++;
+		residentBytes -= slotBytes(entry);
 		restore(entry);
 		release(entry);
 		entry.state = FALLBACK;
 		residentCount--;
-		residentBytes -= slotBytes(entry);
 		lastEvictions++;
 		totalEvictions++;
 	}
@@ -261,6 +317,7 @@ class RegionCache implements ITextureUsageObserver
 	inline function restore(entry:RegionCacheEntry):Void
 	{
 		entry.texture.__retarget(entry.fallbackData, entry.fallbackRegion);
+		revision++;
 	}
 
 	/** Evicts regions undrawn for a while, least recently drawn first, until `entry` fits; false when it can't. */
@@ -271,7 +328,7 @@ class RegionCache implements ITextureUsageObserver
 		if (candidates.length == 0) return false;
 		candidates.sort((a, b) -> a.lastTouched - b.lastTouched);
 		for (other in candidates) {
-			evict(other);
+			evict(other, true);
 			if (fits(entry)) return true;
 		}
 		return false;
@@ -395,6 +452,8 @@ private class RegionCacheEntry
 	public var slotX:Int = 0;
 	public var fallbackData:TextureData;
 	public var fallbackRegion:Rectangle;
+	/** Where it sits in the cache texture, reused for each residency. */
+	public var cacheRegion:Rectangle;
 
 	public function new(texture:Texture, source:IRegionSource, index:Int, cutWidth:Int, cutHeight:Int, innerX:Float, innerY:Float)
 	{
