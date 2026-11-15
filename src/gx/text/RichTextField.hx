@@ -2976,11 +2976,15 @@ class RichTextField extends TextField {
 		return value;
 	}
 
+	// An autosizing field's size comes from its layout: lay out pending text first, as textWidth and textHeight do,
+	// so a field reports the size its new text gives it rather than the last one laid out
 	override private function get_width():Float{
+		if (_autoSize != TextFieldAutoSize.NONE) __ensureLayout();
 		return __thisWidth;
 	}
 
 	override private function get_height():Float{
+		if (_autoSize != TextFieldAutoSize.NONE) __ensureLayout();
 		return __thisHeight;
 	}
 	private inline function __updateBackground():Void {

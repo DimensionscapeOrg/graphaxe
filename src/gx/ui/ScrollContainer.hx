@@ -60,6 +60,8 @@ class ScrollContainer extends Control
 	private var backgroundSkinFactoryValue:Void->DisplayObject;
 	private var contentDisplayValue:DisplayObject;
 	private var contentBoundsHelper:Rectangle = new Rectangle();
+	/** The viewport's clip, reused: `clipRect` copies what it's given and ignores an unchanged one. */
+	private var clipHelper:Rectangle = new Rectangle();
 	private var contentHeightValue:Float = 0.0;
 	private var contentSizeExplicit:Bool = false;
 	private var contentView:Sprite;
@@ -172,7 +174,8 @@ class ScrollContainer extends Control
 		measureContentIfNeeded();
 		setMeasuredSize(measureWidth(contentWidthValue), measureHeight(contentHeightValue));
 		resolveViewportSize();
-		viewport.clipRect = new Rectangle(0.0, 0.0, viewportWidthValue, viewportHeightValue);
+		clipHelper.setTo(0.0, 0.0, viewportWidthValue, viewportHeightValue);
+		viewport.clipRect = clipHelper;
 		applySkinSize(backgroundSkin, getActualWidth(), getActualHeight());
 		clampScrollPositions();
 		if (contentDisplayValue != null)

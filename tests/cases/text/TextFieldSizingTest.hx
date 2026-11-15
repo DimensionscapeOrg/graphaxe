@@ -71,6 +71,23 @@ class TextFieldSizingTest extends Test {
 		field.dispose();
 	}
 
+	public function testAutoSizedFieldReportsItsNewSizeStraightAfterItsText():Void {
+		// a chat log stacks lines by their height the moment their text is set: an autosizing field must lay out first
+		var field = new RichTextField();
+		field.wordWrap = field.multiline = true;
+		field.width = 160;
+		field.autoSize = gx.text.TextFieldAutoSize.LEFT;
+		field.text = "One line";
+		var oneLine = field.height;
+		field.text = "A line long enough that it wraps onto several lines in a field this narrow, three or four at least";
+		var wrapped = field.height;
+		Assert.isTrue(wrapped > oneLine * 2, 'reported $wrapped tall after wrapping, $oneLine for one line');
+		Assert.floatEquals(field.textHeight + 4, wrapped, 2);
+		field.text = "One line";
+		Assert.floatEquals(oneLine, field.height, 0.5);
+		field.dispose();
+	}
+
 	public function testWrappingLabelStaysInsideItsWidth():Void {
 		var text = "Loaded 128 levels from C:/Games/A Long Journey/content/levels/index.json (compressed, checked against the manifest)";
 		var line = new Label("Using");
