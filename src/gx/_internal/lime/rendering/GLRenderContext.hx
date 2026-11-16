@@ -6204,7 +6204,24 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		#end
 	}
 
+	/**
+		The texture's GPU handle, uploading it (or what changed) first. Uploading binds it to unit 0, so whatever a draw
+		had bound there, and the active unit, are put back afterwards: a filter's or material's own textures are uploaded
+		after the draw's texture is bound to unit 0, and the first time one is drawn it took that place (a colour grade's
+		table sampled as the picture).
+	**/
 	private function uploadTexture(data:TextureData):TextureHandle
+	{
+		var unit0 = currentBoundTextures.length > 0 ? currentBoundTextures[0] : null;
+		var target0 = currentBoundTextureTargets.length > 0 ? currentBoundTextureTargets[0] : GL.TEXTURE_2D;
+		var activeUnit = currentActiveTextureUnit;
+		var handle = uploadTextureData(data);
+		if (unit0 != null && currentBoundTextures[0] != unit0) bindTextureAt(0, unit0, false, target0);
+		if (activeUnit >= 0) activateTextureUnit(activeUnit);
+		return handle;
+	}
+
+	private function uploadTextureData(data:TextureData):TextureHandle
 	{
 		if (data == null || data.disposed) throw new StateError("Cannot upload disposed texture data.");
 
