@@ -5,6 +5,7 @@ import gx.math.Rectangle;
 import gx.text.EmbeddedFontRenderMode;
 import gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer;
 import gx.text.extensions.TextDecorationGlyphCommand;
+import gx.text.extensions.TextDecorationOutlineCommand;
 import gx.text.extensions.TextDecorationRect;
 import gx.text.layout.TextLayout;
 import gx.textures.TextureSmoothing;
@@ -56,8 +57,9 @@ class TilemapTextRenderer extends Sprite {
 		}
 	}
 
-	public function drawExtensionVisuals(rectangles:Array<TextDecorationRect>, glyphCommands:Array<TextDecorationGlyphCommand>):Void {
-		_renderer.drawExtensionVisuals(rectangles, glyphCommands);
+	public function drawExtensionVisuals(rectangles:Array<TextDecorationRect>, glyphCommands:Array<TextDecorationGlyphCommand>,
+			?outlineCommands:Array<TextDecorationOutlineCommand>):Void {
+		_renderer.drawExtensionVisuals(rectangles, glyphCommands, outlineCommands);
 	}
 
 	public function drawSelectionRects(rectangles:Array<Rectangle>, color:Int = 0xB5D5FF, alpha:Float = 0.35):Void {
@@ -69,8 +71,9 @@ class TilemapTextRenderer extends Sprite {
 	}
 	public function repaintTextLayout(layout:TextLayout):Void { _renderer.repaintTextLayout(layout); }
 
-	public function precacheExtensionGlyphCommands(glyphCommands:Array<TextDecorationGlyphCommand>):Void {
-		_renderer.precacheExtensionGlyphCommands(glyphCommands);
+	public function precacheExtensionGlyphCommands(glyphCommands:Array<TextDecorationGlyphCommand>,
+			?outlineCommands:Array<TextDecorationOutlineCommand>):Void {
+		_renderer.precacheExtensionGlyphCommands(glyphCommands, outlineCommands);
 	}
 
 	public function precacheTextLayout(layout:TextLayout, startLineIndex:Int = 0):Void {

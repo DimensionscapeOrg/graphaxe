@@ -56,6 +56,8 @@ final class EmbeddedMsdfFontData
 
 	public var atlasSize(default, null):Float;
 	public var atlasType(default, null):String;
+	/** The atlas's distance range in atlas pixels: how far from an edge its distances reach, outside and in together. **/
+	public var distanceRange(default, null):Float;
 	public var fontAssetId(default, null):String;
 	public var imageAssetId(default, null):String;
 	public var jsonAssetId(default, null):String;
@@ -74,6 +76,8 @@ final class EmbeddedMsdfFontData
 		var atlasHeight:Float = parseFloatField(atlas, "height", bitmapData != null ? bitmapData.height : 0.0);
 		this.atlasSize = parseFloatField(atlas, "size", 0.0);
 		this.atlasType = parseStringField(atlas, "type", "msdf");
+		// msdf-atlas-gen writes it; its own default is 2
+		this.distanceRange = parseFloatField(atlas, "distanceRange", 2.0);
 		this.multiChannel = this.atlasType == "msdf" || this.atlasType == "mtsdf";
 		this.tileset = new TextTileset(bitmapData);
 		this._glyphsByIndex = new IntMap();
@@ -100,6 +104,17 @@ final class EmbeddedMsdfFontData
 		#else
 		return _glyphsByIndex.exists(glyphIndex);
 		#end
+	}
+
+	/**
+	 * How far outside a glyph's edge the atlas reaches at `size`, in pixels, past which an outline can't grow: half the
+	 * distance range, less `margin` (in distance units, 0 to 0.5) for the edge's anti-aliasing.
+	 **/
+	public function getOutlineReach(size:Int, margin:Float):Float
+	{
+		if (atlasSize <= 0.0 || distanceRange <= 0.0) return 0.0;
+		var reach = 0.5 - margin;
+		return reach <= 0.0 ? 0.0 : reach * distanceRange * size / atlasSize;
 	}
 
 	public function getGlyphRenderInfo(glyphIndex:Int, size:Int):GlyphRenderInfo

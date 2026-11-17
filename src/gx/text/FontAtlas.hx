@@ -72,8 +72,12 @@ final class FontAtlas {
 		var numGlyphs:Int = _font.numGlyphs;
 	}
 
+	/**
+	 * The atlas tile for a glyph at a size and raster phase, rasterized and placed on first use. With `strokeRadius` > 0
+	 * it is the glyph's outline tile instead: its coverage grown by that many pixels (`TextGlyphRasterizer.stroke`).
+	 */
 	public function cacheGlyph(glyph:Glyph, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
-			?shapingSettings:TextShapingSettings):GlyphRenderInfo {
+			?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo {
 		var atlas:AtlasCollection;
 
 		if (_atlasMap.exists(size)) {
@@ -83,7 +87,7 @@ final class FontAtlas {
 			_atlasMap.set(size, atlas);
 		}
 
-		var info = atlas.addGlyph(glyph, _ownerFont, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, shapingSettings);
+		var info = atlas.addGlyph(glyph, _ownerFont, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, shapingSettings, strokeRadius);
 		if (info != null && Std.isOfType(info.tileset, AtlasObject)) {
 			var page:AtlasObject = cast info.tileset;
 			page.textureTree = textureTree;
@@ -328,12 +332,14 @@ final class AtlasCollection {
 	}
 
 	public function addGlyph(glyph:Glyph, font:Font, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
-			?shapingSettings:TextShapingSettings):GlyphRenderInfo {
+			?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo {
 		var resolvedShapingSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
 		var resolvedPixelRatioKey:Int = _resolvePixelRatioKey(pixelRatio);
 		var resolvedPhaseBucketCount:Int = _resolvePhaseBucketCount(xPhaseBucketCount);
 		var resolvedPhaseBucket:Int = _resolvePhaseBucket(xPhaseBucket, resolvedPhaseBucketCount);
-		var bucket:AtlasRasterBucket = _getOrCreateBucket(resolvedPixelRatioKey, resolvedPhaseBucket, resolvedPhaseBucketCount, resolvedShapingSettings);
+		var resolvedStrokeRadius:Int = strokeRadius <= 0 ? 0 : (strokeRadius > TextGlyphRasterizer.MAX_STROKE_RADIUS ? TextGlyphRasterizer.MAX_STROKE_RADIUS : strokeRadius);
+		var bucket:AtlasRasterBucket = _getOrCreateBucket(resolvedPixelRatioKey, resolvedPhaseBucket, resolvedPhaseBucketCount, resolvedShapingSettings,
+			resolvedStrokeRadius);
 		var glyphCodepoint:Int = cast(glyph, Int);
 		var cachedRenderInfo:GlyphRenderInfo = bucket.getCachedGlyphRenderInfo(glyphCodepoint);
 		if (cachedRenderInfo != null) {
@@ -341,6 +347,12 @@ final class AtlasCollection {
 		}
 
 		var renderedGlyph:RasterizedGlyph = TextGlyphRasterizer.rasterize(font, glyph, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, resolvedShapingSettings);
+		if (resolvedStrokeRadius > 0) {
+			// An outline tile: the same raster grown by the stroke, kept in a bucket of its own beside the fills
+			var fill:BitmapData = renderedGlyph.bitmapData;
+			renderedGlyph = TextGlyphRasterizer.stroke(renderedGlyph, resolvedStrokeRadius);
+			if (renderedGlyph.bitmapData != fill && fill != null) fill.dispose();
+		}
 		var bmd:BitmapData = renderedGlyph.bitmapData;
 		if (bmd.width > _maxSize || bmd.height > _maxSize) {
 			bmd.dispose();
@@ -397,8 +409,10 @@ final class AtlasCollection {
 		return Std.int(Math.round(settings.thickness));
 	}
 
-	private function _getOrCreateBucket(pixelRatioKey:Int, phaseBucket:Int, phaseBucketCount:Int, shapingSettings:TextShapingSettings):AtlasRasterBucket {
+	private function _getOrCreateBucket(pixelRatioKey:Int, phaseBucket:Int, phaseBucketCount:Int, shapingSettings:TextShapingSettings,
+			strokeRadius:Int = 0):AtlasRasterBucket {
 		var bucketKey:String = _buildBucketKey(pixelRatioKey, phaseBucket, phaseBucketCount, shapingSettings);
+		if (strokeRadius > 0) bucketKey += "|stroke" + strokeRadius;
 		var bucket:AtlasRasterBucket = _bucketsByKey.get(bucketKey);
 		if (bucket == null) {
 			var arrayFamilyDomainKey:String = _buildArrayFamilyDomainKey(pixelRatioKey, phaseBucketCount, shapingSettings);

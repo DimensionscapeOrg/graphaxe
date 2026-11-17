@@ -28,6 +28,8 @@ class TextDecorationContext {
 	public var commands(default, null):Array<TextDecorationRect>;
 	/** Glyph-copy commands emitted during the current draw pass. */
 	public var glyphCommands(default, null):Array<TextDecorationGlyphCommand>;
+	/** Outline commands emitted during the current draw pass. */
+	public var outlineCommands(default, null):Array<TextDecorationOutlineCommand>;
 
 	/** Creates an empty decoration context. */
 	public function new() {
@@ -37,6 +39,7 @@ class TextDecorationContext {
 		startLineIndex = 0;
 		commands = [];
 		glyphCommands = [];
+		outlineCommands = [];
 	}
 
 	/** Prepares the context for a new draw pass. */
@@ -47,6 +50,19 @@ class TextDecorationContext {
 		this.startLineIndex = startLineIndex < 0 ? 0 : startLineIndex;
 		commands.resize(0);
 		glyphCommands.resize(0);
+		outlineCommands.resize(0);
+	}
+
+	/** Whether the current draw pass emitted anything to draw. */
+	public inline function hasCommands():Bool {
+		return commands.length > 0 || glyphCommands.length > 0 || outlineCommands.length > 0;
+	}
+
+	/** Clears the commands without starting a draw pass. */
+	public inline function clearCommands():Void {
+		commands.resize(0);
+		glyphCommands.resize(0);
+		outlineCommands.resize(0);
 	}
 
 	/** Emits a solid rectangle decoration command. */
@@ -69,7 +85,7 @@ class TextDecorationContext {
 		drawSolidRect(x, y - (thickness * 0.5), width, thickness, color, alpha, layer);
 	}
 
-	/** Emits glyph-copy commands for effects such as stroke or shadow. */
+	/** Emits glyph-copy commands for effects such as a shadow: the run's glyphs drawn again at each offset. */
 	public inline function drawGlyphCopies(line:LineBox, run:LayoutRun, runStartX:Float, color:Int, offsets:Array<TextDecorationGlyphOffset>, alpha:Float = 1.0,
 		layer:TextDecorationLayer = UNDER_TEXT):Void {
 		if (line == null || run == null || offsets == null || offsets.length == 0 || alpha <= 0.0 || run.isNewline || run.hasAttachment || run.glyphLength <= 0) {
@@ -77,6 +93,20 @@ class TextDecorationContext {
 		}
 
 		glyphCommands.push(new TextDecorationGlyphCommand(run, line.baselineY, runStartX, color, alpha, offsets, layer));
+	}
+
+	/**
+	 * Emits an outline of a run's glyphs, grown by `thickness` pixels with round corners: one quad per glyph, drawn from
+	 * the glyph's distance field on an MSDF atlas, otherwise from an outline tile cached beside the glyph's own. Prefer
+	 * it to glyph copies for strokes: a ring of copies costs a quad per direction and can't round its corners.
+	 */
+	public inline function drawGlyphOutline(line:LineBox, run:LayoutRun, runStartX:Float, color:Int, thickness:Int, alpha:Float = 1.0,
+		layer:TextDecorationLayer = UNDER_TEXT):Void {
+		if (line == null || run == null || thickness <= 0 || alpha <= 0.0 || run.isNewline || run.hasAttachment || run.glyphLength <= 0) {
+			return;
+		}
+
+		outlineCommands.push(new TextDecorationOutlineCommand(run, line.baselineY, runStartX, color, alpha, thickness, layer));
 	}
 
 	/** Visits each currently visible layout run with its local horizontal bounds. */

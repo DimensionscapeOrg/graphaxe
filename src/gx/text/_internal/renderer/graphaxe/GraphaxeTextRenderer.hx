@@ -24,12 +24,16 @@ import gx.text.Font;
 import gx.text.FontAtlas;
 import gx.text.FontAtlas.GlyphRenderInfo;
 import gx.text.GlyphCacheManager;
+import gx.text.TextGlyphRasterizer;
 import gx.text.engine.TextInlineAttachment;
 import gx.text.engine.TextShaper;
 import gx.text.engine.TextShapingSettings;
 import gx.text.extensions.TextDecorationRect;
 import gx.text.extensions.TextDecorationGlyphCommand;
 import gx.text.extensions.TextDecorationLayer;
+import gx.text.extensions.TextDecorationOutlineCommand;
+import gx.text.extensions.builtin.TextStrokeFormatExtension;
+import gx.text._internal.EmbeddedMsdfFontData;
 #if (js && html5)
 import js.Browser;
 import gx.text._internal.html5.Html5GlyphRasterizer;
@@ -228,8 +232,14 @@ final class GraphaxeTextRenderer {
 	private var _underlineQuads:Array<Image>;
 	private var _underTextExtensionQuads:Array<Image>;
 	private var _overTextExtensionQuads:Array<Image>;
-	private var _underTextExtensionImages:Array<Image>;
-	private var _overTextExtensionImages:Array<Image>;
+	// Glyph decorations (outlines and glyph copies) under and over the text: quads in meshes of their own, made on
+	// first use, so a stroke adds one batch rather than a display object per copy
+	private var _underTextDecorationMesh:Null<GraphaxeTextMeshRenderer>;
+	private var _overTextDecorationMesh:Null<GraphaxeTextMeshRenderer>;
+	// Glyph copies of MSDF glyphs, and MSDF outlines by threshold (in 1/4096): the field's MSDF material, so they
+	// decode the atlas as the text does
+	private var _msdfCopyMaterial:Null<SDFMaterial>;
+	private var _msdfOutlineMaterials:Null<IntMap<SDFMaterial>>;
 	private var _textImages:Array<Image>;
 	private var _placeholderTexture:Texture;
 	private var _textColor:Int;
@@ -303,8 +313,6 @@ final class GraphaxeTextRenderer {
 		_underlineQuads = [];
 		_underTextExtensionQuads = [];
 		_overTextExtensionQuads = [];
-		_underTextExtensionImages = [];
-		_overTextExtensionImages = [];
 		_textImages = [];
 		_placeholderTexture = Texture.sharedWhitePixel();
 		_textColor = 0x000000;
@@ -349,8 +357,7 @@ final class GraphaxeTextRenderer {
 	public function clearExtensionTiles():Void {
 		_trimImages(_underTextExtensionQuads, _underTextExtensionLayer, 0);
 		_trimImages(_overTextExtensionQuads, _overTextExtensionLayer, 0);
-		_trimImages(_underTextExtensionImages, _underTextExtensionLayer, 0);
-		_trimImages(_overTextExtensionImages, _overTextExtensionLayer, 0);
+		_clearDecorationMeshes();
 		_purgeUnusedTilesetTextureEntries();
 	}
 
@@ -544,15 +551,23 @@ final class GraphaxeTextRenderer {
 		GlyphCacheManager.endCacheBatch();
 	}
 
-	public function precacheExtensionGlyphCommands(glyphCommands:Array<TextDecorationGlyphCommand>):Void {
-		if (glyphCommands == null || glyphCommands.length == 0) {
+	public function precacheExtensionGlyphCommands(glyphCommands:Array<TextDecorationGlyphCommand>,
+			?outlineCommands:Array<TextDecorationOutlineCommand>):Void {
+		if ((glyphCommands == null || glyphCommands.length == 0) && (outlineCommands == null || outlineCommands.length == 0)) {
 			return;
 		}
 
 		GlyphCacheManager.beginCacheBatch();
 		try {
-			for (command in glyphCommands) {
-				_precacheGlyphDecorationCommand(command);
+			if (glyphCommands != null) {
+				for (command in glyphCommands) {
+					_precacheGlyphDecorationCommand(command);
+				}
+			}
+			if (outlineCommands != null) {
+				for (command in outlineCommands) {
+					_precacheGlyphOutlineCommand(command);
+				}
 			}
 		} catch (error:Dynamic) {
 			GlyphCacheManager.endCacheBatch();
@@ -779,36 +794,53 @@ final class GraphaxeTextRenderer {
 		return count;
 	}
 
-	private function _getOrCreateLayerImage(images:Array<Image>, layer:Sprite, index:Int):Image {
-		var image:Image;
-		if (index < images.length) {
-			image = images[index];
-		} else {
-			image = new Image(_placeholderTexture);
-			image.interactive = false;
-			images.push(image);
+	/** The mesh glyph decorations on `layer` draw into, made (in its place in the view) on first use. */
+	private function _getDecorationMesh(layer:TextDecorationLayer):GraphaxeTextMeshRenderer {
+		var under:Bool = layer == TextDecorationLayer.UNDER_TEXT;
+		var mesh:GraphaxeTextMeshRenderer = under ? _underTextDecorationMesh : _overTextDecorationMesh;
+		if (mesh != null) {
+			return mesh;
 		}
 
-		if (image.parent != layer) {
-			if (index >= layer.numChildren) {
-				layer.addChild(image);
-			} else {
-				layer.addChildAt(image, index);
-			}
+		mesh = new GraphaxeTextMeshRenderer();
+		mesh.interactive = false;
+		// under the text: above the under-text rectangles, below the glyphs; over it: above everything
+		if (under) {
+			view.addChildAt(mesh, view.getChildIndex(_textMeshLayer));
+			_underTextDecorationMesh = mesh;
+		} else {
+			view.addChildAt(mesh, view.getChildIndex(_overTextExtensionLayer) + 1);
+			_overTextDecorationMesh = mesh;
 		}
-		return image;
+		return mesh;
 	}
 
-	private function _drawGlyphDecorationCommand(command:TextDecorationGlyphCommand, imageIndex:Int, layer:Sprite, images:Array<Image>):Int {
+	private function _clearDecorationMeshes():Void {
+		if (_underTextDecorationMesh != null) _underTextDecorationMesh.clear();
+		if (_overTextDecorationMesh != null) _overTextDecorationMesh.clear();
+	}
+
+	/** Quads in the glyph-decoration meshes (outlines and glyph copies), under and over the text together. */
+	public var decorationQuadCount(get, never):Int;
+
+	private function get_decorationQuadCount():Int {
+		return (_underTextDecorationMesh != null ? _underTextDecorationMesh.contentQuadCount : 0)
+			+ (_overTextDecorationMesh != null ? _overTextDecorationMesh.contentQuadCount : 0);
+	}
+
+	private function _drawGlyphDecorationCommand(command:TextDecorationGlyphCommand, mesh:GraphaxeTextMeshRenderer):Void {
 		if (command == null || command.run == null || command.run.format == null || command.run.hasAttachment || command.run.isNewline || command.alpha <= 0.0
 			|| command.offsets == null || command.offsets.length == 0) {
-			return imageIndex;
+			return;
 		}
 
 		var run:LayoutRun = command.run;
 		var shapingSettings = run.source != null ? run.source.shapingSettings : null;
 		var size:Int = run.format.__resolvedSize;
 		@:privateAccess var font:Font = run.format.__font;
+		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
+		// on an MSDF atlas, copies are distance fields too, drawn through the field's MSDF material
+		var msdfData:EmbeddedMsdfFontData = _embeddedMsdfRenderingActive && font != null ? font._getEmbeddedMsdfData() : null;
 		for (glyphIndex in 0...run.glyphLength) {
 			if (_shouldSkipRenderableGlyph(run, glyphIndex)) {
 				continue;
@@ -829,68 +861,181 @@ final class GraphaxeTextRenderer {
 					continue;
 				}
 
-				var image:Image = _getOrCreateLayerImage(images, layer, imageIndex++);
-				image.texture = texture;
-				image.scaleX = glyphTileInfo.renderScale;
-				image.scaleY = glyphTileInfo.renderScale;
-				image.x = _snapGlyphCoordinateX(resolvedBaselineX + glyphTileInfo.offsetX, shapingSettings);
-				image.y = _snapGlyphCoordinateY(command.baselineY + offset.y - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, shapingSettings);
-				image.color = command.color;
-				image.alpha = command.alpha;
-				image.textureSmoothing = _resolveGlyphTextureSmoothing();
-				image.visible = true;
+				var x:Float = _snapGlyphCoordinateX(resolvedBaselineX + glyphTileInfo.offsetX, shapingSettings);
+				var y:Float = _snapGlyphCoordinateY(command.baselineY + offset.y - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, shapingSettings);
+				if (msdfData != null && glyphTileInfo.tileset == msdfData.tileset) {
+					mesh.addGlyphWithMaterial(_getMsdfCopyMaterial(), texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color,
+						command.alpha, smoothing);
+				} else {
+					mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha, smoothing);
+				}
 			}
 		}
-
-		return imageIndex;
 	}
 
-	public function drawExtensionVisuals(rectangles:Array<TextDecorationRect>, glyphCommands:Array<TextDecorationGlyphCommand>):Void {
-		if ((rectangles == null || rectangles.length == 0) && (glyphCommands == null || glyphCommands.length == 0)) {
+	/**
+	 * A run's outline, one quad per glyph: on an MSDF atlas, the glyph's own tile through a material whose threshold
+	 * is lowered by the thickness (the distance field filled further out); otherwise the glyph's outline tile, its
+	 * raster grown by the thickness and cached beside it. Either way the corners come out round.
+	 */
+	private function _drawGlyphOutlineCommand(command:TextDecorationOutlineCommand, mesh:GraphaxeTextMeshRenderer):Void {
+		if (command == null || command.run == null || command.run.format == null || command.run.hasAttachment || command.run.isNewline || command.alpha <= 0.0
+			|| command.thickness <= 0) {
+			return;
+		}
+
+		var run:LayoutRun = command.run;
+		var shapingSettings = run.source != null ? run.source.shapingSettings : null;
+		var size:Int = run.format.__resolvedSize;
+		@:privateAccess var font:Font = run.format.__font;
+		if (font == null) {
+			return;
+		}
+
+		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
+		var msdfMaterial:SDFMaterial = _embeddedMsdfRenderingActive ? _getMsdfOutlineMaterial(font, size, command.thickness) : null;
+		for (glyphIndex in 0...run.glyphLength) {
+			if (_shouldSkipRenderableGlyph(run, glyphIndex)) {
+				continue;
+			}
+
+			var glyph:Glyph = run.getGlyphAt(glyphIndex);
+			var baselineX:Float = command.runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
+			var glyphTileInfo:GlyphRenderInfo = msdfMaterial != null ? font.getEmbeddedMsdfGlyphTileInfo(glyph, size) : null;
+			var material:SDFMaterial = msdfMaterial;
+			if (glyphTileInfo == null) {
+				// a glyph the atlas lacks is drawn from its raster, as its fill is
+				material = null;
+				glyphTileInfo = _getGlyphTileInfoForPosition(font, glyph, size, baselineX, shapingSettings, command.thickness);
+			}
+			if (glyphTileInfo == null || glyphTileInfo.tileset == null) {
+				continue;
+			}
+
+			var texture:Texture = _getTextureForTile(glyphTileInfo.tileset, glyphTileInfo.tileIndex);
+			if (texture == null) {
+				continue;
+			}
+
+			var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+			var x:Float = _snapGlyphCoordinateX(resolvedBaselineX + glyphTileInfo.offsetX, shapingSettings);
+			var y:Float = _snapGlyphCoordinateY(command.baselineY - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, shapingSettings);
+			if (material != null) {
+				mesh.addGlyphWithMaterial(material, texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha,
+					smoothing);
+			} else {
+				mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha, smoothing);
+			}
+		}
+	}
+
+	private function _getMsdfCopyMaterial():SDFMaterial {
+		if (_msdfCopyMaterial == null) {
+			_msdfCopyMaterial = cast _embeddedMsdfMaterial.clone();
+		}
+		return _msdfCopyMaterial;
+	}
+
+	/**
+	 * The material that draws an outline `thickness` pixels wide from a font's MSDF atlas at `size`: the field's MSDF
+	 * material with its threshold lowered by the thickness in distance units, so each glyph's distance field is filled
+	 * that much further out. One per width, shared by every run drawn at it (the color comes from the quads). `null`
+	 * when the font has no atlas.
+	 */
+	private function _getMsdfOutlineMaterial(font:Font, size:Int, thickness:Int):SDFMaterial {
+		var data:EmbeddedMsdfFontData = font._getEmbeddedMsdfData();
+		if (data == null || data.atlasSize <= 0.0 || data.distanceRange <= 0.0 || size <= 0) {
+			return null;
+		}
+
+		var base:SDFMaterial = _embeddedMsdfMaterial;
+		// atlas pixels per layout pixel, over the distance range: distance units per layout pixel
+		var width:Float = thickness * data.atlasSize / (size * data.distanceRange);
+		// the field ends at 0: keep the outline's anti-aliased edge inside it
+		var widest:Float = base.threshold - base.softness;
+		if (width > widest) width = widest;
+		var threshold:Float = base.threshold - width;
+		var key:Int = Math.round(threshold * 4096.0);
+		if (_msdfOutlineMaterials == null) {
+			_msdfOutlineMaterials = new IntMap();
+		}
+
+		var material:SDFMaterial = _msdfOutlineMaterials.get(key);
+		if (material == null) {
+			material = cast base.clone();
+			material.setupBasic();
+			material.threshold = threshold;
+			_msdfOutlineMaterials.set(key, material);
+		}
+		return material;
+	}
+
+	/**
+	 * Whether a run's stroke fits inside its MSDF atlas at the run's size: an atlas reaches half its distance range past
+	 * a glyph's edge. A layout with a wider stroke renders from glyph rasters, whose outline tiles have no such limit.
+	 */
+	private function _canOutlineRunWithEmbeddedMsdf(run:LayoutRun):Bool {
+		var thickness:Null<Int> = TextStrokeFormatExtension.getStrokeThickness(run.format);
+		if (thickness == null || thickness <= 0) {
+			return true;
+		}
+
+		@:privateAccess var font:Font = run.format.__font;
+		var data:EmbeddedMsdfFontData = font != null ? font._getEmbeddedMsdfData() : null;
+		if (data == null) {
+			return false;
+		}
+
+		var resolvedThickness:Float = Math.min(thickness, TextGlyphRasterizer.MAX_STROKE_RADIUS);
+		return resolvedThickness <= data.getOutlineReach(run.format.__resolvedSize, _embeddedMsdfMaterial.softness) + 0.0001;
+	}
+
+	public function drawExtensionVisuals(rectangles:Array<TextDecorationRect>, glyphCommands:Array<TextDecorationGlyphCommand>,
+			?outlineCommands:Array<TextDecorationOutlineCommand>):Void {
+		_clearDecorationMeshes();
+		if ((rectangles == null || rectangles.length == 0) && (glyphCommands == null || glyphCommands.length == 0)
+			&& (outlineCommands == null || outlineCommands.length == 0)) {
 			_trimImages(_underTextExtensionQuads, _underTextExtensionLayer, 0);
 			_trimImages(_overTextExtensionQuads, _overTextExtensionLayer, 0);
-			_trimImages(_underTextExtensionImages, _underTextExtensionLayer, 0);
-			_trimImages(_overTextExtensionImages, _overTextExtensionLayer, 0);
 			return;
 		}
 
 		var underIndex:Int = 0;
 		var overIndex:Int = 0;
-		for (rect in rectangles) {
-			if (rect == null || rect.width <= 0.0 || rect.height <= 0.0 || rect.alpha <= 0.0) {
-				continue;
-			}
+		if (rectangles != null) {
+			for (rect in rectangles) {
+				if (rect == null || rect.width <= 0.0 || rect.height <= 0.0 || rect.alpha <= 0.0) {
+					continue;
+				}
 
-			if (rect.layer == TextDecorationLayer.UNDER_TEXT) {
-				var underQuad:Image = _getOrCreateSolidImage(_underTextExtensionQuads, _underTextExtensionLayer, underIndex++, rect.color);
-				_applySolidImage(underQuad, rect.x, rect.y, rect.width, rect.height, rect.color, rect.alpha);
-			} else {
-				var overQuad:Image = _getOrCreateSolidImage(_overTextExtensionQuads, _overTextExtensionLayer, overIndex++, rect.color);
-				_applySolidImage(overQuad, rect.x, rect.y, rect.width, rect.height, rect.color, rect.alpha);
+				if (rect.layer == TextDecorationLayer.UNDER_TEXT) {
+					var underQuad:Image = _getOrCreateSolidImage(_underTextExtensionQuads, _underTextExtensionLayer, underIndex++, rect.color);
+					_applySolidImage(underQuad, rect.x, rect.y, rect.width, rect.height, rect.color, rect.alpha);
+				} else {
+					var overQuad:Image = _getOrCreateSolidImage(_overTextExtensionQuads, _overTextExtensionLayer, overIndex++, rect.color);
+					_applySolidImage(overQuad, rect.x, rect.y, rect.width, rect.height, rect.color, rect.alpha);
+				}
 			}
 		}
 
 		_trimImages(_underTextExtensionQuads, _underTextExtensionLayer, underIndex);
 		_trimImages(_overTextExtensionQuads, _overTextExtensionLayer, overIndex);
 
-		var underImageIndex:Int = 0;
-		var overImageIndex:Int = 0;
+		// glyph copies (a shadow, say) first, then outlines over them
 		if (glyphCommands != null) {
 			for (command in glyphCommands) {
-				if (command == null) {
-					continue;
-				}
-
-				if (command.layer == TextDecorationLayer.UNDER_TEXT) {
-					underImageIndex = _drawGlyphDecorationCommand(command, underImageIndex, _underTextExtensionLayer, _underTextExtensionImages);
-				} else {
-					overImageIndex = _drawGlyphDecorationCommand(command, overImageIndex, _overTextExtensionLayer, _overTextExtensionImages);
+				if (command != null) {
+					_drawGlyphDecorationCommand(command, _getDecorationMesh(command.layer));
 				}
 			}
 		}
-
-		_trimImages(_underTextExtensionImages, _underTextExtensionLayer, underImageIndex);
-		_trimImages(_overTextExtensionImages, _overTextExtensionLayer, overImageIndex);
+		if (outlineCommands != null) {
+			for (command in outlineCommands) {
+				if (command != null) {
+					_drawGlyphOutlineCommand(command, _getDecorationMesh(command.layer));
+				}
+			}
+		}
 	}
 
 	public function drawSelectionRects(rectangles:Array<Rectangle>, color:Int = 0xB5D5FF, alpha:Float = 0.35):Void {
@@ -1031,6 +1176,16 @@ final class GraphaxeTextRenderer {
 			_overTextExtensionLayer.removeFromParent(true);
 			_overTextExtensionLayer = null;
 		}
+		if (_underTextDecorationMesh != null) {
+			_underTextDecorationMesh.removeFromParent(true);
+			_underTextDecorationMesh = null;
+		}
+		if (_overTextDecorationMesh != null) {
+			_overTextDecorationMesh.removeFromParent(true);
+			_overTextDecorationMesh = null;
+		}
+		_msdfCopyMaterial = null;
+		_msdfOutlineMaterials = null;
 		if (view != null) {
 			view.removeFromParent(true);
 			view = null;
@@ -1122,8 +1277,8 @@ final class GraphaxeTextRenderer {
 
 		return _imageArrayUsesTextureCacheEntry(_textImages, entry)
 			|| _meshRendererUsesTextureCacheEntry(_textMeshLayer, entry)
-			|| _imageArrayUsesTextureCacheEntry(_underTextExtensionImages, entry)
-			|| _imageArrayUsesTextureCacheEntry(_overTextExtensionImages, entry);
+			|| _meshRendererUsesTextureCacheEntry(_underTextDecorationMesh, entry)
+			|| _meshRendererUsesTextureCacheEntry(_overTextDecorationMesh, entry);
 	}
 
 	private function _meshRendererUsesTextureCacheEntry(renderer:GraphaxeTextMeshRenderer, entry:GraphaxeTilesetTextureCacheEntry):Bool {
@@ -1215,6 +1370,9 @@ final class GraphaxeTextRenderer {
 				}
 
 				if (_canRenderRunWithEmbeddedMsdf(run)) {
+					if (!_canOutlineRunWithEmbeddedMsdf(run)) {
+						return false;
+					}
 					sawRenderableRun = true;
 					continue;
 				}
@@ -1353,9 +1511,10 @@ final class GraphaxeTextRenderer {
 		return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
 	}
 
+	/** A glyph's tile for where it lands; with `strokeRadius` > 0, its raster outline tile (never an MSDF tile). */
 	private function _getGlyphTileInfoForPosition(font:Font, glyph:Glyph, size:Int, logicalBaselineX:Float,
-			?shapingSettings:TextShapingSettings):GlyphRenderInfo {
-		if (_embeddedMsdfRenderingActive && font != null) {
+			?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo {
+		if (_embeddedMsdfRenderingActive && font != null && strokeRadius <= 0) {
 			var msdfGlyphInfo:GlyphRenderInfo = font.getEmbeddedMsdfGlyphTileInfo(glyph, size);
 			if (msdfGlyphInfo != null) {
 				return msdfGlyphInfo;
@@ -1364,7 +1523,7 @@ final class GraphaxeTextRenderer {
 		var pixelRatio:Float = _getHtml5GlyphPixelRatio();
 		var phaseCount:Int = _getHtml5GlyphPhaseBucketCount(shapingSettings);
 		var phaseBucket:Int = _getHtml5GlyphPhaseBucket(logicalBaselineX, _getHtml5GlyphPhaseScaleX(), phaseCount);
-		return font.getGlyphTileInfo(glyph, size, pixelRatio, phaseBucket, phaseCount, shapingSettings);
+		return font.getGlyphTileInfo(glyph, size, pixelRatio, phaseBucket, phaseCount, shapingSettings, strokeRadius);
 	}
 	#else
 	/** Horizontal phases a native glyph is rasterized at with GridFitType.SUBPIXEL. */
@@ -1392,22 +1551,23 @@ final class GraphaxeTextRenderer {
 		return (wholePixel - _deviceOriginX) / _deviceScaleX;
 	}
 
+	/** A glyph's tile for where it lands; with `strokeRadius` > 0, its raster outline tile (never an MSDF tile). */
 	private function _getGlyphTileInfoForPosition(font:Font, glyph:Glyph, size:Int, logicalBaselineX:Float,
-			?shapingSettings:TextShapingSettings):GlyphRenderInfo {
-		if (_embeddedMsdfRenderingActive && font != null) {
+			?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo {
+		if (_embeddedMsdfRenderingActive && font != null && strokeRadius <= 0) {
 			var msdfGlyphInfo:GlyphRenderInfo = font.getEmbeddedMsdfGlyphTileInfo(glyph, size);
 			if (msdfGlyphInfo != null) {
 				return msdfGlyphInfo;
 			}
 		}
 		if (!_placesOnDevicePixels()) {
-			return font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, shapingSettings);
+			return font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, shapingSettings, strokeRadius);
 		}
 
 		var phases:Int = _nativeGlyphPhases();
 		var step:Int = _nativeGlyphDeviceStep(logicalBaselineX);
 		var phase:Int = step - Math.floor(step / phases) * phases;
-		return font.getGlyphTileInfo(glyph, size, 1.0, phase, phases, shapingSettings);
+		return font.getGlyphTileInfo(glyph, size, 1.0, phase, phases, shapingSettings, strokeRadius);
 	}
 	#end
 
@@ -1619,6 +1779,37 @@ final class GraphaxeTextRenderer {
 			for (offset in command.offsets) {
 				_getGlyphTileInfoForPosition(font, glyph, size, baselineX + offset.x, shapingSettings);
 			}
+		}
+	}
+
+	private function _precacheGlyphOutlineCommand(command:TextDecorationOutlineCommand):Void {
+		if (command == null || command.run == null || command.run.format == null || command.run.hasAttachment || command.run.isNewline || command.alpha <= 0.0
+			|| command.thickness <= 0) {
+			return;
+		}
+
+		var run:LayoutRun = command.run;
+		@:privateAccess var font:Font = run.format.__font;
+		if (font == null) {
+			return;
+		}
+
+		var size:Int = run.format.__resolvedSize;
+		// an MSDF atlas is baked: only raster outline tiles are made
+		var msdf:Bool = _embeddedMsdfRenderingActive && font.canUseEmbeddedMsdf();
+		var shapingSettings = run.source != null ? run.source.shapingSettings : null;
+		for (glyphIndex in 0...run.glyphLength) {
+			if (_shouldSkipRenderableGlyph(run, glyphIndex)) {
+				continue;
+			}
+
+			var glyph:Glyph = run.getGlyphAt(glyphIndex);
+			if (msdf && font.getEmbeddedMsdfGlyphTileInfo(glyph, size) != null) {
+				continue;
+			}
+
+			var baselineX:Float = command.runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
+			_getGlyphTileInfoForPosition(font, glyph, size, baselineX, shapingSettings, command.thickness);
 		}
 	}
 

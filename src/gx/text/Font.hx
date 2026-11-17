@@ -582,9 +582,10 @@ final class Font{
         #end
     }
 
+    /** A glyph's atlas tile; with `strokeRadius` > 0, its outline tile, grown by that many pixels. */
     private function getGlyphTileInfo(glyph:Glyph, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
-            ?shapingSettings:TextShapingSettings):GlyphRenderInfo{
-        return _fontAtlas.cacheGlyph(glyph, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, shapingSettings);
+            ?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo{
+        return _fontAtlas.cacheGlyph(glyph, size, pixelRatio, xPhaseBucket, xPhaseBucketCount, shapingSettings, strokeRadius);
     }
 
     private function getEmbeddedMsdfGlyphTileInfo(glyph:Glyph, size:Int):GlyphRenderInfo{

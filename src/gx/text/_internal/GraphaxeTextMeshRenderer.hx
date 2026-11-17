@@ -84,6 +84,20 @@ class GraphaxeTextMeshRenderer extends Sprite
 		_contentLayer.addGlyph(texture, x, y, scaleX, scaleY, color, alpha, smoothing != null ? smoothing : _contentSmoothing);
 	}
 
+	/**
+	 * Adds a glyph quad drawn through `material` rather than the content material: an outline from a distance field,
+	 * say. The material is borrowed (its texture and smoothing are set for the quad); batches bind copies of it.
+	 */
+	public function addGlyphWithMaterial(material:Material, texture:Texture, x:Float, y:Float, scaleX:Float = 1.0, scaleY:Float = 1.0, color:Int = 0xFFFFFF,
+			alpha:Float = 1.0, smoothing:String = null):Void
+	{
+		if (material == null) {
+			addGlyph(texture, x, y, scaleX, scaleY, color, alpha, smoothing);
+			return;
+		}
+		_contentLayer.addGlyphWithMaterial(material, texture, x, y, scaleX, scaleY, color, alpha, smoothing != null ? smoothing : _contentSmoothing);
+	}
+
 	public function usesContentTexture(texture:Texture):Bool
 	{
 		return _contentLayer.usesTexture(texture);
@@ -300,6 +314,34 @@ private final class TextMeshBatchGroup
 		helper.alpha = alpha;
 		if (smoothing != null) helper.textureSmoothing = smoothing;
 
+		acquireBatchFor(helper).addMeshAt(helper, -1, -1, null, helper.alpha);
+		quadCount++;
+	}
+
+	public function addGlyphWithMaterial(material:Material, texture:Texture, x:Float, y:Float, scaleX:Float, scaleY:Float, color:Int, alpha:Float,
+			smoothing:String):Void
+	{
+		if (texture == null || texture.data == null || texture.region == null || alpha <= 0.0) return;
+		recordTexture(texture);
+		material.texture = texture;
+		if (smoothing != null) material.textureSmoothing = smoothing;
+		if (material.supportsDirectQuadWriting() && material.getVertexFormat().isStandard()) {
+			acquireBatchForMaterial(material).addTexturedQuad(material, x, y, scaleX, scaleY, color, alpha);
+			quadCount++;
+			return;
+		}
+
+		var helper = getGlyphHelper(texture);
+		if (helper.material == null || !helper.material.hasSameMaterialType(material)) helper.material = material.clone();
+		else helper.material.copyFrom(material);
+		helper.texture = texture;
+		helper.x = x;
+		helper.y = y;
+		helper.scaleX = scaleX;
+		helper.scaleY = scaleY;
+		helper.color = color;
+		helper.alpha = alpha;
+		if (smoothing != null) helper.textureSmoothing = smoothing;
 		acquireBatchFor(helper).addMeshAt(helper, -1, -1, null, helper.alpha);
 		quadCount++;
 	}

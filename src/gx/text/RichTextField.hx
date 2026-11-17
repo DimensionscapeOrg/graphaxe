@@ -3601,11 +3601,11 @@ class RichTextField extends TextField {
 		var hasExtensionVisuals:Bool = __prepareExtensionVisuals();
 		_tilemapTextRenderer.precacheTextLayout(_textLayout, _textLayout.lastLayoutStartLineIndex);
 		if (hasExtensionVisuals) {
-			_tilemapTextRenderer.precacheExtensionGlyphCommands(_decorationContext.glyphCommands);
+			_tilemapTextRenderer.precacheExtensionGlyphCommands(_decorationContext.glyphCommands, _decorationContext.outlineCommands);
 		}
 		_tilemapTextRenderer.drawTextLayout(_textLayout, _textLayout.lastLayoutStartLineIndex);
 		if (hasExtensionVisuals) {
-			_tilemapTextRenderer.drawExtensionVisuals(_decorationContext.commands, _decorationContext.glyphCommands);
+			_tilemapTextRenderer.drawExtensionVisuals(_decorationContext.commands, _decorationContext.glyphCommands, _decorationContext.outlineCommands);
 		} else {
 			_tilemapTextRenderer.clearExtensionTiles();
 		}
@@ -3721,8 +3721,7 @@ class RichTextField extends TextField {
 		var hasImeCompositionDecorations:Bool = __hasImeComposition() && _imeCompositionText.length > 0;
 		if (!hasExtensionDecorations && !hasInternalHtmlStrikethrough && !hasInternalTextStroke && !hasImeCompositionDecorations) {
 			if (_decorationContext != null) {
-				_decorationContext.commands.resize(0);
-				_decorationContext.glyphCommands.resize(0);
+				_decorationContext.clearCommands();
 			}
 			return false;
 		}
@@ -3746,7 +3745,7 @@ class RichTextField extends TextField {
 			StrikethroughDecorationExtension.appendCommands(_decorationContext);
 		}
 		__appendImeCompositionDecorationRects(_decorationContext.commands);
-		return _decorationContext.commands.length > 0 || _decorationContext.glyphCommands.length > 0;
+		return _decorationContext.hasCommands();
 	}
 
 	/**
