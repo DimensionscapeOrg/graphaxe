@@ -9,8 +9,14 @@ import gx.text.extensions.builtin.TextStrokeFormatExtension;
 
 /**
  * Decoration extension that draws a simple outline by re-rendering glyph copies around the fill.
+ *
+ * A field draws a format's stroke (`TextStrokeFormatExtension`) by itself, with this extension's defaults; attach an
+ * instance to a field's extensions only to override the stroke's color, thickness, alpha or layer.
  */
 class TextStrokeDecorationExtension implements ITextDecorationExtension {
+	/** Stable extension id for bundle signatures and caches. */
+	public static inline var EXTENSION_ID:String = "textStroke";
+
 	private static var _offsetsByThickness:IntMap<Array<TextDecorationGlyphOffset>>;
 	private var _colorOverride:Null<Int>;
 	private var _thicknessOverride:Null<Int>;
@@ -26,7 +32,7 @@ class TextStrokeDecorationExtension implements ITextDecorationExtension {
 	}
 
 	public function getId():String {
-		return "textStroke";
+		return EXTENSION_ID;
 	}
 
 	public function getVisualSignature():String {
@@ -37,18 +43,24 @@ class TextStrokeDecorationExtension implements ITextDecorationExtension {
 	}
 
 	public function draw(context:TextDecorationContext):Void {
+		appendCommands(context, _colorOverride, _thicknessOverride, _alpha, _layer);
+	}
+
+	/** Appends the stroke's glyph copies for visible runs into an existing context. */
+	public static function appendCommands(context:TextDecorationContext, ?colorOverride:Null<Int>, ?thicknessOverride:Null<Int>,
+			alpha:Float = 1.0, layer:TextDecorationLayer = UNDER_TEXT):Void {
 		context.forEachVisibleRun(function(line, run, runStartX, runEndX):Void {
 			if (run == null || run.format == null || run.isNewline || run.hasAttachment) {
 				return;
 			}
 
-			var thickness:Null<Int> = _thicknessOverride != null ? _thicknessOverride : TextStrokeFormatExtension.getStrokeThickness(run.format);
+			var thickness:Null<Int> = thicknessOverride != null ? thicknessOverride : TextStrokeFormatExtension.getStrokeThickness(run.format);
 			if (thickness == null || thickness <= 0) {
 				return;
 			}
 
-			var color:Int = _colorOverride != null ? _colorOverride : _resolveStrokeColor(run.format);
-			context.drawGlyphCopies(line, run, runStartX, color, _getStrokeOffsets(thickness), _alpha, _layer);
+			var color:Int = colorOverride != null ? colorOverride : _resolveStrokeColor(run.format);
+			context.drawGlyphCopies(line, run, runStartX, color, _getStrokeOffsets(thickness), alpha, layer);
 		});
 	}
 

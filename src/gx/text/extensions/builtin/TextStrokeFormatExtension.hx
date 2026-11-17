@@ -5,6 +5,10 @@ import gx.text.extensions.format.IntTextFormatExtensionKey;
 
 /**
  * Static helper API for the built-in text-stroke format extension.
+ *
+ * A field draws its text's stroke by itself (see `TextStrokeDecorationExtension`). A thickness of 0 is an explicit "no
+ * stroke": applied over text that has one (`setTextFormat`), it takes the stroke off. `null` leaves the stroke unset,
+ * so applying it keeps whatever stroke the text had.
  */
 class TextStrokeFormatExtension {
 	/** The typed format key used for stroke color. */
@@ -31,10 +35,13 @@ class TextStrokeFormatExtension {
 		return format == null ? null : cast format.getExtensionValue(THICKNESS_KEY);
 	}
 
-	/** Sets the stroke thickness on a format and returns the same format for chaining. */
+	/**
+	 * Sets the stroke thickness on a format and returns the same format for chaining: 0 or less is an explicit "no
+	 * stroke" (stored as 0, so applying the format takes a stroke off), `null` unsets it.
+	 */
 	public static inline function setStrokeThickness(format:RichTextFormat, value:Null<Int>):RichTextFormat {
 		if (format != null) {
-			format.setExtensionValue(THICKNESS_KEY, value != null && value <= 0 ? null : value);
+			format.setExtensionValue(THICKNESS_KEY, value != null && value <= 0 ? 0 : value);
 		}
 
 		return format;
@@ -46,10 +53,13 @@ class TextStrokeFormatExtension {
 		return thickness != null && thickness > 0;
 	}
 
-	/** Sets both stroke color and thickness on a format and returns the same format. */
+	/**
+	 * Sets both stroke color and thickness on a format and returns the same format. A `null` or non-positive thickness
+	 * is "no stroke": stored explicitly, so applying the format over stroked text takes the stroke off.
+	 */
 	public static inline function setTextStroke(format:RichTextFormat, color:Null<Int>, thickness:Null<Int>):RichTextFormat {
 		setStrokeColor(format, color);
-		setStrokeThickness(format, thickness);
+		setStrokeThickness(format, thickness == null ? 0 : thickness);
 		return format;
 	}
 }

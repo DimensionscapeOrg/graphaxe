@@ -30,7 +30,9 @@ import gx.text.extensions.TextDecorationLayer;
 import gx.text.extensions.TextDecorationRect;
 import gx.text.extensions.TextFieldExtensions;
 import gx.text.extensions.builtin.StrikethroughFormatExtension;
+import gx.text.extensions.builtin.TextStrokeFormatExtension;
 import gx.text.extensions.decoration.StrikethroughDecorationExtension;
+import gx.text.extensions.decoration.TextStrokeDecorationExtension;
 import gx.errors.RangeError;
 import gx.events.Event;
 import gx.events.FocusEvent;
@@ -313,7 +315,7 @@ class RichTextField extends TextField {
 		}
 		if (_tilemapTextRenderer != null) {
 			_tilemapTextRenderer.setTextureSmoothing(__vectorTextureSmoothing());
-			if (_tilemapTextRenderer.textureSmoothingRequiresRedraw || (_extensions != null && _extensions.hasDecorations)) {
+			if (_tilemapTextRenderer.textureSmoothingRequiresRedraw || (_extensions != null && _extensions.hasDecorations) || __hasInternalTextStroke()) {
 				_textVisualDirty = true;
 				__scheduleVisualUpdate();
 			}
@@ -3715,8 +3717,9 @@ class RichTextField extends TextField {
 	private function __prepareExtensionVisuals():Bool {
 		var hasExtensionDecorations:Bool = __extensionsEnabled && _extensions != null && _extensions.hasDecorations;
 		var hasInternalHtmlStrikethrough:Bool = _isHTML && _htmlHasStrikethrough && !__hasDecorationExtension(StrikethroughDecorationExtension.EXTENSION_ID);
+		var hasInternalTextStroke:Bool = __hasInternalTextStroke();
 		var hasImeCompositionDecorations:Bool = __hasImeComposition() && _imeCompositionText.length > 0;
-		if (!hasExtensionDecorations && !hasInternalHtmlStrikethrough && !hasImeCompositionDecorations) {
+		if (!hasExtensionDecorations && !hasInternalHtmlStrikethrough && !hasInternalTextStroke && !hasImeCompositionDecorations) {
 			if (_decorationContext != null) {
 				_decorationContext.commands.resize(0);
 				_decorationContext.glyphCommands.resize(0);
@@ -3731,6 +3734,9 @@ class RichTextField extends TextField {
 		// Extension visuals are rebuilt from scratch on each visual pass, so they
 		// must iterate all visible lines instead of only the relayout suffix.
 		_decorationContext.begin(this, _textLayout, _tilemapTextRenderer, 0);
+		if (hasInternalTextStroke) {
+			TextStrokeDecorationExtension.appendCommands(_decorationContext);
+		}
 		if (hasExtensionDecorations) {
 			for (extension in _extensions.decorations) {
 				extension.draw(_decorationContext);
@@ -3741,6 +3747,26 @@ class RichTextField extends TextField {
 		}
 		__appendImeCompositionDecorationRects(_decorationContext.commands);
 		return _decorationContext.commands.length > 0 || _decorationContext.glyphCommands.length > 0;
+	}
+
+	/**
+	 * `true` when the field's text carries a stroke (`TextStrokeFormatExtension`) that no attached decoration draws:
+	 * the field then draws it with `TextStrokeDecorationExtension`'s defaults, as it draws HTML strikethrough.
+	 */
+	private function __hasInternalTextStroke():Bool {
+		if (_textEngine == null || _textEngine.spanTree == null || __hasDecorationExtension(TextStrokeDecorationExtension.EXTENSION_ID)) {
+			return false;
+		}
+
+		var spans = _textEngine.spanTree;
+		for (i in 0...spans.length) {
+			var span = spans.get(i);
+			if (span != null && TextStrokeFormatExtension.hasTextStroke(span.format)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function __hasDecorationExtension(id:String):Bool {
@@ -4229,7 +4255,8 @@ class RichTextField extends TextField {
 
 	private inline function this_onUpdate():Void {
 		if (_textEngine.__consumeSpanColorsChange()) {
-			if ((_extensions != null && (_extensions.hasSemantic || _extensions.hasDecorations)) || (_renderer != null && _renderer.visible))
+			if ((_extensions != null && (_extensions.hasSemantic || _extensions.hasDecorations)) || (_renderer != null && _renderer.visible)
+				|| __hasInternalTextStroke())
 				__invalidateLayout();
 			else if (!_layoutDirty && !_textVisualDirty) {
 				_tilemapTextRenderer.repaintTextLayout(_textLayout);
@@ -4238,8 +4265,9 @@ class RichTextField extends TextField {
 		}
 		var uniformColor = _textEngine.__consumeUniformColorChange();
 		if (uniformColor != null) {
-			if (_extensions != null && (_extensions.hasSemantic || _extensions.hasDecorations)) {
-				// Extensions may derive metrics or decoration content from format color.
+			if ((_extensions != null && (_extensions.hasSemantic || _extensions.hasDecorations)) || __hasInternalTextStroke()) {
+				// Extensions may derive metrics or decoration content from format color; a recolor in place would also
+				// recolor a stroke's glyph copies.
 				__invalidateLayout();
 			} else {
 				_tilemapTextRenderer.recolorText(uniformColor);

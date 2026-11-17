@@ -41,6 +41,7 @@ class RuntimeTestMain
 		runner.addCase(new cases.text.TextQuadEmissionTest());
 		runner.addCase(new cases.text.TextRecompositionTest());
 		runner.addCase(new cases.text.TextShapingAndEventTest());
+		runner.addCase(new cases.text.TextStrokeTest());
 		runner.addCases(cases.textures);
 		runner.addCases(cases.ui);
 		runner.addCases(cases.utils);
