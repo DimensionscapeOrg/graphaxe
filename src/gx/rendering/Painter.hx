@@ -873,12 +873,27 @@ class Painter
 			bounds.height += paddingTop + paddingBottom;
 		}
 
+		// Only the part on the target (and what bleeds onto it from just off it) is captured: a filter on a whole scene
+		// (a stage zoomed in, a world far wider than the screen) would otherwise ask for a target past what the GPU makes
+		var worldScale = Math.max(Math.sqrt(worldTransform.a * worldTransform.a + worldTransform.b * worldTransform.b),
+			Math.sqrt(worldTransform.c * worldTransform.c + worldTransform.d * worldTransform.d));
+		var bleed = Math.max(Math.max(paddingLeft, paddingRight), Math.max(paddingTop, paddingBottom)) * worldScale;
+		clipToTarget(bounds, worldTransform, FILTER_CLIP_MARGIN + bleed, depth);
+		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+		if (object.runtime == null) return;
+
+		// What's left can still be past the GPU's largest texture when the object is drawn far smaller than its own size:
+		// captured at a lower scale then, as it is shown smaller anyway
+		var maxSize = context.getMaxTextureSize();
+		if (maxSize > 0)
+		{
+			var fit = Math.min((maxSize - 2) / (bounds.width * filterScale), (maxSize - 2) / (bounds.height * filterScale));
+			if (fit < 1.0) filterScale *= fit;
+		}
+
 		// Keep filter capture textures stable while animated children nudge local bounds
 		// by tiny subpixel amounts from frame to frame.
 		extendRectangleToWholePixels(bounds, filterScale);
-
-		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
-		if (object.runtime == null) return;
 
 		var renderWidth = snappedPixelLength(bounds.width, filterScale);
 		var renderHeight = snappedPixelLength(bounds.height, filterScale);
@@ -898,10 +913,15 @@ class Painter
 		offscreenViewport.height = renderHeight;
 		offscreenViewport.pixelRatio = 1.0;
 
+		// The capture is the target while the object draws into it: a filtered descendant clips to the capture, not the screen
+		var outerX = activeViewport.x, outerY = activeViewport.y, outerWidth = activeViewport.width, outerHeight = activeViewport.height,
+			outerRatio = activeViewport.pixelRatio;
 		context.pushRenderTarget(filterTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
+		copyViewport(activeViewport, offscreenViewport);
 		drawObject(object, context, translation, 1.0, depth, true, true);
 		finishFilterCaptureBarrier(context);
 		context.popRenderTarget();
+		activeViewport.setTo(outerX, outerY, outerWidth, outerHeight, outerRatio);
 
 		var directFilter = filter.getDirectPass(object.runtime, renderWidth, renderHeight);
 		var filteredTransform = getMatrixAtDepth(depth + 1);
@@ -928,6 +948,9 @@ class Painter
 			filter.releaseCacheTexture();
 		}
 	}
+
+	/** How far past the target's edges a filtered object's capture reaches, besides its filter's own padding. **/
+	private static inline final FILTER_CLIP_MARGIN:Float = 2.0;
 
 	/** How far past the target's edges a clipped source cache must reach, so filters on content just off it still bleed in. **/
 	private static inline final SOURCE_CACHE_CLIP_MARGIN:Float = 64.0;
