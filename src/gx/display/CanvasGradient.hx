@@ -1,26 +1,18 @@
 package gx.display;
 
+import gx.math.Matrix;
 import gx.utils.Color;
+import haxe.ds.ReadOnlyArray;
 
 /**
-	A two-stop gradient used as a canvas fill.
-
-	Two stops rather than an arbitrary ramp, because that is what every
-	backend Graphaxe draws through supports natively: NanoVG's
-	`nvgLinearGradient` and `nvgRadialGradient` take an inner and an
-	outer colour, Cairo takes stops, and the browser canvas takes stops.
-	Keeping the shape to two means a gradient renders identically
-	everywhere instead of being emulated on the one backend that cannot
-	express it.
-
-	Coordinates are in the canvas' own space, the same space the drawing
-	commands use.
+	A gradient used as a canvas fill. Coordinates are in the canvas' own
+	space. Optional interior stops have increasing offsets between 0 and 1.
 **/
 class CanvasGradient
 {
 	/** A gradient along the line from one point to another. */
 	public static function linear(fromX:Float, fromY:Float, toX:Float, toY:Float, fromColor:Color, toColor:Color, fromAlpha:Float = 1.0,
-			toAlpha:Float = 1.0):CanvasGradient
+			toAlpha:Float = 1.0, ?interior:Array<CanvasGradientStop>):CanvasGradient
 	{
 		var gradient = new CanvasGradient();
 		gradient.isRadial = false;
@@ -32,6 +24,7 @@ class CanvasGradient
 		gradient.toColor = toColor;
 		gradient.fromAlpha = fromAlpha;
 		gradient.toAlpha = toAlpha;
+		gradient.interior = copyInterior(interior);
 		return gradient;
 	}
 
@@ -40,7 +33,7 @@ class CanvasGradient
 		point. An inner radius of zero starts the ramp at the centre.
 	**/
 	public static function radial(centerX:Float, centerY:Float, innerRadius:Float, outerRadius:Float, innerColor:Color, outerColor:Color,
-			innerAlpha:Float = 1.0, outerAlpha:Float = 1.0):CanvasGradient
+			innerAlpha:Float = 1.0, outerAlpha:Float = 1.0, ?paintTransform:Matrix, ?interior:Array<CanvasGradientStop>):CanvasGradient
 	{
 		var gradient = new CanvasGradient();
 		gradient.isRadial = true;
@@ -52,11 +45,16 @@ class CanvasGradient
 		gradient.toColor = outerColor;
 		gradient.fromAlpha = innerAlpha;
 		gradient.toAlpha = outerAlpha;
+		gradient.interior = copyInterior(interior);
+		gradient.paintTransform = paintTransform == null ? null : paintTransform.clone();
 		return gradient;
 	}
 
 	/** Whether this ramps outward from a centre rather than along a line. */
 	public var isRadial(default, null):Bool = false;
+
+	/** Maps a radial ramp from its own coordinates into canvas space. */
+	public var paintTransform(default, null):Null<Matrix>;
 
 	/** Linear: the start point. Radial: the centre. */
 	public var fromX(default, null):Float = 0.0;
@@ -77,6 +75,7 @@ class CanvasGradient
 	public var toColor(default, null):Color = Color.WHITE;
 
 	public var toAlpha(default, null):Float = 1.0;
+	public var interior(default, null):ReadOnlyArray<CanvasGradientStop>;
 
 	/** Radial only, and the same value as `toX`. */
 	public var innerRadius(get, never):Float;
@@ -85,6 +84,29 @@ class CanvasGradient
 	public var outerRadius(get, never):Float;
 
 	private function new() {}
+
+	public function stops():Array<CanvasGradientStop>
+	{
+		var result:Array<CanvasGradientStop> = [{offset: 0.0, color: fromColor, alpha: fromAlpha}];
+		for (stop in interior) result.push(stop);
+		result.push({offset: 1.0, color: toColor, alpha: toAlpha});
+		return result;
+	}
+
+	private static function copyInterior(interior:Array<CanvasGradientStop>):Array<CanvasGradientStop>
+	{
+		if (interior == null) return [];
+		var previous = 0.0;
+		var result = new Array<CanvasGradientStop>();
+		for (stop in interior)
+		{
+			if (stop == null || !Math.isFinite(stop.offset) || stop.offset <= previous || stop.offset >= 1
+				|| !Math.isFinite(stop.alpha) || stop.alpha < 0 || stop.alpha > 1) throw "Invalid interior canvas gradient stop.";
+			result.push({offset: stop.offset, color: stop.color, alpha: stop.alpha});
+			previous = stop.offset;
+		}
+		return result;
+	}
 
 	private inline function get_innerRadius():Float
 	{

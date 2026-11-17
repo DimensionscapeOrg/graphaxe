@@ -1,6 +1,7 @@
 package gx.display._internal;
 
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -31,8 +32,9 @@ interface CanvasCommandSink
 
 		`fillGradient` is null for a solid fill, in which case `fillColor`
 		and `fillAlpha` describe it. When a gradient is present it
-		replaces the solid colour entirely.
+		replaces the solid colour entirely. `bitmapPaint` likewise replaces
+		the solid colour when the path uses a bitmap.
 	**/
 	function paintPath(hasFill:Bool, fillColor:Color, fillAlpha:Float, hasStroke:Bool, strokeThickness:Float, strokeColor:Color, strokeAlpha:Float,
-		?fillGradient:CanvasGradient):Void;
+		?fillGradient:CanvasGradient, ?bitmapPaint:CanvasBitmapPaint):Void;
 }

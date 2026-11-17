@@ -8,7 +8,11 @@ import gx.display.Canvas;
 import gx.math.Rectangle;
 import gx.textures.Texture;
 import lime.graphics.cairo.CairoPattern;
+import lime.graphics.cairo.CairoExtend;
+import lime.math.Matrix3;
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
+import lime.graphics.PixelFormat;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -167,11 +171,16 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 		var pattern = fillGradient.isRadial ? CairoPattern.createRadial(fillGradient.fromX, fillGradient.fromY, fillGradient.innerRadius, fillGradient.fromX,
 			fillGradient.fromY, fillGradient.outerRadius) : CairoPattern.createLinear(fillGradient.fromX, fillGradient.fromY, fillGradient.toX,
 				fillGradient.toY);
+		if (fillGradient.paintTransform != null)
+		{
+			var inverse = fillGradient.paintTransform.clone().invert();
+			pattern.matrix = new Matrix3(inverse.a, inverse.b, inverse.c, inverse.d, inverse.tx, inverse.ty);
+		}
 
-		pattern.addColorStopRGBA(0.0, fillGradient.fromColor.red / 255.0, fillGradient.fromColor.green / 255.0, fillGradient.fromColor.blue / 255.0,
-			fillGradient.fromAlpha);
-		pattern.addColorStopRGBA(1.0, fillGradient.toColor.red / 255.0, fillGradient.toColor.green / 255.0, fillGradient.toColor.blue / 255.0,
-			fillGradient.toAlpha);
+		for (stop in fillGradient.stops())
+		{
+			pattern.addColorStopRGBA(stop.offset, stop.color.red / 255.0, stop.color.green / 255.0, stop.color.blue / 255.0, stop.alpha);
+		}
 
 		// No matching release: CairoPattern is an abstract over a
 		// CFFIPointer, which lime finalizes through the GC. Assigning it
@@ -180,8 +189,33 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 	}
 
 	public function paintPath(hasFill:Bool, fillColor:Color, fillAlpha:Float, hasStroke:Bool, strokeThickness:Float, strokeColor:Color, strokeAlpha:Float,
-			?fillGradient:CanvasGradient):Void
+			?fillGradient:CanvasGradient, ?bitmapPaint:CanvasBitmapPaint):Void
 	{
+		if (hasFill && bitmapPaint != null)
+		{
+			var bitmap = bitmapPaint.bitmap;
+			if (bitmap.image != null && bitmap.width > 0 && bitmap.height > 0)
+			{
+				var image = bitmap.image.clone();
+				image.format = PixelFormat.BGRA32;
+				image.premultiplied = true;
+				var pattern = CairoPattern.createForSurface(CairoImageSurface.fromImage(image));
+				if (bitmapPaint.repeat) pattern.extend = CairoExtend.REPEAT;
+				var inverse = bitmapPaint.transform.clone().invert();
+				pattern.matrix = new Matrix3(inverse.a, inverse.b, inverse.c, inverse.d, inverse.tx, inverse.ty);
+				cairo.save();
+				cairo.clipPreserve();
+				cairo.source = pattern;
+				cairo.paintWithAlpha(bitmapPaint.alpha);
+				cairo.restore();
+			}
+			if (!hasStroke)
+			{
+				cairo.newPath();
+				return;
+			}
+			hasFill = false;
+		}
 		if (hasFill && hasStroke)
 		{
 			applyFill(fillColor, fillAlpha, fillGradient);

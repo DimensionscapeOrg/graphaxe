@@ -2,6 +2,8 @@ package gx._internal.nanovg;
 
 import gx._internal.nanovg._internal.NanoVGHandle;
 import gx._internal.nanovg._internal.NanoVGNative;
+import haxe.io.Bytes;
+import gx.math.Matrix;
 
 class NanoVGDrawContext
 {
@@ -118,6 +120,23 @@ class NanoVGDrawContext
 	public function fill():Void
 	{
 		NanoVGNative.fill(handle);
+	}
+
+	public function createImageRGBA(width:Int, height:Int, bytes:Bytes, repeat:Bool):Int
+	{
+		var flags = NanoVGNative.IMAGE_PREMULTIPLIED;
+		if (repeat) flags |= NanoVGNative.IMAGE_REPEATX | NanoVGNative.IMAGE_REPEATY;
+		return NanoVGNative.createImageRGBA(handle, width, height, flags, bytes.getData());
+	}
+
+	public function deleteImage(image:Int):Void
+	{
+		NanoVGNative.deleteImage(handle, image);
+	}
+
+	public function fillImagePaint(image:Int, width:Int, height:Int, matrix:Matrix, alpha:Float):Void
+	{
+		NanoVGNative.fillImagePaint(handle, image, width, height, matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty, alpha);
 	}
 
 	public function stroke():Void

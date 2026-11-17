@@ -2,6 +2,7 @@ package gx.display;
 
 import gx.display.CanvasGradient;
 import gx.display._internal.CanvasCommand;
+import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.utils.Color;
 
@@ -119,12 +120,13 @@ class CanvasGraphics
 		@param toColor Colour at the end.
 		@param fromAlpha Alpha at the start.
 		@param toAlpha Alpha at the end.
+		@param interior Optional stops between the two endpoints, sorted by offset.
 		@return This instance, for chaining.
 	**/
 	public function beginLinearGradientFill(fromX:Float, fromY:Float, toX:Float, toY:Float, fromColor:Color, toColor:Color, fromAlpha:Float = 1.0,
-			toAlpha:Float = 1.0):CanvasGraphics
+			toAlpha:Float = 1.0, ?interior:Array<CanvasGradientStop>):CanvasGraphics
 	{
-		commands.push(CanvasCommand.BeginGradientFill(CanvasGradient.linear(fromX, fromY, toX, toY, fromColor, toColor, fromAlpha, toAlpha)));
+		commands.push(CanvasCommand.BeginGradientFill(CanvasGradient.linear(fromX, fromY, toX, toY, fromColor, toColor, fromAlpha, toAlpha, interior)));
 		invalidate();
 		return this;
 	}
@@ -140,13 +142,23 @@ class CanvasGraphics
 		@param outerColor Colour at the rim.
 		@param innerAlpha Alpha at the centre.
 		@param outerAlpha Alpha at the rim.
+		@param paintTransform Optional matrix from gradient coordinates to canvas coordinates.
+		@param interior Optional stops between the two endpoints, sorted by offset.
 		@return This instance, for chaining.
 	**/
 	public function beginRadialGradientFill(centerX:Float, centerY:Float, innerRadius:Float, outerRadius:Float, innerColor:Color, outerColor:Color,
-			innerAlpha:Float = 1.0, outerAlpha:Float = 1.0):CanvasGraphics
+			innerAlpha:Float = 1.0, outerAlpha:Float = 1.0, ?paintTransform:Matrix, ?interior:Array<CanvasGradientStop>):CanvasGraphics
 	{
 		commands.push(CanvasCommand.BeginGradientFill(CanvasGradient.radial(centerX, centerY, innerRadius, outerRadius, innerColor, outerColor, innerAlpha,
-			outerAlpha)));
+			outerAlpha, paintTransform, interior)));
+		invalidate();
+		return this;
+	}
+
+	/** Fills the next paths with one image or a repeating tile. */
+	public function beginBitmapFill(bitmap:BitmapData, ?transform:Matrix, alpha:Float = 1.0, repeat:Bool = false):CanvasGraphics
+	{
+		commands.push(CanvasCommand.BeginBitmapFill(new CanvasBitmapPaint(bitmap, transform, alpha, repeat)));
 		invalidate();
 		return this;
 	}

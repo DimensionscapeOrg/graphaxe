@@ -1,6 +1,7 @@
 package gx.display._internal;
 
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -9,6 +10,7 @@ enum CanvasCommand
 	Clear;
 	BeginFill(color:Color, alpha:Float);
 	BeginGradientFill(gradient:CanvasGradient);
+	BeginBitmapFill(paint:CanvasBitmapPaint);
 	EndFill;
 	SetStroke(thickness:Float, color:Color, alpha:Float);
 	ClearStroke;

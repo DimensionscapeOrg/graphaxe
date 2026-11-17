@@ -1,6 +1,7 @@
 package gx.display._internal;
 
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -14,6 +15,7 @@ class CanvasCommandPlayer
 		var fillAlpha = 1.0;
 		var hasFill = false;
 		var fillGradient:CanvasGradient = null;
+		var bitmapPaint:CanvasBitmapPaint = null;
 		var strokeColor:Color = Color.BLACK;
 		var strokeAlpha = 1.0;
 		var strokeThickness = 1.0;
@@ -31,7 +33,7 @@ class CanvasCommandPlayer
 		inline function flushPath():Void
 		{
 			if (!pathActive || !pathDirty) return;
-			sink.paintPath(hasFill, fillColor, fillAlpha, hasStroke, strokeThickness, strokeColor, strokeAlpha, fillGradient);
+			sink.paintPath(hasFill, fillColor, fillAlpha, hasStroke, strokeThickness, strokeColor, strokeAlpha, fillGradient, bitmapPaint);
 			pathActive = false;
 			pathDirty = false;
 		}
@@ -46,6 +48,7 @@ class CanvasCommandPlayer
 					pathDirty = false;
 					hasFill = false;
 					fillGradient = null;
+					bitmapPaint = null;
 					hasStroke = false;
 
 				case BeginFill(color, alpha):
@@ -53,17 +56,26 @@ class CanvasCommandPlayer
 					fillColor = color;
 					fillAlpha = alpha;
 					fillGradient = null;
+					bitmapPaint = null;
 					hasFill = true;
 
 				case BeginGradientFill(gradient):
 					flushPath();
 					fillGradient = gradient;
+					bitmapPaint = null;
 					hasFill = gradient != null;
+
+				case BeginBitmapFill(paint):
+					flushPath();
+					fillGradient = null;
+					bitmapPaint = paint;
+					hasFill = paint != null && paint.bitmap != null && paint.alpha > 0;
 
 				case EndFill:
 					flushPath();
 					hasFill = false;
 					fillGradient = null;
+					bitmapPaint = null;
 
 				case SetStroke(thickness, color, alpha):
 					flushPath();

@@ -10,6 +10,7 @@ import gx.display.Canvas;
 import gx.math.Rectangle;
 import gx.textures.Texture;
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -144,10 +145,49 @@ class WebCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 	}
 
 	public function paintPath(hasFill:Bool, fillColor:Color, fillAlpha:Float, hasStroke:Bool, strokeThickness:Float, strokeColor:Color, strokeAlpha:Float,
-			?fillGradient:CanvasGradient):Void
+			?fillGradient:CanvasGradient, ?bitmapPaint:CanvasBitmapPaint):Void
 	{
-		if (hasFill)
+		if (hasFill && bitmapPaint != null)
 		{
+			var bitmap = bitmapPaint.bitmap;
+			if (bitmap.image != null && bitmap.width > 0 && bitmap.height > 0)
+			{
+				var pixels = bitmap.getPixels(bitmap.rect);
+				if (pixels != null)
+				{
+					var source = Browser.document.createCanvasElement();
+					source.width = bitmap.width;
+					source.height = bitmap.height;
+					var target = source.getContext2d();
+					var data = target.createImageData(bitmap.width, bitmap.height);
+					for (index in 0...pixels.length) data.data[index] = pixels.get(index);
+					target.putImageData(data, 0, 0);
+					var matrix = bitmapPaint.transform;
+					context2D.save();
+					if (!bitmapPaint.repeat) context2D.clip();
+					context2D.globalAlpha = bitmapPaint.alpha;
+					context2D.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty);
+					if (bitmapPaint.repeat)
+					{
+						context2D.fillStyle = cast context2D.createPattern(source, "repeat");
+						context2D.fill();
+					}
+					else
+					{
+						context2D.drawImage(source, 0, 0);
+					}
+					context2D.restore();
+				}
+			}
+		}
+		else if (hasFill)
+		{
+			var transform = fillGradient == null ? null : fillGradient.paintTransform;
+			if (transform != null)
+			{
+				context2D.save();
+				context2D.transform(transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty);
+			}
 			if (fillGradient != null)
 			{
 				context2D.fillStyle = cast toCanvasGradient(fillGradient);
@@ -158,6 +198,7 @@ class WebCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 			}
 
 			context2D.fill();
+			if (transform != null) context2D.restore();
 		}
 
 		if (hasStroke)
@@ -173,8 +214,7 @@ class WebCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 		var ramp:Dynamic = gradient.isRadial ? context2D.createRadialGradient(gradient.fromX, gradient.fromY, gradient.innerRadius, gradient.fromX,
 			gradient.fromY, gradient.outerRadius) : context2D.createLinearGradient(gradient.fromX, gradient.fromY, gradient.toX, gradient.toY);
 
-		ramp.addColorStop(0.0, colorToCss(gradient.fromColor, gradient.fromAlpha));
-		ramp.addColorStop(1.0, colorToCss(gradient.toColor, gradient.toAlpha));
+		for (stop in gradient.stops()) ramp.addColorStop(stop.offset, colorToCss(stop.color, stop.alpha));
 		return ramp;
 	}
 

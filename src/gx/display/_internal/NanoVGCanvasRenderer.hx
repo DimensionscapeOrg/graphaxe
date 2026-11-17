@@ -19,6 +19,13 @@ import gx._internal.nanovg._internal.NanoVGNative;
 import gx.math.Rectangle;
 import gx.textures.RenderTexture;
 import gx.display.CanvasGradient;
+import gx.display.CanvasBitmapPaint;
+import gx.display.BitmapData;
+import haxe.io.Bytes;
+import lime.graphics.Image;
+import lime.graphics.ImageBuffer;
+import lime.graphics.PixelFormat;
+import lime.utils.UInt8Array;
 import gx.utils.Color;
 
 @:dox(hide)
@@ -26,6 +33,9 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 {
 	private static var sharedResourcesByContext:ObjectMap<GLRenderContext, NanoVGSharedResources>;
 	private var activeDrawContext:NanoVGDrawContext;
+	private final singleImages = new CanvasBitmapImages();
+	private final tileImages = new CanvasBitmapImages();
+	private final gradientRamps = new NanoVGGradientRamps();
 	#if (cpp && windows)
 	private static var sharedGLState:NanoVGGLState;
 	#end
@@ -38,6 +48,9 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 	{
 		// Shared GPU resources belong to the device, not the last Canvas instance.
 		activeDrawContext = null;
+		singleImages.pixels.clear();
+		tileImages.pixels.clear();
+		gradientRamps.clear();
 	}
 
 	public function render(canvas:Canvas, commands:Array<CanvasCommand>, bounds:Rectangle, pixelScale:Float, previous:CanvasSurface):CanvasSurface
@@ -70,6 +83,9 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		CanvasCommandPlayer.replay(commands, this);
 		resources.drawContext.restore();
 		resources.drawContext.endFrame();
+		singleImages.finishFrame(resources.drawContext);
+		tileImages.finishFrame(resources.drawContext);
+		gradientRamps.finishFrame(resources.drawContext);
 		activeDrawContext = null;
 		restoreGLState(state);
 		runtime.endRenderTextureBundle(texture);
@@ -144,13 +160,31 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 	}
 
 	public function paintPath(hasFill:Bool, fillColor:Color, fillAlpha:Float, hasStroke:Bool, strokeThickness:Float, strokeColor:Color, strokeAlpha:Float,
-			?fillGradient:CanvasGradient):Void
+			?fillGradient:CanvasGradient, ?bitmapPaint:CanvasBitmapPaint):Void
 	{
-		if (hasFill)
+		if (hasFill && bitmapPaint != null)
 		{
+			paintBitmap(bitmapPaint);
+		}
+		else if (hasFill)
+		{
+			var transform = fillGradient == null ? null : fillGradient.paintTransform;
+			if (transform != null)
+			{
+				activeDrawContext.save();
+				activeDrawContext.transform(transform.a, transform.b, transform.c, transform.d, transform.tx, transform.ty);
+			}
 			if (fillGradient != null)
 			{
-				if (fillGradient.isRadial)
+				if (fillGradient.interior.length > 0)
+				{
+					if (!gradientRamps.apply(activeDrawContext, fillGradient))
+					{
+						activeDrawContext.fillRGBA(fillGradient.toColor.red, fillGradient.toColor.green, fillGradient.toColor.blue,
+							Math.round(fillGradient.toAlpha * 255.0));
+					}
+				}
+				else if (fillGradient.isRadial)
 				{
 					activeDrawContext.fillRadialGradient(fillGradient.fromX, fillGradient.fromY, fillGradient.innerRadius, fillGradient.outerRadius,
 						fillGradient.fromColor.red, fillGradient.fromColor.green, fillGradient.fromColor.blue,
@@ -171,6 +205,7 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 			}
 
 			activeDrawContext.fill();
+			if (transform != null) activeDrawContext.restore();
 		}
 
 		if (hasStroke)
@@ -179,6 +214,48 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 			activeDrawContext.strokeRGBA(strokeColor.red, strokeColor.green, strokeColor.blue, Std.int(Math.round(strokeAlpha * 255.0)));
 			activeDrawContext.stroke();
 		}
+	}
+
+	private function paintBitmap(paint:CanvasBitmapPaint):Void
+	{
+		var bitmap = paint.bitmap;
+		if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.image == null) return;
+		var cache = paint.repeat ? tileImages : singleImages;
+		var border = paint.repeat ? 0 : 1;
+		var image = cache.frame.get(bitmap);
+		var width = bitmap.width + 2 * border, height = bitmap.height + 2 * border;
+		if (image == null)
+		{
+			var prepared = cache.pixels.get(bitmap);
+			if (prepared == null || prepared.source != bitmap.image || prepared.version != bitmap.image.version)
+			{
+				// Transparent padding prevents edge clamping. Premultiply before
+				// filtering so transparent texels cannot introduce a dark fringe.
+				var source = bitmap.getPixels(bitmap.rect);
+				if (source == null) return;
+				var rgba = source;
+				if (border != 0)
+				{
+					rgba = Bytes.alloc(width * height * 4);
+					for (row in 0...bitmap.height)
+					{
+						rgba.blit(((row + 1) * width + 1) * 4, source, row * bitmap.width * 4, bitmap.width * 4);
+					}
+				}
+				var pixels = new Image(new ImageBuffer(UInt8Array.fromBytes(rgba), width, height, 32, PixelFormat.RGBA32));
+				pixels.premultiplied = true;
+				prepared = {source: bitmap.image, version: bitmap.image.version, data: pixels.data.toBytes()};
+				cache.pixels.set(bitmap, prepared);
+			}
+			image = activeDrawContext.createImageRGBA(width, height, prepared.data, paint.repeat);
+			if (image <= 0) return;
+			cache.frame.set(bitmap, image);
+		}
+		var matrix = paint.transform.clone();
+		matrix.tx -= border * (matrix.a + matrix.c);
+		matrix.ty -= border * (matrix.b + matrix.d);
+		activeDrawContext.fillImagePaint(image, width, height, matrix, paint.alpha);
+		activeDrawContext.fill();
 	}
 
 	private function ensureResources(context:GLRenderContext):NanoVGSharedResources
@@ -315,6 +392,21 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		}
 	}
 	#end
+}
+
+private class CanvasBitmapImages
+{
+	public final frame:ObjectMap<BitmapData, Int> = new ObjectMap();
+	public final pixels:ObjectMap<BitmapData, {source:Image, version:Int, data:Bytes}> = new ObjectMap();
+
+	public function new() {}
+
+	public function finishFrame(context:NanoVGDrawContext):Void
+	{
+		for (image in frame) context.deleteImage(image);
+		for (bitmap in pixels.keys()) if (!frame.exists(bitmap)) pixels.remove(bitmap);
+		frame.clear();
+	}
 }
 
 private class NanoVGSharedResources
