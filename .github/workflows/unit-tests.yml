@@ -31,7 +31,7 @@ jobs:
           git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime 9a965c2b59e149d9fae2ee5229c163a7de2b2fbe
           git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
           haxelib dev lime "$RUNNER_TEMP/lime"
-          haxelib --always install native-desktop 1.0.1 --quiet
+          haxelib --always install native-desktop 1.0.0 --quiet  # what the pinned Lime commit asks for
           haxelib --always install emitter 2.0.0 --quiet
           haxelib --always install utest 1.13.2 --quiet
 
