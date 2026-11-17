@@ -1546,26 +1546,30 @@ class GraphaxeRuntime extends EventDispatcher
 	 * @param width Approximate pointer contact width.
 	 * @param height Approximate pointer contact height.
 	 * @param button Active button for mouse-like devices, or `-1` when unavailable.
-	 * @param shiftKey Whether Shift is currently pressed.
-	 * @param ctrlKey Whether Control is currently pressed.
-	 * @param altKey Whether Alt is currently pressed.
-	 * @param commandKey Whether Command or Meta is currently pressed.
+	 * @param shiftKey Optional Shift state. `null` reuses the cached state.
+	 * @param ctrlKey Optional Control state. `null` reuses the cached state.
+	 * @param altKey Optional Alt state. `null` reuses the cached state.
+	 * @param commandKey Optional Command or Meta state. `null` reuses the cached state.
 	 * @param cancelled Whether this pointer event represents a cancellation.
 	 */
 	public function enqueuePointer(id:Int, phase:PointerPhase, x:Float, y:Float, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, pressure:Float = 1.0,
-			width:Float = 1.0, height:Float = 1.0, button:Int = -1, shiftKey:Bool = false, ctrlKey:Bool = false, altKey:Bool = false, commandKey:Bool = false,
+			width:Float = 1.0, height:Float = 1.0, button:Int = -1, ?shiftKey:Bool, ?ctrlKey:Bool, ?altKey:Bool, ?commandKey:Bool,
 			cancelled:Bool = false):Void
 	{
 		if (disposed || faulted) return;
 		noteInput();
-		updateModifierState(shiftKey, ctrlKey, altKey, commandKey);
+		var resolvedShift = shiftKey != null ? shiftKey : shiftKeyDown;
+		var resolvedCtrl = ctrlKey != null ? ctrlKey : ctrlKeyDown;
+		var resolvedAlt = altKey != null ? altKey : altKeyDown;
+		var resolvedCommand = commandKey != null ? commandKey : commandKeyDown;
+		updateModifierState(resolvedShift, resolvedCtrl, resolvedAlt, resolvedCommand);
 		if (deviceType == PointerDeviceType.MOUSE)
 		{
 			mouseGlobalX = x;
 			mouseGlobalY = y;
 			mouseInStage = stage != null && x >= 0.0 && y >= 0.0 && x <= stage.stageWidth && y <= stage.stageHeight;
 		}
-		pointerProcessor.enqueue(id, phase, x, y, deviceType, pressure, width, height, button, shiftKey, ctrlKey, altKey, commandKey, cancelled);
+		pointerProcessor.enqueue(id, phase, x, y, deviceType, pressure, width, height, button, resolvedShift, resolvedCtrl, resolvedAlt, resolvedCommand, cancelled);
 		if (!cancelled && phase == PointerPhase.BEGAN && (deviceType != PointerDeviceType.MOUSE || button == 0))
 		{
 			focusNearestControlAt(x, y);
@@ -1590,6 +1594,15 @@ class GraphaxeRuntime extends EventDispatcher
 	public function clearMouseState():Void
 	{
 		mouseInStage = false;
+	}
+
+	/** Drops active input and cached modifiers when the host window loses focus. */
+	public function resetInputState():Void
+	{
+		cancelPointers();
+		clearMouseState();
+		updateModifierState(false, false, false, false);
+		if (pointerProcessor != null) pointerProcessor.setModifierState(false, false, false, false);
 	}
 
 	/**

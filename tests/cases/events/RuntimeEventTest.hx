@@ -6,6 +6,9 @@ import gx.display.Sprite;
 import gx.display.Stage;
 import gx.events.Event;
 import gx.events.KeyboardEvent;
+import gx.events.PointerDeviceType;
+import gx.events.PointerEvent;
+import gx.events.PointerPhase;
 import gx.events.PointerProcessor;
 import gx.events.UncaughtErrorEvent;
 import gx.events.UncaughtErrorPhase;
@@ -104,6 +107,34 @@ class RuntimeEventTest extends Test
 		var release = runtime.handleKey(9, false);
 		Assert.equals(first, stage.focus);
 		Assert.isFalse(release.defaultPrevented);
+	}
+
+	public function testPointerUsesKeyboardModifiersUntilReleaseOrFocusLoss():Void
+	{
+		var stage = new Stage(100, 100);
+		var runtime = createRuntime(stage);
+		var clicks:Array<Bool> = [];
+		stage.addEventListener(PointerEvent.POINTER, function(event:PointerEvent):Void
+		{
+			if (event.getPointer(stage, PointerPhase.BEGAN) != null) clicks.push(event.shiftKey);
+		});
+		function click(?shift:Bool):Void
+		{
+			runtime.enqueuePointer(0, PointerPhase.BEGAN, 20, 20, PointerDeviceType.MOUSE, 1, 1, 1, 0, shift);
+			runtime.enqueuePointer(0, PointerPhase.ENDED, 20, 20, PointerDeviceType.MOUSE, 1, 1, 1, 0);
+			runtime.pointerProcessor.advanceTime(0.016);
+		}
+
+		runtime.handleKey(16, true, true);
+		click();
+		runtime.handleKey(16, false);
+		click();
+		runtime.handleKey(16, true, true);
+		runtime.resetInputState();
+		click();
+		runtime.handleKey(16, true, true);
+		click(false);
+		Assert.same([true, false, false, false], clicks);
 	}
 
 	public function testAListenerCanHandleAnUncaughtError():Void

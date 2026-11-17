@@ -466,8 +466,7 @@ class GraphaxeApplication extends Application
 			if (runtimeWindow != null) runtimeWindow.activate(true);
 			if (runtime != null && !runtime.faulted)
 			{
-				runtime.cancelPointers();
-				runtime.clearMouseState();
+				runtime.resetInputState();
 			}
 			if (mainLoopDriver != null) mainLoopDriver.reset();
 			resetCursor();
@@ -510,8 +509,7 @@ class GraphaxeApplication extends Application
 			if (runtimeWindow != null) runtimeWindow.activate(true);
 			if (runtime != null && !runtime.faulted)
 			{
-				runtime.cancelPointers();
-				runtime.clearMouseState();
+				runtime.resetInputState();
 			}
 			if (mainLoopDriver != null) mainLoopDriver.reset();
 			resetCursor();

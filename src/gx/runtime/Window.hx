@@ -1108,8 +1108,7 @@ class Window extends EventDispatcher
 				activeMouseButton = 0;
 				if (runtime != null && !runtime.faulted)
 				{
-					runtime.cancelPointers();
-					runtime.clearMouseState();
+					runtime.resetInputState();
 				}
 				if (mainLoopDriver != null) mainLoopDriver.reset();
 				resetCursor();
@@ -1133,8 +1132,7 @@ class Window extends EventDispatcher
 			activeMouseButton = 0;
 			if (runtime != null && !runtime.faulted)
 			{
-				runtime.cancelPointers();
-				runtime.clearMouseState();
+				runtime.resetInputState();
 			}
 			if (mainLoopDriver != null) mainLoopDriver.reset();
 			resetCursor();
@@ -1159,8 +1157,7 @@ class Window extends EventDispatcher
 			activeMouseButton = 0;
 			if (runtime != null && !runtime.faulted)
 			{
-				runtime.cancelPointers();
-				runtime.clearMouseState();
+				runtime.resetInputState();
 			}
 			if (mainLoopDriver != null) mainLoopDriver.reset();
 			resetCursor();
