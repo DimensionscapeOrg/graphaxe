@@ -123,7 +123,28 @@ class System
 		return getVideoMemoryBytes(runtime);
 	}
 
-	/** Returns approximate GPU memory usage for the active runtime. */
+	/**
+	 * This process's GPU memory in the GPU's own memory, as the operating system counts it (bytes), or
+	 * `UNKNOWN_MEMORY_BYTES` where the platform doesn't report it. Read at most four times a second.
+	 */
+	public static function getDedicatedVideoMemoryBytes():Float
+	{
+		return gx.system._internal.GpuMemory.refresh() ? gx.system._internal.GpuMemory.dedicatedBytes : UNKNOWN_MEMORY_BYTES;
+	}
+
+	/** This process's GPU memory held in shared system memory (an integrated GPU's), as the OS counts it (bytes). */
+	public static function getSharedVideoMemoryBytes():Float
+	{
+		return gx.system._internal.GpuMemory.refresh() ? gx.system._internal.GpuMemory.sharedBytes : UNKNOWN_MEMORY_BYTES;
+	}
+
+	/** How much of the GPU's own memory the OS lets this process use now (bytes): past it, the driver starts evicting. */
+	public static function getVideoMemoryBudgetBytes():Float
+	{
+		return gx.system._internal.GpuMemory.refresh() ? gx.system._internal.GpuMemory.budgetBytes : UNKNOWN_MEMORY_BYTES;
+	}
+
+	/** Returns GPU memory usage for the active runtime: the OS's figure where it reports one, else the texture ledger's. */
 	public static inline function getVideoMemoryBytes(?runtime:GraphaxeRuntime):Float
 	{
 		var activeRuntime = runtime != null ? runtime : GraphaxeRuntime.current;

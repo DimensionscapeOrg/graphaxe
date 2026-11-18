@@ -1992,11 +1992,17 @@ class GraphaxeRuntime extends EventDispatcher
 		return System.getSystemMemoryBytes();
 	}
 
-	/** @return Approximate GPU memory use, or `-1` when unavailable. */
+	/**
+	 * @return The GPU memory this process uses, as the operating system counts it (every texture, buffer, render target
+	 * and driver allocation, on Windows), else the render context's texture ledger (an estimate of the textures alone,
+	 * reported with `advanced_stats` or `vram_stats`), or `-1` when neither is available. The ledger stays the
+	 * per-texture breakdown (`getTextureMemoryStats`).
+	 */
 	public function getVideoMemoryBytes():Float
 	{
 		if (disposed || faulted || contextLost || context == null) return -1.0;
-		return context.getVideoMemoryBytes();
+		var measured = gx.system._internal.GpuMemory.totalBytes();
+		return measured >= 0 ? measured : context.getVideoMemoryBytes();
 	}
 
 	/**

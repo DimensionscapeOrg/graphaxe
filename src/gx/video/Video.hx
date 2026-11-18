@@ -50,6 +50,11 @@ class Video extends DisplayObject
 	public var volume(get, set):Float;
 	/** Mutes or unmutes playback without changing `volume`. */
 	public var muted(get, set):Bool;
+	/**
+	 * The mixer group the video's sound plays under, as a voice's would: the group's volume and mute, and its parents',
+	 * apply. `null` (the default): the audio engine's master. Native targets.
+	 */
+	public var audioGroup(default, set):gx.audio.AudioGroup;
 
 	#if (cpp || hl)
 	/** The currently attached native backend on supported native targets. */
@@ -525,6 +530,15 @@ class Video extends DisplayObject
 		return mutedValue;
 	}
 
+	private function set_audioGroup(value:gx.audio.AudioGroup):gx.audio.AudioGroup
+	{
+		audioGroup = value;
+		#if (cpp || hl)
+		applyNativeVideoSettings();
+		#end
+		return value;
+	}
+
 	private function set_muted(value:Bool):Bool
 	{
 		mutedValue = value;
@@ -620,6 +634,7 @@ class Video extends DisplayObject
 			transform = new gx.audio.SoundTransform();
 		}
 		transform.volume = muted ? 0.0 : clampUnit(volume);
+		nativeVideo.audioGroup = audioGroup;
 		nativeVideo.soundTransform = transform;
 	}
 

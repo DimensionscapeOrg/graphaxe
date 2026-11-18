@@ -30,6 +30,11 @@ class NativeVideo
 	/** Last decode error; an error is not a successful completion. */
 	public var lastError(default, null):String;
 	public var soundTransform(get, set):SoundTransform;
+	/**
+		The mixer group the sound plays under: its volume and mute, and its parents', apply as they do to a voice in it.
+		Null: the audio engine's master.
+	**/
+	public var audioGroup:gx.audio.AudioGroup;
 	public var source(default, null):String;
 	/** Natural display dimensions, including pixel aspect ratio and rotation. */
 	public var videoWidth(get, never):Int;
@@ -182,7 +187,7 @@ class NativeVideo
 		frame = new VideoFrame(); yView = uvView = null;
 	}
 	private function __didReachEnd():Bool return ended;
-	private function __updatePlaybackFrame():Void {readPending = true;}
+	private function __updatePlaybackFrame():Void {readPending = true; applySoundTransform();}
 	private function __ensureContextGeneration(generation:Int):Void
 	{
 		if (recovery != null) reopen(format);
@@ -244,10 +249,22 @@ class NativeVideo
 		Matrix.multiply(world, orientation, orientation);
 		return orientation;
 	}
+	/**
+		The video's sound plays through its own output, not the audio engine's voices, so its group's volume and mute
+		(`audioGroup`, else the master) are applied here: its gain is the video's own volume times the group's effective
+		volume (none while it or a parent is muted). Checked each frame, written only when it changes.
+	**/
 	private function applySoundTransform():Void
 	{
 		if (playback == null) return;
-		if (playback.gain != transformValue.volume) playback.gain = transformValue.volume;
+		var group = audioGroup;
+		if (group == null)
+		{
+			var runtime = resourceRuntime != null ? resourceRuntime : GraphaxeRuntime.current;
+			group = runtime != null && runtime.audio != null ? runtime.audio.master : null;
+		}
+		var gain = transformValue.volume * (group == null ? 1.0 : group.effectiveVolume);
+		if (playback.gain != gain) playback.gain = gain;
 		if (playback.pan != transformValue.pan) playback.pan = transformValue.pan;
 	}
 	private static function get_isSupported():Bool
