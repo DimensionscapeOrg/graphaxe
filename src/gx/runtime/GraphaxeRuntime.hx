@@ -1116,14 +1116,20 @@ class GraphaxeRuntime extends EventDispatcher
 		every backend because `captureRenderTarget` is on the context
 		interface.
 
+		The capture is antialiased as the screen is: under `MSAA` it draws
+		with that many samples, and under `FXAA` or `SMAA` (passes over a
+		presented frame, which a capture never is) with 4. Ask for a count
+		with `samples`; it is clamped to what the context supports.
+
 		```haxe
 		var shot = GraphaxeRuntime.current.capture();
 		```
 
 		@param scale Pixel scale for the capture; defaults to the stage's.
+		@param samples Multisample count; negative follows `antialiasMode`, below 2 draws single-sampled.
 		@return The stage as pixels, or null if there is nothing to draw.
 	**/
-	public function capture(scale:Float = -1.0):BitmapData
+	public function capture(scale:Float = -1.0, samples:Int = -1):BitmapData
 	{
 		if (disposed || faulted || contextLost || stage == null) return null;
 
@@ -1131,7 +1137,7 @@ class GraphaxeRuntime extends EventDispatcher
 		var height:Float = stage.stageHeight;
 		if (width <= 0.0 || height <= 0.0) return null;
 
-		var target:RenderTexture = createRenderTexture(width, height, true, true, scale);
+		var target:RenderTexture = createRenderTexture(width, height, true, true, scale, captureSampleCount(samples));
 
 		try
 		{
@@ -1146,6 +1152,23 @@ class GraphaxeRuntime extends EventDispatcher
 			target.dispose();
 			throw error;
 		}
+	}
+
+	/** `capture`'s multisample count: `samples` if given, else from `antialiasMode`; clamped to the context's limit. **/
+	private function captureSampleCount(samples:Int):Int
+	{
+		if (samples < 0)
+		{
+			samples = switch (get_antialiasMode())
+			{
+				case AntialiasMode.MSAA(count): count;
+				case AntialiasMode.FXAA(_), AntialiasMode.SMAA(_): 4;
+				case AntialiasMode.OFF: 1;
+			};
+		}
+		if (samples < 2) return 1;
+		var limit = context.getMaxRenderTargetSamples();
+		return limit < 2 ? 1 : Std.int(Math.min(samples, limit));
 	}
 
 	public function createRenderTexture(width:Float, height:Float, premultipliedAlpha:Bool = true, useDepthStencil:Bool = true, scale:Float = -1.0,
