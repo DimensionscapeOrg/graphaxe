@@ -1,7 +1,11 @@
 package gx.motion.tween;
 
 /**
- * Named easing transitions for {@link Tween}.
+ * Named easing transitions for {@link Tween}: one registry for every name.
+ *
+ * Built-in names resolve to an {@link Ease}, which a tween evaluates without calling a function value. Starling's
+ * names (`easeOut`, `easeInOutBack`) and Flixel's (`quadOut`, `expoInOut`, `cubeIn`, `backOut`, `elasticOut`) are
+ * both built in. {@link register} adds a name, or replaces one, with a function of your own.
  */
 class Transitions
 {
@@ -40,7 +44,8 @@ class Transitions
 	/** Bounce ease-out-in. */
 	public static inline var EASE_OUT_IN_BOUNCE:String = "easeOutInBounce";
 
-	private static var transitions:Map<String, Float->Float>;
+	private static var names:Map<String, Ease>;
+	private static var custom:Map<String, Float->Float>;
 
 	/**
 	 * Returns a registered transition function.
@@ -50,8 +55,24 @@ class Transitions
 	 */
 	public static function getTransition(name:String):Float->Float
 	{
-		if (transitions == null) registerDefaults();
-		return transitions.get(name);
+		if (names == null) registerDefaults();
+		var func = custom.get(name);
+		if (func != null) return func;
+		var ease = names.get(name);
+		return ease != null ? Ease.toFunction(ease) : null;
+	}
+
+	/**
+	 * Returns the built-in curve a name stands for.
+	 *
+	 * @param name Transition name.
+	 * @return The curve, or `Ease.CUSTOM` when the name is missing or was registered with a function.
+	 */
+	public static function getEase(name:String):Ease
+	{
+		if (names == null) registerDefaults();
+		var ease = names.get(name);
+		return ease != null ? ease : Ease.CUSTOM;
 	}
 
 	/**
@@ -62,151 +83,84 @@ class Transitions
 	 */
 	public static function register(name:String, func:Float->Float):Void
 	{
-		if (transitions == null) registerDefaults();
-		transitions.set(name, func);
+		if (names == null) registerDefaults();
+		names.remove(name);
+		custom.set(name, func);
+	}
+
+	/**
+	 * Gives a built-in curve another name, replacing what the name stood for.
+	 *
+	 * @param name Transition name.
+	 * @param ease The curve.
+	 */
+	public static function registerEase(name:String, ease:Ease):Void
+	{
+		if (names == null) registerDefaults();
+		custom.remove(name);
+		names.set(name, ease);
 	}
 
 	private static function registerDefaults():Void
 	{
-		transitions = new Map();
-		register(LINEAR, linear);
-		register(EASE_IN, easeIn);
-		register(EASE_OUT, easeOut);
-		register(EASE_IN_OUT, easeInOut);
-		register(EASE_OUT_IN, easeOutIn);
-		register(EASE_IN_BACK, easeInBack);
-		register(EASE_OUT_BACK, easeOutBack);
-		register(EASE_IN_OUT_BACK, easeInOutBack);
-		register(EASE_OUT_IN_BACK, easeOutInBack);
-		register(EASE_IN_ELASTIC, easeInElastic);
-		register(EASE_OUT_ELASTIC, easeOutElastic);
-		register(EASE_IN_OUT_ELASTIC, easeInOutElastic);
-		register(EASE_OUT_IN_ELASTIC, easeOutInElastic);
-		register(EASE_IN_BOUNCE, easeInBounce);
-		register(EASE_OUT_BOUNCE, easeOutBounce);
-		register(EASE_IN_OUT_BOUNCE, easeInOutBounce);
-		register(EASE_OUT_IN_BOUNCE, easeOutInBounce);
-	}
-
-	private static function linear(ratio:Float):Float
-	{
-		return ratio;
-	}
-
-	private static function easeIn(ratio:Float):Float
-	{
-		return ratio * ratio * ratio;
-	}
-
-	private static function easeOut(ratio:Float):Float
-	{
-		var invRatio = ratio - 1.0;
-		return invRatio * invRatio * invRatio + 1.0;
-	}
-
-	private static function easeInOut(ratio:Float):Float
-	{
-		return easeCombined(easeIn, easeOut, ratio);
-	}
-
-	private static function easeOutIn(ratio:Float):Float
-	{
-		return easeCombined(easeOut, easeIn, ratio);
-	}
-
-	private static function easeInBack(ratio:Float):Float
-	{
-		var s = 1.70158;
-		return ratio * ratio * ((s + 1.0) * ratio - s);
-	}
-
-	private static function easeOutBack(ratio:Float):Float
-	{
-		var invRatio = ratio - 1.0;
-		var s = 1.70158;
-		return invRatio * invRatio * ((s + 1.0) * invRatio + s) + 1.0;
-	}
-
-	private static function easeInOutBack(ratio:Float):Float
-	{
-		return easeCombined(easeInBack, easeOutBack, ratio);
-	}
-
-	private static function easeOutInBack(ratio:Float):Float
-	{
-		return easeCombined(easeOutBack, easeInBack, ratio);
-	}
-
-	private static function easeInElastic(ratio:Float):Float
-	{
-		if (ratio == 0.0 || ratio == 1.0) return ratio;
-		var p = 0.3;
-		var s = p / 4.0;
-		var invRatio = ratio - 1.0;
-		return -Math.pow(2.0, 10.0 * invRatio) * Math.sin((invRatio - s) * (2.0 * Math.PI) / p);
-	}
-
-	private static function easeOutElastic(ratio:Float):Float
-	{
-		if (ratio == 0.0 || ratio == 1.0) return ratio;
-		var p = 0.3;
-		var s = p / 4.0;
-		return Math.pow(2.0, -10.0 * ratio) * Math.sin((ratio - s) * (2.0 * Math.PI) / p) + 1.0;
-	}
-
-	private static function easeInOutElastic(ratio:Float):Float
-	{
-		return easeCombined(easeInElastic, easeOutElastic, ratio);
-	}
-
-	private static function easeOutInElastic(ratio:Float):Float
-	{
-		return easeCombined(easeOutElastic, easeInElastic, ratio);
-	}
-
-	private static function easeInBounce(ratio:Float):Float
-	{
-		return 1.0 - easeOutBounce(1.0 - ratio);
-	}
-
-	private static function easeOutBounce(ratio:Float):Float
-	{
-		var s = 7.5625;
-		var p = 2.75;
-		if (ratio < (1.0 / p))
-		{
-			return s * ratio * ratio;
-		}
-		else if (ratio < (2.0 / p))
-		{
-			ratio -= 1.5 / p;
-			return s * ratio * ratio + 0.75;
-		}
-		else if (ratio < (2.5 / p))
-		{
-			ratio -= 2.25 / p;
-			return s * ratio * ratio + 0.9375;
-		}
-		else
-		{
-			ratio -= 2.625 / p;
-			return s * ratio * ratio + 0.984375;
-		}
-	}
-
-	private static function easeInOutBounce(ratio:Float):Float
-	{
-		return easeCombined(easeInBounce, easeOutBounce, ratio);
-	}
-
-	private static function easeOutInBounce(ratio:Float):Float
-	{
-		return easeCombined(easeOutBounce, easeInBounce, ratio);
-	}
-
-	private static function easeCombined(startFunc:Float->Float, endFunc:Float->Float, ratio:Float):Float
-	{
-		if (ratio < 0.5) return 0.5 * startFunc(ratio * 2.0);
-		return 0.5 * endFunc((ratio - 0.5) * 2.0) + 0.5;
+		names = new Map();
+		custom = new Map();
+		var defaults:Array<{name:String, ease:Ease}> = [
+			{name: LINEAR, ease: Ease.LINEAR},
+			{name: EASE_IN, ease: Ease.EASE_IN},
+			{name: EASE_OUT, ease: Ease.EASE_OUT},
+			{name: EASE_IN_OUT, ease: Ease.EASE_IN_OUT},
+			{name: EASE_OUT_IN, ease: Ease.EASE_OUT_IN},
+			{name: EASE_IN_BACK, ease: Ease.EASE_IN_BACK},
+			{name: EASE_OUT_BACK, ease: Ease.EASE_OUT_BACK},
+			{name: EASE_IN_OUT_BACK, ease: Ease.EASE_IN_OUT_BACK},
+			{name: EASE_OUT_IN_BACK, ease: Ease.EASE_OUT_IN_BACK},
+			{name: EASE_IN_ELASTIC, ease: Ease.EASE_IN_ELASTIC},
+			{name: EASE_OUT_ELASTIC, ease: Ease.EASE_OUT_ELASTIC},
+			{name: EASE_IN_OUT_ELASTIC, ease: Ease.EASE_IN_OUT_ELASTIC},
+			{name: EASE_OUT_IN_ELASTIC, ease: Ease.EASE_OUT_IN_ELASTIC},
+			{name: EASE_IN_BOUNCE, ease: Ease.EASE_IN_BOUNCE},
+			{name: EASE_OUT_BOUNCE, ease: Ease.EASE_OUT_BOUNCE},
+			{name: EASE_IN_OUT_BOUNCE, ease: Ease.EASE_IN_OUT_BOUNCE},
+			{name: EASE_OUT_IN_BOUNCE, ease: Ease.EASE_OUT_IN_BOUNCE},
+			// Flixel's names: cube, back and bounce are Starling's formulas.
+			{name: "quadIn", ease: Ease.QUAD_IN},
+			{name: "quadOut", ease: Ease.QUAD_OUT},
+			{name: "quadInOut", ease: Ease.QUAD_IN_OUT},
+			{name: "cubeIn", ease: Ease.EASE_IN},
+			{name: "cubeOut", ease: Ease.EASE_OUT},
+			{name: "cubeInOut", ease: Ease.EASE_IN_OUT},
+			{name: "quartIn", ease: Ease.QUART_IN},
+			{name: "quartOut", ease: Ease.QUART_OUT},
+			{name: "quartInOut", ease: Ease.QUART_IN_OUT},
+			{name: "quintIn", ease: Ease.QUINT_IN},
+			{name: "quintOut", ease: Ease.QUINT_OUT},
+			{name: "quintInOut", ease: Ease.QUINT_IN_OUT},
+			{name: "smoothStepIn", ease: Ease.SMOOTH_STEP_IN},
+			{name: "smoothStepOut", ease: Ease.SMOOTH_STEP_OUT},
+			{name: "smoothStepInOut", ease: Ease.SMOOTH_STEP_IN_OUT},
+			{name: "smootherStepIn", ease: Ease.SMOOTHER_STEP_IN},
+			{name: "smootherStepOut", ease: Ease.SMOOTHER_STEP_OUT},
+			{name: "smootherStepInOut", ease: Ease.SMOOTHER_STEP_IN_OUT},
+			{name: "sineIn", ease: Ease.SINE_IN},
+			{name: "sineOut", ease: Ease.SINE_OUT},
+			{name: "sineInOut", ease: Ease.SINE_IN_OUT},
+			{name: "circIn", ease: Ease.CIRC_IN},
+			{name: "circOut", ease: Ease.CIRC_OUT},
+			{name: "circInOut", ease: Ease.CIRC_IN_OUT},
+			{name: "expoIn", ease: Ease.EXPO_IN},
+			{name: "expoOut", ease: Ease.EXPO_OUT},
+			{name: "expoInOut", ease: Ease.EXPO_IN_OUT},
+			{name: "backIn", ease: Ease.EASE_IN_BACK},
+			{name: "backOut", ease: Ease.EASE_OUT_BACK},
+			{name: "backInOut", ease: Ease.EASE_IN_OUT_BACK},
+			{name: "bounceIn", ease: Ease.EASE_IN_BOUNCE},
+			{name: "bounceOut", ease: Ease.EASE_OUT_BOUNCE},
+			{name: "bounceInOut", ease: Ease.EASE_IN_OUT_BOUNCE},
+			{name: "elasticIn", ease: Ease.ELASTIC_IN},
+			{name: "elasticOut", ease: Ease.ELASTIC_OUT},
+			{name: "elasticInOut", ease: Ease.ELASTIC_IN_OUT},
+		];
+		for (entry in defaults) names.set(entry.name, entry.ease);
 	}
 }

@@ -17,6 +17,8 @@ class Tween extends MotionTask
 
 	private var bindings:Array<TweenPropertyBinding> = [];
 	private var bindingCount:Int = 0;
+	/** The built-in curve `transition` stands for, evaluated without calling it; `CUSTOM` calls `transition`. */
+	private var easeValue:Ease = Ease.LINEAR;
 
 	private var completeArgs:Array<Dynamic>;
 	private var completeCallback:Dynamic;
@@ -54,7 +56,7 @@ class Tween extends MotionTask
 	public var reversed(default, null):Bool = false;
 	/** Object whose properties are being animated. */
 	public var target(default, null):Dynamic;
-	/** Easing function used to transform linear progress. */
+	/** Easing function used to transform linear progress. A built-in curve is evaluated as its {@link Ease}. */
 	public var transition(default, null):Float->Float;
 
 	/** Delay before the tween starts, in seconds. */
@@ -79,7 +81,7 @@ class Tween extends MotionTask
 	 *
 	 * @param target The tween target.
 	 * @param duration Duration in seconds.
-	 * @param transition Transition name or easing function.
+	 * @param transition Transition name, {@link Ease} or easing function.
 	 */
 	public function new(target:Dynamic, duration:Float, ?transition:Dynamic)
 	{
@@ -99,7 +101,7 @@ class Tween extends MotionTask
 	{
 		this.target = target;
 		this.duration = duration <= 0.0 ? 0.0001 : duration;
-		this.transition = resolveTransition(transition);
+		setTransition(transition);
 		currentCycle = -1;
 		currentTime = 0.0;
 		finished = false;
@@ -392,12 +394,12 @@ class Tween extends MotionTask
 	/**
 	 * Replaces the transition function.
 	 *
-	 * @param value Transition name or easing function.
+	 * @param value Transition name, {@link Ease} or easing function.
 	 * @return This tween for chaining.
 	 */
 	public function ease(value:Dynamic):Tween
 	{
-		transition = resolveTransition(value);
+		setTransition(value);
 		return this;
 	}
 
@@ -796,17 +798,30 @@ class Tween extends MotionTask
 		return roundToIntValue;
 	}
 
-	@:allow(gx.motion.Juggler)
-	private static function resolveTransition(value:Dynamic):Float->Float
+	private function setTransition(value:Dynamic):Void
 	{
-		if (value == null) return linear;
+		easeValue = resolveEase(value);
+		if (easeValue != Ease.CUSTOM) transition = Ease.toFunction(easeValue);
+		else if (Std.isOfType(value, String)) transition = Transitions.getTransition(cast value);
+		else transition = cast value;
+	}
+
+	/** The built-in curve for a transition name or `Ease`; `CUSTOM` for a function or a registered custom name. */
+	private static function resolveEase(value:Dynamic):Ease
+	{
+		if (value == null) return Ease.LINEAR;
 		if (Std.isOfType(value, String))
 		{
-			var resolved = Transitions.getTransition(cast value);
-			return resolved != null ? resolved : linear;
+			var ease = Transitions.getEase(cast value);
+			if (ease != Ease.CUSTOM) return ease;
+			return Transitions.getTransition(cast value) != null ? Ease.CUSTOM : Ease.LINEAR;
 		}
-
-		return cast value;
+		if (Std.isOfType(value, Int))
+		{
+			var id:Int = value;
+			return cast id;
+		}
+		return Ease.CUSTOM;
 	}
 
 	private function clearCallbacks():Void
@@ -841,7 +856,7 @@ class Tween extends MotionTask
 		var resolvedRatio = ratio;
 		var useReverse = reversed && (currentCycle & 1) == 1;
 		if (useReverse) resolvedRatio = 1.0 - resolvedRatio;
-		progress = transition(resolvedRatio);
+		progress = easeValue == Ease.CUSTOM ? transition(resolvedRatio) : Ease.apply(easeValue, resolvedRatio);
 		if (Math.isNaN(progress)) progress = 0.0;
 
 		for (index in 0...bindingCount)
@@ -974,7 +989,8 @@ class Tween extends MotionTask
 		tween.nextTween = null;
 		tween.progress = 0.0;
 		tween.reversed = false;
-		tween.transition = linear;
+		tween.transition = Ease.toFunction(Ease.LINEAR);
+		tween.easeValue = Ease.LINEAR;
 		tween.pausedValue = false;
 		tween.overwriteTargetTweensValue = false;
 		tween.roundToIntValue = false;
@@ -983,13 +999,9 @@ class Tween extends MotionTask
 		tween.repeatDelayTimeValue = 0.0;
 		tween.repeatReverseDelayTimeValue = 0.0;
 		tween.clearCallbacks();
+		for (index in 0...tween.bindingCount) tween.bindings[index].release();
 		tween.bindingCount = 0;
 		tween.removeEventListeners();
 		pool.push(tween);
-	}
-
-	private static inline function linear(value:Float):Float
-	{
-		return value;
 	}
 }

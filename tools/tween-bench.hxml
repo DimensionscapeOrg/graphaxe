@@ -1,0 +1,9 @@
+# What a tween costs per frame on hxcpp, by how it writes the value. Run tools/.tween-bench/TweenBench.exe after.
+-cp src
+-cp tools
+-lib lime
+-lib emitter
+-D graphaxe_generated_project_runtime
+-D HXCPP_M64
+-main TweenBench
+-cpp tools/.tween-bench

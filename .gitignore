@@ -58,3 +58,4 @@ Thumbs.db
 
 # Profiler zone benchmark build output
 /tools/.profile-zone-bench/
+/tools/.tween-bench/

@@ -41,6 +41,9 @@ class TweenPropertyBinding
 	private var propertyHint:Int = HINT_STANDARD;
 	private var propertyId:Int;
 	private var startValueValid:Bool = false;
+	/** The target as the type its property id needs, resolved once in `reset` so a frame writes without a checked cast. */
+	private var displayTarget:DisplayObject;
+	private var spriteTarget:Sprite;
 
 	public function new(property:String, propertyId:Int, startValue:Float, endValue:Float)
 	{
@@ -73,6 +76,8 @@ class TweenPropertyBinding
 		this.property = normalizedProperty;
 		propertyId = resolvePropertyId(target, normalizedProperty);
 		propertyHint = resolvePropertyHint(property, normalizedProperty);
+		displayTarget = propertyId != PROPERTY_DYNAMIC ? cast(target, DisplayObject) : null;
+		spriteTarget = propertyId >= PROPERTY_FOCAL_LENGTH ? cast(target, Sprite) : null;
 		startValue = 0.0;
 		startValueValid = false;
 		this.endValue = endValue;
@@ -95,8 +100,46 @@ class TweenPropertyBinding
 			startValueValid = true;
 		}
 
-		var value = interpolateValue(startValue, endValue, ratio, roundToInt);
-		writeValue(target, propertyId, property, value);
+		var value = propertyHint == HINT_STANDARD ? (roundToInt ? Math.round(startValue + (endValue - startValue) * ratio) : startValue
+			+ (endValue - startValue) * ratio) : interpolateValue(startValue, endValue, ratio, roundToInt);
+		if (propertyId == PROPERTY_DYNAMIC) writeValue(target, propertyId, property, value);
+		else writeTyped(value);
+	}
+
+	/** Lets go of the target, so a pooled binding keeps nothing alive. */
+	public function release():Void
+	{
+		displayTarget = null;
+		spriteTarget = null;
+	}
+
+	private function writeTyped(value:Float):Void
+	{
+		var display = displayTarget;
+		switch (propertyId)
+		{
+			case PROPERTY_ALPHA: display.alpha = value;
+			case PROPERTY_HEIGHT: display.height = value;
+			case PROPERTY_PIVOT_X: display.pivotX = value;
+			case PROPERTY_PIVOT_Y: display.pivotY = value;
+			case PROPERTY_ROTATION: display.rotation = value;
+			case PROPERTY_SCALE: display.scale = value;
+			case PROPERTY_SCALE_X: display.scaleX = value;
+			case PROPERTY_SCALE_Y: display.scaleY = value;
+			case PROPERTY_SKEW_X: display.skewX = value;
+			case PROPERTY_SKEW_Y: display.skewY = value;
+			case PROPERTY_WIDTH: display.width = value;
+			case PROPERTY_X: display.x = value;
+			case PROPERTY_Y: display.y = value;
+			case PROPERTY_FOCAL_LENGTH: spriteTarget.focalLength = value;
+			case PROPERTY_PIVOT_Z: spriteTarget.pivotZ = value;
+			case PROPERTY_ROTATION_X: spriteTarget.rotationX = value;
+			case PROPERTY_ROTATION_Y: spriteTarget.rotationY = value;
+			case PROPERTY_ROTATION_Z: spriteTarget.rotationZ = value;
+			case PROPERTY_SCALE_Z: spriteTarget.scaleZ = value;
+			case PROPERTY_Z: spriteTarget.z = value;
+			default:
+		}
 	}
 
 	private function interpolateValue(startValue:Float, endValue:Float, ratio:Float, roundToInt:Bool):Float

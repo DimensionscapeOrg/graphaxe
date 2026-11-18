@@ -21,6 +21,8 @@ class Juggler implements IAdvanceable
 	private var objectIndices:ObjectMap<IAdvanceable, Int> = new ObjectMap();
 	private var idObjects:IntMap<IAdvanceable> = new IntMap();
 	private var objects:Array<IAdvanceable> = [];
+	/** Each object as a `MotionTask`, or `null`, at the same index: resolved on add so a frame does no type check. */
+	private var tasks:Array<MotionTask> = [];
 
 	/** Total time advanced through this juggler in seconds. */
 	public var elapsedTime(default, null):Float = 0.0;
@@ -89,6 +91,7 @@ class Juggler implements IAdvanceable
 		if (advancing > 0)
 		{
 			objects[index] = null;
+			tasks[index] = null;
 			needsCompaction = true;
 		}
 		else
@@ -192,13 +195,18 @@ class Juggler implements IAdvanceable
 			if (advancing > 0)
 			{
 				objects[index] = null;
+				tasks[index] = null;
 				needsCompaction = true;
 			}
 
 			notifyRemovedFromJuggler(object);
 		}
 
-		if (advancing == 0) objects.resize(0);
+		if (advancing == 0)
+		{
+			objects.resize(0);
+			tasks.resize(0);
+		}
 	}
 
 	/**
@@ -393,7 +401,7 @@ class Juggler implements IAdvanceable
 				var object = objects[index];
 				if (object == null) continue;
 
-				var motionTask = Std.downcast(object, MotionTask);
+				var motionTask = tasks[index];
 				if (motionTask != null)
 				{
 					if (!motionTask.__advanceManaged(time))
@@ -440,6 +448,7 @@ class Juggler implements IAdvanceable
 		objectIDs.set(object, objectID);
 		idObjects.set(objectID, object);
 		objects.push(object);
+		tasks.push(motionTask);
 		activeObjectCount++;
 		attachRemoveListener(object);
 		return objectID;
@@ -491,10 +500,12 @@ class Juggler implements IAdvanceable
 		{
 			var lastObject = objects[lastIndex];
 			objects[index] = lastObject;
+			tasks[index] = tasks[lastIndex];
 			if (lastObject != null) objectIndices.set(lastObject, index);
 		}
 
 		objects.pop();
+		tasks.pop();
 	}
 
 	private inline function compactObjects():Void
@@ -506,12 +517,17 @@ class Juggler implements IAdvanceable
 		{
 			var object = objects[readIndex++];
 			if (object == null) continue;
-			if (writeIndex != readIndex - 1) objects[writeIndex] = object;
+			if (writeIndex != readIndex - 1)
+			{
+				objects[writeIndex] = object;
+				tasks[writeIndex] = tasks[readIndex - 1];
+			}
 			objectIndices.set(object, writeIndex);
 			writeIndex++;
 		}
 
 		objects.resize(writeIndex);
+		tasks.resize(writeIndex);
 		needsCompaction = false;
 	}
 
@@ -540,6 +556,7 @@ class Juggler implements IAdvanceable
 
 		unregisterObject(object, objectID);
 		objects[index] = null;
+		tasks[index] = null;
 		needsCompaction = true;
 		notifyRemovedFromJuggler(object);
 		chainNextTweenIfReady(object, objectID);
