@@ -22,4 +22,10 @@ enum abstract UncaughtErrorPhase(String) from String to String
 	public static inline final CONTEXT_RESTORE:UncaughtErrorPhase = "contextRestore";
 	/** Error while abandoning resources after host graphics loss. */
 	public static inline final CONTEXT_LOSS:UncaughtErrorPhase = "contextLoss";
+
+	/**
+		Error thrown by host code outside the runtime's own phases (a `haxe.Timer` callback, a Lime event the runtime
+		doesn't route), caught where the host's event loop would otherwise let it go unreported.
+	**/
+	public static inline final HOST:UncaughtErrorPhase = "host";
 }

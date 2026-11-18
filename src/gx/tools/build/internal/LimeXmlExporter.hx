@@ -64,6 +64,17 @@ class LimeXmlExporter
 		lines.push("\t" + emptyElement("source", [attr("path", resolveExportPath(resolved, ResolvedProject.GENERATED_SOURCE_PATH, projectFileDirectory))]));
 		lines.push("");
 
+		// Defines before the haxelibs: lime reads a project top to bottom, so a library's include.xml only sees the
+		// defines written above it (lime's `windows software-gl` section, which puts Mesa beside the executable, never
+		// fired while they came after)
+		for (define in resolved.defines)
+		{
+			lines.push("\t" + emptyElement("define", withCondition([
+				attr("name", define.name),
+				attr("value", define.value)
+			], define.condition)));
+		}
+
 		for (library in resolved.libraries)
 		{
 			lines.push("\t" + emptyElement("haxelib", withCondition([
@@ -79,14 +90,6 @@ class LimeXmlExporter
 				attr("name", flag.name),
 				attr("value", flag.value)
 			], flag.condition)));
-		}
-
-		for (define in resolved.defines)
-		{
-			lines.push("\t" + emptyElement("define", withCondition([
-				attr("name", define.name),
-				attr("value", define.value)
-			], define.condition)));
 		}
 
 		for (library in resolved.nativeLibraries)
