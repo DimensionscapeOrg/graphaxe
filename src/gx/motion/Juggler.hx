@@ -17,6 +17,10 @@ import gx.utils.Stack;
  *
  * Adding, removing and finding a task hash nothing: each task keeps its place in the juggler, and its handle is a
  * slot and a generation.
+ *
+ * A juggler is itself advanceable, so a part of a screen owns one of its own, added to the screen's: the part's
+ * tasks are then stopped together with `purge()`, paused or slowed with `timeScale`, and leave with the part when
+ * its juggler is removed, with no numbering of groups.
  */
 class Juggler implements IAdvanceable
 {
@@ -115,6 +119,19 @@ class Juggler implements IAdvanceable
 	}
 
 	/**
+	 * A juggler of its own for a part of whatever this one runs, added here: its tasks stop together with `purge()`,
+	 * pause or slow with its `timeScale`, and leave with it when it is removed.
+	 *
+	 * @return The new juggler, running inside this one.
+	 */
+	public function child():Juggler
+	{
+		var juggler = new Juggler();
+		add(juggler);
+		return juggler;
+	}
+
+	/**
 	 * Starts a tween. Give it its properties: `juggler.tween(card, 0.5, Ease.QUAD_OUT).to(ALPHA, 1).to(X, 200)`.
 	 *
 	 * @param target What it animates; `null` for a tween that only gives its `progress` to `onUpdate`.
@@ -186,16 +203,6 @@ class Juggler implements IAdvanceable
 		var task = find(handle);
 		if (task != null) release(task, true);
 		return MotionHandle.NONE;
-	}
-
-	/** Stops every task tagged `tag`. */
-	public function removeTagged(tag:Int):Void
-	{
-		for (index in 0...used)
-		{
-			var task = tasks[index];
-			if (task != null && task.tag == tag) release(task, true);
-		}
 	}
 
 	/** Stops every tween animating `target`. */

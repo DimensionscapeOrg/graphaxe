@@ -51,7 +51,7 @@ class Tween extends MotionTask
 	private var customCurve:Float->Float;
 
 	private var startCallback:Void->Void;
-	private var updateCallback:Void->Void;
+	private var updateCallback:Tween->Void;
 	private var repeatCallback:Void->Void;
 	private var completeCallback:Void->Void;
 
@@ -95,8 +95,8 @@ class Tween extends MotionTask
 		repeatCountValue = 1;
 		repeatDelayTime = 0.0;
 		repeatReverseDelayTime = 0.0;
-		tag = 0;
-		startCallback = updateCallback = repeatCallback = completeCallback = null;
+		startCallback = repeatCallback = completeCallback = null;
+		updateCallback = null;
 		bindingCount = 0;
 		return this;
 	}
@@ -232,13 +232,6 @@ class Tween extends MotionTask
 		return this;
 	}
 
-	/** Gives this tween a tag, for {@link gx.motion.Juggler.removeTagged}. */
-	public function tagged(value:Int):Tween
-	{
-		tag = value;
-		return this;
-	}
-
 	/** Starts `tween` when this one completes. */
 	public function chain(tween:Tween):Tween
 	{
@@ -260,8 +253,8 @@ class Tween extends MotionTask
 		return this;
 	}
 
-	/** Called after each frame's values are written; read `progress` or `value()` in it. */
-	public function onUpdate(callback:Void->Void):Tween
+	/** Called with the tween after each frame's values are written: read its `progress`, or `value(from, to)`. */
+	public function onUpdate(callback:Tween->Void):Tween
 	{
 		updateCallback = callback;
 		return this;
@@ -313,7 +306,7 @@ class Tween extends MotionTask
 			pausedValue = false;
 			currentTime = duration;
 			applyBindings(1.0);
-			call(updateCallback);
+			if (updateCallback != null) updateCallback(this);
 			finish();
 		}
 
@@ -362,7 +355,7 @@ class Tween extends MotionTask
 			{
 				var ratio = currentTime / duration;
 				applyBindings(ratio > 1.0 ? 1.0 : ratio);
-				call(updateCallback);
+				if (updateCallback != null) updateCallback(this);
 			}
 
 			if (previousTime < duration && currentTime >= duration)

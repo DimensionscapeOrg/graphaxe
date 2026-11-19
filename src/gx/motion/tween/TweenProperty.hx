@@ -35,6 +35,11 @@ enum abstract TweenProperty(Int) from Int to Int
 	var PIVOT_Z = 19;
 	var FOCAL_LENGTH = 20;
 
+	// A sound's.
+	var VOLUME = 21;
+	var PITCH = 22;
+	var PAN = 23;
+
 	/** The first id free for a type's own properties. */
 	var FIRST_CUSTOM = 1000;
 }

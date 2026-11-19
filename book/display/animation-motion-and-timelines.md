@@ -173,8 +173,21 @@ nothing once it has gone, and returns `MotionHandle.NONE` to clear the field it 
 fade = juggler.stop(fade);
 ```
 
-`tagged(n)` and `removeTagged(n)` stop a group at once; `removeTweens(target)` stops everything
-moving one object. A tween made with `new` is never pooled.
+`removeTweens(target)` stops everything moving one object. A tween made with `new` is never pooled.
+
+## Ownership
+
+A juggler is itself advanceable, so a part of a screen (a list row, a menu, a card) owns a juggler of its
+own, added to the screen's. Everything the part starts goes there: `purge()` stops all of it and
+nothing of anyone else's, `timeScale` pauses or slows just that part, and removing the part's juggler
+from the screen's takes its tasks with it. Groups are structure, not numbers to keep apart.
+
+```haxe
+var rowMotion = screenMotion.child();
+rowMotion.tween(row, 0.2, Ease.QUAD_OUT).to(X, 90);
+// The row leaves the list:
+rowMotion.purge();
+```
 
 ## Scheduler Sequences
 

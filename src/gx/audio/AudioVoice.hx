@@ -5,7 +5,7 @@ import gx.audio._internal.AudioVoiceHandle;
 /**
  * Spatially aware playback instance returned by {@link AudioEngine}.
  */
-class AudioVoice extends SoundChannel
+class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 {
 	/** Mixer group controlling this voice. */
 	public var group(get, set):AudioGroup;
@@ -522,5 +522,29 @@ class AudioVoice extends SoundChannel
 	private inline function __getEngineIndex():Int
 	{
 		return engineIndex;
+	}
+
+	/** `VOLUME`, `PITCH` or `PAN`; see {@link gx.motion.tween.Tweenable}. */
+	public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
+	{
+		return switch (property)
+		{
+			case VOLUME: volume;
+			case PITCH: pitch;
+			case PAN: pan;
+			default: 0.0;
+		}
+	}
+
+	/** Sets `VOLUME`, `PITCH` or `PAN`; see {@link gx.motion.tween.Tweenable}. */
+	public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
+	{
+		switch (property)
+		{
+			case VOLUME: volume = value;
+			case PITCH: pitch = value;
+			case PAN: pan = value;
+			default:
+		}
 	}
 }

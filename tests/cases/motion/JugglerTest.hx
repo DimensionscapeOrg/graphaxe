@@ -46,25 +46,43 @@ class JugglerTest extends Test
 		Assert.same([0, 1, 2, 0, 1, 2], seen);
 	}
 
-	public function testStopByHandleAndByTag():Void
+	public function testStopByHandle():Void
 	{
 		var juggler = new Juggler();
 		var a = new TestTarget();
-		var b = new TestTarget();
-		var c = new TestTarget();
 		var handle = juggler.tween(a, 1.0).to(TestTarget.VALUE, 1.0).handle;
-		juggler.tween(b, 1.0).to(TestTarget.VALUE, 1.0).tagged(7);
-		juggler.delayCall(0.5, () -> c.value = 1.0).tagged(7);
 		juggler.advanceTime(0.25);
-
 		juggler.stop(handle);
-		juggler.removeTagged(7);
 		juggler.advanceTime(1.0);
-
 		Assert.floatEquals(0.25, a.value);
-		Assert.floatEquals(0.25, b.value);
-		Assert.floatEquals(0.0, c.value);
 		Assert.isTrue(juggler.isEmpty);
+	}
+
+	public function testAPartsOwnJugglerStopsAndPausesItsTasksTogether():Void
+	{
+		var screen = new Juggler();
+		var part = screen.child();
+		Assert.isTrue(screen.contains(part));
+		var mine = new TestTarget();
+		var theirs = new TestTarget();
+		var called = 0;
+		part.tween(mine, 1.0).to(TestTarget.VALUE, 1.0);
+		part.delayCall(0.5, () -> called++);
+		screen.tween(theirs, 1.0).to(TestTarget.VALUE, 1.0);
+
+		screen.advanceTime(0.25);
+		part.timeScale = 0.0; // the part paused, the screen not
+		screen.advanceTime(0.25);
+		Assert.floatEquals(0.25, mine.value);
+		Assert.floatEquals(0.5, theirs.value);
+
+		part.purge(); // every task of the part, and nothing else
+		part.timeScale = 1.0;
+		screen.advanceTime(0.5);
+		Assert.floatEquals(0.25, mine.value);
+		Assert.equals(0, called);
+		Assert.floatEquals(1.0, theirs.value);
+		Assert.isTrue(part.isEmpty);
 	}
 
 	public function testRemoveTweensStopsOnlyThatTarget():Void
@@ -129,8 +147,7 @@ class JugglerTest extends Test
 		var target = new TestTarget();
 		var completes = 0;
 		var updates = 0;
-		var tween:Tween = null;
-		tween = juggler.tween(target, 1.0).to(TestTarget.VALUE, 10.0).onUpdate(function()
+		juggler.tween(target, 1.0).to(TestTarget.VALUE, 10.0).onUpdate(function(tween)
 		{
 			updates++;
 			if (tween.progress > 0.2 && !tween.finished) tween.stop(true);
@@ -148,8 +165,7 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var seen = 0.0;
-		var tween:Tween = null;
-		tween = juggler.tween(null, 2.0).onUpdate(() -> seen = tween.value(100.0, 200.0));
+		juggler.tween(null, 2.0).onUpdate(tween -> seen = tween.value(100.0, 200.0));
 		juggler.advanceTime(0.5);
 		Assert.floatEquals(125.0, seen);
 	}

@@ -41,14 +41,6 @@ class DelayedCall extends MotionTask
 		totalTime = Math.max(delay, 0.0001);
 		currentTime = 0.0;
 		this.repeatCount = repeatCount < 0 ? 0 : repeatCount;
-		tag = 0;
-		return this;
-	}
-
-	/** Gives this call a tag, for {@link Juggler.removeTagged}. */
-	public function tagged(value:Int):DelayedCall
-	{
-		tag = value;
 		return this;
 	}
 
@@ -79,7 +71,6 @@ class DelayedCall extends MotionTask
 		currentTime = 0.0;
 		repeatCount = 1;
 		totalTime = 0.0001;
-		tag = 0;
 		pool.push(this);
 	}
 

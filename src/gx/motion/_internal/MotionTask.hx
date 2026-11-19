@@ -31,9 +31,6 @@ class MotionTask implements IAdvanceable
 	@:allow(gx.motion.Juggler)
 	private var cancelled:Bool = false;
 
-	/** A number the caller groups tasks by, for {@link Juggler.removeTagged}; `0` is none. */
-	public var tag:Int = 0;
-
 	/** This task's handle while a juggler runs it; `NONE` otherwise. Keep this, not the task, to stop it later. */
 	public var handle(get, never):MotionHandle;
 
