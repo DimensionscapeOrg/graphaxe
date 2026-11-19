@@ -34,6 +34,17 @@ enum abstract Ease(Int) to Int
 	var EASE_IN_OUT_BOUNCE = 15;
 	var EASE_OUT_IN_BOUNCE = 16;
 
+	// Flixel's spellings of the same curves.
+	var CUBE_IN = 1;
+	var CUBE_OUT = 2;
+	var CUBE_IN_OUT = 3;
+	var BACK_IN = 5;
+	var BACK_OUT = 6;
+	var BACK_IN_OUT = 7;
+	var BOUNCE_IN = 13;
+	var BOUNCE_OUT = 14;
+	var BOUNCE_IN_OUT = 15;
+
 	// Flixel's curves (FlxEase) that Starling has no formula for.
 	var QUAD_IN = 17;
 	var QUAD_OUT = 18;

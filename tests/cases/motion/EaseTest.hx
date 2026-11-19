@@ -35,6 +35,14 @@ class EaseTest extends Test
 		}
 	}
 
+	public function testFlixelSpellingsAreTheSameCurves():Void
+	{
+		Assert.equals(Transitions.getEase("backIn"), Ease.BACK_IN);
+		Assert.equals(Transitions.getEase("cubeInOut"), Ease.CUBE_IN_OUT);
+		Assert.equals(Transitions.getEase("bounceOut"), Ease.BOUNCE_OUT);
+		Assert.equals(Ease.EASE_OUT_BACK, Ease.BACK_OUT);
+	}
+
 	public function testGetTransitionStillGivesAFunction():Void
 	{
 		var func = Transitions.getTransition("sineInOut");
