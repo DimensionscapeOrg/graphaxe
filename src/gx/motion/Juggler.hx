@@ -1,575 +1,413 @@
 package gx.motion;
 
-import haxe.ds.IntMap;
-import haxe.ds.ObjectMap;
 import gx.errors.ArgumentError;
-import gx.events.Event;
-import gx.events.EventDispatcher;
+import gx.errors.StateError;
 import gx.motion._internal.MotionTask;
+import gx.motion.tween.Ease;
 import gx.motion.tween.Tween;
+import gx.motion.tween.Tweenable;
+import gx.utils.Stack;
 
 /**
- * Time manager for tweens, delayed calls, and other {@link IAdvanceable} objects.
+ * Runs tweens, delayed calls and other {@link IAdvanceable} objects on one clock.
+ *
+ * Tasks run in the order they were added, so where two tweens write one property the later one wins. A tween or call
+ * made here ({@link tween}, {@link delayCall}) is pooled: once it finishes or is removed the juggler takes it back,
+ * so keep its {@link MotionHandle}, not the object, to stop it later. One made with `new` is never pooled.
+ *
+ * Adding, removing and finding a task hash nothing: each task keeps its place in the juggler, and its handle is a
+ * slot and a generation.
  */
 class Juggler implements IAdvanceable
 {
-	private var advancing:Int = 0;
-	private var needsCompaction:Bool = false;
-	private var nextObjectID:Int = 1;
-	private var activeObjectCount:Int = 0;
-	private var objectIDs:ObjectMap<IAdvanceable, Int> = new ObjectMap();
-	private var objectIndices:ObjectMap<IAdvanceable, Int> = new ObjectMap();
-	private var idObjects:IntMap<IAdvanceable> = new IntMap();
-	private var objects:Array<IAdvanceable> = [];
-	/** Each object as a `MotionTask`, or `null`, at the same index: resolved on add so a frame does no type check. */
-	private var tasks:Array<MotionTask> = [];
-
-	/** Total time advanced through this juggler in seconds. */
+	/** Total time advanced through this juggler in seconds, before `timeScale`. */
 	public var elapsedTime(default, null):Float = 0.0;
-	/** Multiplier applied to all incoming time deltas. */
+	/** Multiplies every time delta this juggler advances by. */
 	public var timeScale:Float = 1.0;
-	/** Returns `true` when no objects are currently managed. */
+	/** `true` while nothing is running. */
 	public var isEmpty(get, never):Bool;
+	/** How many objects are running. */
+	public var count(default, null):Int = 0;
+
+	/** Everything running, in the order added; `null` where something was removed, until compacted. */
+	private var objects:Array<IAdvanceable> = [];
+	/** Each of `objects` as a `MotionTask`, or `null` for another kind of object: resolved on add. */
+	private var tasks:Array<MotionTask> = [];
+	/** How much of `objects` and `tasks` is in use. The arrays never shrink, so a juggler that churns reallocates nothing. */
+	private var used:Int = 0;
+	private var needsCompaction:Bool = false;
+	private var advancing:Int = 0;
+
+	/** Handle slots: the task in each, the slot's generation, and the free ones. */
+	private var slots:Array<MotionTask> = [];
+	private var generations:Array<Int> = [];
+	/**
+	 * Free slots, a ring reused oldest first, so a slot's generation comes round only after every other free slot
+	 * has been used as often: reusing the last one freed, a screen starting one tween a frame would wrap one slot's
+	 * generation in nine minutes and an old handle could stop someone else's tween. Never popped, since hxcpp shrinks
+	 * an array a pop leaves under a quarter full.
+	 */
+	private var freeSlots:Array<Int> = [];
+	private var freeHead:Int = 0;
+	private var freeCount:Int = 0;
+
+	/** Pooled tasks let go during an advance, recycled once it ends. */
+	private var retired:Stack<MotionTask> = new Stack();
 
 	/** Creates an empty juggler. */
 	public function new() {}
 
 	/**
-	 * Adds an advanceable object to the juggler.
+	 * Starts running an object. Adding one already running does nothing.
 	 *
-	 * @param object The object to add.
-	 * @return A stable juggler id for the object, or `0` when it could not be added.
+	 * @param object The object.
+	 * @throws ArgumentError When `object` is `null`.
+	 * @throws StateError When it is a task another juggler is running.
 	 */
-	public function add(object:IAdvanceable):Int
+	public function add(object:IAdvanceable):Void
 	{
-		var objectID = addWithID(object, nextObjectID);
-		if (objectID != 0) nextObjectID++;
-		return objectID;
+		if (object == null) throw new ArgumentError("object must not be null");
+
+		var task:MotionTask = Std.downcast(object, MotionTask);
+		if (task != null)
+		{
+			addTask(task);
+			return;
+		}
+
+		if (indexOfObject(object) >= 0) return;
+		append(object, null);
+		count++;
 	}
 
 	/**
-	 * Returns `true` when the object is currently managed by this juggler.
+	 * Stops running an object. A pooled task goes back to its pool.
 	 *
-	 * @param object The object to test.
-	 * @return Whether the object is present.
+	 * @param object The object.
+	 * @return `false` when this juggler wasn't running it.
 	 */
+	public function remove(object:IAdvanceable):Bool
+	{
+		if (object == null) return false;
+
+		var task:MotionTask = Std.downcast(object, MotionTask);
+		if (task != null)
+		{
+			if (task.juggler != this) return false;
+			release(task, true);
+			return true;
+		}
+
+		var index = indexOfObject(object);
+		if (index < 0) return false;
+		objects[index] = null;
+		needsCompaction = true;
+		count--;
+		return true;
+	}
+
+	/** `true` while this juggler runs the object. */
 	public function contains(object:IAdvanceable):Bool
 	{
-		return object != null && objectIndices.exists(object);
+		if (object == null) return false;
+		var task:MotionTask = Std.downcast(object, MotionTask);
+		return task != null ? task.juggler == this : indexOfObject(object) >= 0;
 	}
 
 	/**
-	 * Returns the juggler id assigned to an object.
+	 * Starts a tween. Give it its properties: `juggler.tween(card, 0.5, Ease.QUAD_OUT).to(ALPHA, 1).to(X, 200)`.
 	 *
-	 * @param object The object to query.
-	 * @return The object id, or `0` when the object is not managed.
+	 * @param target What it animates; `null` for a tween that only gives its `progress` to `onUpdate`.
+	 * @param duration Seconds.
+	 * @param ease The curve.
+	 * @return The tween, pooled: keep its `handle` to stop it later.
 	 */
-	public function getID(object:IAdvanceable):Int
+	public function tween(target:Tweenable, duration:Float, ease:Ease = Ease.LINEAR):Tween
 	{
-		if (object == null) return 0;
-		var objectID:Null<Int> = objectIDs.get(object);
-		return objectID != null ? objectID : 0;
-	}
-
-	/**
-	 * Removes an object from the juggler.
-	 *
-	 * @param object The object to remove.
-	 * @return The removed object id, or `0` when the object was not managed.
-	 */
-	public function remove(object:IAdvanceable):Int
-	{
-		if (object == null) return 0;
-
-		var index:Null<Int> = objectIndices.get(object);
-		var objectID:Null<Int> = objectIDs.get(object);
-		if (index == null || objectID == null) return 0;
-
-		unregisterObject(object, objectID);
-		markCancelled(object);
-
-		if (advancing > 0)
-		{
-			objects[index] = null;
-			tasks[index] = null;
-			needsCompaction = true;
-		}
-		else
-		{
-			removeAt(index);
-		}
-
-		notifyRemovedFromJuggler(object);
-		return objectID;
-	}
-
-	/**
-	 * Removes an object by its juggler id.
-	 *
-	 * @param objectID The id returned from {@link add}.
-	 * @return The removed object id, or `0` when no matching object exists.
-	 */
-	public function removeByID(objectID:Int):Int
-	{
-		var object = idObjects.get(objectID);
-		return object != null ? remove(object) : 0;
-	}
-
-	/** Removes all tweens targeting the supplied object. */
-	public function removeTweens(target:Dynamic):Void
-	{
-		if (target == null || activeObjectCount == 0) return;
-
-		var index = objects.length - 1;
-		while (index >= 0)
-		{
-			var tween:Tween = Std.downcast(objects[index], Tween);
-			if (tween != null && tween.target == target)
-			{
-				remove(tween);
-			}
-
-			index--;
-		}
-	}
-
-	/** Removes all delayed calls using the supplied callback. */
-	public function removeDelayedCalls(callback:Dynamic):Void
-	{
-		if (callback == null || activeObjectCount == 0) return;
-
-		var index = objects.length - 1;
-		while (index >= 0)
-		{
-			var delayedCall:DelayedCall = Std.downcast(objects[index], DelayedCall);
-			if (delayedCall != null && delayedCall.callback == callback)
-			{
-				remove(delayedCall);
-			}
-
-			index--;
-		}
-	}
-
-	/** Returns `true` when any tween currently targets the supplied object. */
-	public function containsTweens(target:Dynamic):Bool
-	{
-		if (target == null || activeObjectCount == 0) return false;
-
-		for (object in objects)
-		{
-			var tween:Tween = Std.downcast(object, Tween);
-			if (tween != null && tween.target == target) return true;
-		}
-
-		return false;
-	}
-
-	/** Returns `true` when any delayed call uses the supplied callback. */
-	public function containsDelayedCalls(callback:Dynamic):Bool
-	{
-		if (callback == null || activeObjectCount == 0) return false;
-
-		for (object in objects)
-		{
-			var delayedCall:DelayedCall = Std.downcast(object, DelayedCall);
-			if (delayedCall != null && delayedCall.callback == callback) return true;
-		}
-
-		return false;
-	}
-
-	/** Removes every managed object from the juggler. */
-	public function purge():Void
-	{
-		for (index in 0...objects.length)
-		{
-			var object = objects[index];
-			if (object == null) continue;
-
-			var objectID:Null<Int> = objectIDs.get(object);
-			if (objectID == null) continue;
-
-			unregisterObject(object, objectID);
-			markCancelled(object);
-			if (advancing > 0)
-			{
-				objects[index] = null;
-				tasks[index] = null;
-				needsCompaction = true;
-			}
-
-			notifyRemovedFromJuggler(object);
-		}
-
-		if (advancing == 0)
-		{
-			objects.resize(0);
-			tasks.resize(0);
-		}
-	}
-
-	/**
-	 * Creates and schedules a one-shot delayed callback.
-	 *
-	 * @param callback Callback to invoke.
-	 * @param delay Delay in seconds.
-	 * @param args Optional callback arguments.
-	 * @return The scheduled delayed call.
-	 * @throws ArgumentError When `callback` is `null`.
-	 */
-	public function delayCall(callback:Dynamic, delay:Float, ?args:Array<Dynamic>):DelayedCall
-	{
-		if (callback == null) throw new ArgumentError("callback must not be null");
-
-		var delayedCall = DelayedCall.fromPool(callback, delay, args);
-		add(delayedCall);
-		return delayedCall;
-	}
-
-	/**
-	 * Creates and schedules a repeating delayed callback.
-	 *
-	 * @param callback Callback to invoke.
-	 * @param interval Interval in seconds.
-	 * @param repeatCount Number of repeats, or `0` for infinite repetition.
-	 * @param args Optional callback arguments.
-	 * @return The scheduled delayed call.
-	 * @throws ArgumentError When `callback` is `null`.
-	 */
-	public function repeatCall(callback:Dynamic, interval:Float, repeatCount:Int = 0, ?args:Array<Dynamic>):DelayedCall
-	{
-		if (callback == null) throw new ArgumentError("callback must not be null");
-
-		var delayedCall = DelayedCall.fromPool(callback, interval, args);
-		delayedCall.repeatCount = repeatCount;
-		add(delayedCall);
-		return delayedCall;
-	}
-
-	/** Alias for {@link delayCall}. */
-	public inline function timeout(callback:Dynamic, delay:Float, ?args:Array<Dynamic>):DelayedCall
-	{
-		return delayCall(callback, delay, args);
-	}
-
-	/** Alias for {@link repeatCall}. */
-	public inline function interval(callback:Dynamic, interval:Float, repeatCount:Int = 0, ?args:Array<Dynamic>):DelayedCall
-	{
-		return repeatCall(callback, interval, repeatCount, args);
-	}
-
-	/** Alias for {@link repeatCall}. */
-	public inline function every(callback:Dynamic, interval:Float, repeatCount:Int = 0, ?args:Array<Dynamic>):DelayedCall
-	{
-		return repeatCall(callback, interval, repeatCount, args);
-	}
-
-	/**
-	 * Creates and schedules a tween.
-	 *
-	 * @param target The tween target.
-	 * @param duration Tween duration in seconds.
-	 * @param transition Transition name or easing function.
-	 * @return The scheduled tween.
-	 * @throws ArgumentError When `target` is `null`.
-	 */
-	public function animate(target:Dynamic, duration:Float, ?transition:Dynamic):Tween
-	{
-		if (target == null) throw new ArgumentError("target must not be null");
-
-		var tween = Tween.fromPool(target, duration, transition);
-		add(tween);
+		var tween = Tween.fromPool(target, duration, ease);
+		addTask(tween);
 		return tween;
 	}
 
 	/**
-	 * Creates, schedules, and configures a tween.
+	 * Calls `callback` once after `delay` seconds.
 	 *
-	 * @param target The tween target.
-	 * @param duration Tween duration in seconds.
-	 * @param properties Property/configuration object.
-	 * @param transition Transition name or easing function.
-	 * @return The scheduled tween.
-	 * @throws ArgumentError When `target` is `null`.
+	 * @param delay Seconds.
+	 * @param callback What to call.
+	 * @return The call, pooled: keep its `handle` to stop it later.
 	 */
-	public function tween(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
+	public function delayCall(delay:Float, callback:Void->Void):DelayedCall
 	{
-		if (target == null) throw new ArgumentError("target must not be null");
-
-		var tween = animate(target, duration, transition);
-		return tween.configure(properties);
-	}
-
-	/** Alias for {@link tween}. */
-	public inline function to(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
-	{
-		return tween(target, duration, properties, transition);
+		if (callback == null) throw new ArgumentError("callback must not be null");
+		var call = DelayedCall.fromPool(callback, delay, 1);
+		addTask(call);
+		return call;
 	}
 
 	/**
-	 * Creates a tween that starts from the supplied values.
+	 * Calls `callback` every `interval` seconds.
 	 *
-	 * @param target The tween target.
-	 * @param duration Tween duration in seconds.
-	 * @param properties Starting property values.
-	 * @param transition Transition name or easing function.
-	 * @return The scheduled tween.
-	 * @throws ArgumentError When `target` is `null`.
+	 * @param interval Seconds between calls.
+	 * @param callback What to call.
+	 * @param repeatCount How many calls; `0` for ever.
+	 * @return The call, pooled: keep its `handle` to stop it later.
 	 */
-	public function from(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
+	public function repeatCall(interval:Float, callback:Void->Void, repeatCount:Int = 0):DelayedCall
 	{
-		if (target == null) throw new ArgumentError("target must not be null");
-
-		var tween = animate(target, duration, transition);
-		return tween.startAt(properties);
+		if (callback == null) throw new ArgumentError("callback must not be null");
+		var call = DelayedCall.fromPool(callback, interval, repeatCount);
+		addTask(call);
+		return call;
 	}
 
-	/** Stops and removes all tweens targeting the supplied object. */
-	public function stopTweens(target:Dynamic, complete:Bool = false):Void
+	/** The task a handle names, or `null` once it has gone. */
+	public function find(handle:MotionHandle):MotionTask
 	{
-		if (target == null || activeObjectCount == 0) return;
-
-		var index = objects.length - 1;
-		while (index >= 0)
-		{
-			var tween:Tween = Std.downcast(objects[index], Tween);
-			if (tween != null && tween.target == target)
-			{
-				if (complete) tween.stop(true);
-				else remove(tween);
-			}
-
-			index--;
-		}
+		if (handle == MotionHandle.NONE) return null;
+		var slot = handle.slot;
+		if (slot >= slots.length || generations[slot] != handle.generation) return null;
+		return slots[slot];
 	}
 
-	/** Alias for {@link stopTweens}. */
-	public inline function killTweens(target:Dynamic, complete:Bool = false):Void
+	/** `true` while the task a handle names is running. */
+	public inline function isActive(handle:MotionHandle):Bool
 	{
-		stopTweens(target, complete);
-	}
-
-	/** Pauses all tweens targeting the supplied object. */
-	public function pauseTweens(target:Dynamic):Void
-	{
-		if (target == null || activeObjectCount == 0) return;
-
-		for (object in objects)
-		{
-			var tween:Tween = Std.downcast(object, Tween);
-			if (tween != null && tween.target == target)
-			{
-				tween.pause();
-			}
-		}
-	}
-
-	/** Resumes all tweens targeting the supplied object. */
-	public function resumeTweens(target:Dynamic):Void
-	{
-		if (target == null || activeObjectCount == 0) return;
-
-		for (object in objects)
-		{
-			var tween:Tween = Std.downcast(object, Tween);
-			if (tween != null && tween.target == target)
-			{
-				tween.resume();
-			}
-		}
+		return find(handle) != null;
 	}
 
 	/**
-	 * Advances all managed objects by a time delta.
+	 * Stops the task a handle names. A stale handle stops nothing.
 	 *
-	 * @param time Seconds to advance.
+	 * @param handle The task's handle.
+	 * @return `MotionHandle.NONE`, to clear the field the handle was kept in: `fade = juggler.stop(fade)`.
+	 */
+	public function stop(handle:MotionHandle):MotionHandle
+	{
+		var task = find(handle);
+		if (task != null) release(task, true);
+		return MotionHandle.NONE;
+	}
+
+	/** Stops every task tagged `tag`. */
+	public function removeTagged(tag:Int):Void
+	{
+		for (index in 0...used)
+		{
+			var task = tasks[index];
+			if (task != null && task.tag == tag) release(task, true);
+		}
+	}
+
+	/** Stops every tween animating `target`. */
+	public function removeTweens(target:Tweenable):Void
+	{
+		if (target == null) return;
+		for (index in 0...used)
+		{
+			var task = tasks[index];
+			if (task != null && task.__target() == target) release(task, true);
+		}
+	}
+
+	/** `true` while a tween animates `target`. */
+	public function containsTweens(target:Tweenable):Bool
+	{
+		if (target == null) return false;
+		for (index in 0...used)
+		{
+			var task = tasks[index];
+			if (task != null && task.__target() == target) return true;
+		}
+		return false;
+	}
+
+	/** Stops everything. */
+	public function purge():Void
+	{
+		for (index in 0...used)
+		{
+			var task = tasks[index];
+			if (task != null) release(task, true);
+			else if (objects[index] != null)
+			{
+				objects[index] = null;
+				count--;
+			}
+		}
+		needsCompaction = true;
+		if (advancing == 0) compact();
+	}
+
+	/**
+	 * Advances everything running by a time delta. Something added meanwhile first runs on the next advance.
+	 *
+	 * @param time Seconds.
 	 */
 	public function advanceTime(time:Float):Void
 	{
 		elapsedTime += time;
 		time *= timeScale;
+		if (needsCompaction && advancing == 0) compact();
+		if (count == 0 || time == 0.0) return;
 
-		if (activeObjectCount == 0 || time == 0.0) return;
-
+		var length = used;
 		advancing++;
-
 		try
 		{
-			for (index in 0...objects.length)
+			for (index in 0...length)
 			{
-				var object = objects[index];
-				if (object == null) continue;
-
-				var motionTask = tasks[index];
-				if (motionTask != null)
+				var task = tasks[index];
+				if (task != null)
 				{
-					if (!motionTask.__advanceManaged(time))
-					{
-						completeManagedObject(index, object, motionTask);
-					}
+					if (!task.__advanceManaged(time) && task.juggler == this) finish(task);
 				}
 				else
 				{
-					object.advanceTime(time);
+					var object = objects[index];
+					if (object != null) object.advanceTime(time);
 				}
 			}
 		}
 		catch (error:Dynamic)
 		{
-			advancing--;
-			if (advancing == 0 && needsCompaction) compactObjects();
+			endAdvance();
 			throw error;
 		}
+		endAdvance();
+	}
 
-		advancing--;
-		if (advancing == 0 && needsCompaction) compactObjects();
+	/** Ends a task from inside it: `finished` starts what is chained after it, as a natural end does. */
+	@:allow(gx.motion)
+	private function __end(task:MotionTask, finished:Bool):Void
+	{
+		if (task.juggler != this) return;
+		if (finished) finish(task);
+		else release(task, true);
 	}
 
 	private function get_isEmpty():Bool
 	{
-		return activeObjectCount == 0;
+		return count == 0;
 	}
 
-	private function addWithID(object:IAdvanceable, objectID:Int):Int
+	private function addTask(task:MotionTask):Void
 	{
-		if (object == null || objectID <= 0 || objectIndices.exists(object) || idObjects.exists(objectID)) return 0;
+		if (task.juggler == this) return;
+		if (task.juggler != null) throw new StateError("The task is already running in another juggler");
 
-		var tween:Tween = Std.downcast(object, Tween);
-		if (tween != null && tween.overwriteTargetTweens)
+		if (task.__overwrites()) removeTweens(task.__target());
+
+		var slot:Int;
+		if (freeCount > 0)
 		{
-			removeTweens(tween.target);
+			slot = freeSlots[freeHead];
+			freeHead = (freeHead + 1) % freeSlots.length;
+			freeCount--;
+		}
+		else
+		{
+			slot = slots.length;
+			if (slot > MotionHandle.SLOT_MASK) throw new StateError("A juggler runs at most " + (MotionHandle.SLOT_MASK + 1) + " tasks");
+			slots.push(null);
+			generations.push(1);
+			// The ring is empty here, so it can grow without unwrapping
+			freeHead = 0;
+			freeSlots.push(0);
 		}
 
-		var motionTask:MotionTask = Std.downcast(object, MotionTask);
-		if (motionTask != null) motionTask.cancelled = false;
-
-		objectIndices.set(object, objects.length);
-		objectIDs.set(object, objectID);
-		idObjects.set(objectID, object);
-		objects.push(object);
-		tasks.push(motionTask);
-		activeObjectCount++;
-		attachRemoveListener(object);
-		return objectID;
+		slots[slot] = task;
+		task.juggler = this;
+		task.slot = slot;
+		task.generation = generations[slot];
+		task.index = used;
+		task.cancelled = false;
+		append(task, task);
+		count++;
 	}
 
-	private inline function attachRemoveListener(object:IAdvanceable):Void
+	/** Lets go of a task, removed (`cancelled`) or finished. */
+	private function release(task:MotionTask, cancelled:Bool):Void
 	{
-		if (Std.downcast(object, MotionTask) != null) return;
+		var slot = task.slot;
+		slots[slot] = null;
+		var generation = generations[slot] + 1;
+		generations[slot] = generation > MotionHandle.GENERATION_MAX ? 1 : generation;
+		// The ring holds every slot there is, so it never fills: a new slot is made only when none is free
+		freeSlots[(freeHead + freeCount) % freeSlots.length] = slot;
+		freeCount++;
 
-		var dispatcher:EventDispatcher = Std.isOfType(object, EventDispatcher) ? cast object : null;
-		if (dispatcher != null)
+		objects[task.index] = null;
+		tasks[task.index] = null;
+		needsCompaction = true;
+		count--;
+
+		task.juggler = null;
+		task.index = -1;
+		task.slot = -1;
+		task.cancelled = cancelled;
+
+		if (advancing > 0) retired.push(task);
+		else task.__recycleManaged();
+	}
+
+	private function finish(task:MotionTask):Void
+	{
+		var next = task.__next();
+		release(task, false);
+		if (next != null && next.juggler == null) addTask(next);
+	}
+
+	private function endAdvance():Void
+	{
+		advancing--;
+		if (advancing > 0) return;
+		if (needsCompaction) compact();
+		while (!retired.isEmpty) retired.pop().__recycleManaged();
+	}
+
+	private function compact():Void
+	{
+		var write = 0;
+		for (read in 0...used)
 		{
-			dispatcher.addEventListener(Event.REMOVE_FROM_JUGGLER, onRemoveRequested);
-		}
-	}
-
-	private inline function detachRemoveListener(object:IAdvanceable):Void
-	{
-		if (Std.downcast(object, MotionTask) != null) return;
-
-		var dispatcher:EventDispatcher = Std.isOfType(object, EventDispatcher) ? cast object : null;
-		if (dispatcher != null)
-		{
-			dispatcher.removeEventListener(Event.REMOVE_FROM_JUGGLER, onRemoveRequested);
-		}
-	}
-
-	private inline function unregisterObject(object:IAdvanceable, objectID:Int):Void
-	{
-		objectIndices.remove(object);
-		objectIDs.remove(object);
-		idObjects.remove(objectID);
-		detachRemoveListener(object);
-		activeObjectCount--;
-	}
-
-	private inline function markCancelled(object:IAdvanceable):Void
-	{
-		var motionTask:MotionTask = Std.downcast(object, MotionTask);
-		if (motionTask != null) motionTask.cancelled = true;
-	}
-
-	private inline function removeAt(index:Int):Void
-	{
-		var lastIndex = objects.length - 1;
-		if (index < 0 || index > lastIndex) return;
-
-		if (index != lastIndex)
-		{
-			var lastObject = objects[lastIndex];
-			objects[index] = lastObject;
-			tasks[index] = tasks[lastIndex];
-			if (lastObject != null) objectIndices.set(lastObject, index);
-		}
-
-		objects.pop();
-		tasks.pop();
-	}
-
-	private inline function compactObjects():Void
-	{
-		var writeIndex = 0;
-		var readIndex = 0;
-		var objectCount = objects.length;
-		while (readIndex < objectCount)
-		{
-			var object = objects[readIndex++];
+			var object = objects[read];
 			if (object == null) continue;
-			if (writeIndex != readIndex - 1)
+			var task = tasks[read];
+			if (write != read)
 			{
-				objects[writeIndex] = object;
-				tasks[writeIndex] = tasks[readIndex - 1];
+				objects[write] = object;
+				tasks[write] = task;
 			}
-			objectIndices.set(object, writeIndex);
-			writeIndex++;
+			if (task != null) task.index = write;
+			write++;
 		}
-
-		objects.resize(writeIndex);
-		tasks.resize(writeIndex);
+		for (index in write...used)
+		{
+			objects[index] = null;
+			tasks[index] = null;
+		}
+		used = write;
 		needsCompaction = false;
 	}
 
-	private inline function notifyRemovedFromJuggler(object:IAdvanceable):Void
+	private function indexOfObject(object:IAdvanceable):Int
 	{
-		var dispatcher:EventDispatcher = Std.isOfType(object, EventDispatcher) ? cast object : null;
-		if (dispatcher != null)
-		{
-			dispatcher.dispatchEventWith(Event.REMOVED_FROM_JUGGLER);
-		}
+		for (index in 0...used) if (objects[index] == object) return index;
+		return -1;
 	}
 
-	private inline function chainNextTweenIfReady(object:IAdvanceable, objectID:Int):Void
+	private inline function append(object:IAdvanceable, task:MotionTask):Void
 	{
-		var tween:Tween = Std.downcast(object, Tween);
-		if (tween != null && tween.isComplete && tween.nextTween != null)
+		if (used < objects.length)
 		{
-			addWithID(tween.nextTween, objectID);
+			objects[used] = object;
+			tasks[used] = task;
 		}
-	}
-
-	private function completeManagedObject(index:Int, object:IAdvanceable, motionTask:MotionTask):Void
-	{
-		var objectID:Null<Int> = objectIDs.get(object);
-		if (objectID == null) return;
-
-		unregisterObject(object, objectID);
-		objects[index] = null;
-		tasks[index] = null;
-		needsCompaction = true;
-		notifyRemovedFromJuggler(object);
-		chainNextTweenIfReady(object, objectID);
-		motionTask.__recycleManaged();
-	}
-
-	private function onRemoveRequested(event:Event):Void
-	{
-		var object:IAdvanceable = cast event.target;
-		var objectID = remove(object);
-		if (objectID != 0)
+		else
 		{
-			chainNextTweenIfReady(object, objectID);
+			objects.push(object);
+			tasks.push(task);
 		}
+		used++;
 	}
 }

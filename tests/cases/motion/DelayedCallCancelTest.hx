@@ -21,11 +21,11 @@ class DelayedCallCancelTest extends Test
 		var juggler = new Juggler();
 		var fires = 0;
 		var call:DelayedCall = null;
-		call = juggler.repeatCall(function():Void
+		call = juggler.repeatCall(1.0, function():Void
 		{
 			fires++;
 			juggler.remove(call); // cancel from inside the callback
-		}, 1.0, 0); // interval 1.0s, infinite repeat
+		}, 0); // interval 1.0s, infinite repeat
 
 		juggler.advanceTime(10.0); // spans ~10 intervals in a single tick
 
@@ -39,7 +39,7 @@ class DelayedCallCancelTest extends Test
 	{
 		var juggler = new Juggler();
 		var fires = 0;
-		juggler.repeatCall(function():Void fires++, 1.0, 3); // 3 times
+		juggler.repeatCall(1.0, function():Void fires++, 3); // 3 times
 
 		juggler.advanceTime(10.0);
 

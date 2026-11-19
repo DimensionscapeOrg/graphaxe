@@ -48,7 +48,7 @@ import gx.utils.CursorStyle;
  * @event KeyboardEvent.KEY_DOWN Dispatched to the focused object, or bubbled through its ancestors, on key down.
  * @event KeyboardEvent.KEY_UP Dispatched to the focused object, or bubbled through its ancestors, on key up.
  */
-class DisplayObject extends EventDispatcher
+class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 {
 	@:allow(gx.display)
 	@:allow(gx.rendering.Painter)
@@ -1530,5 +1530,60 @@ class DisplayObject extends EventDispatcher
 		}
 
 		return 1.0;
+	}
+
+	/**
+	 * A display property by tween id; see {@link gx.motion.tween.Tweenable}.
+	 *
+	 * @param property The property.
+	 * @return Its value; `0` for one a display object doesn't have.
+	 */
+	public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
+	{
+		return switch (property)
+		{
+			case X: x;
+			case Y: y;
+			case ALPHA: alpha;
+			case SCALE: scale;
+			case SCALE_X: scaleX;
+			case SCALE_Y: scaleY;
+			case ROTATION: rotation;
+			case PIVOT_X: pivotX;
+			case PIVOT_Y: pivotY;
+			case SKEW_X: skewX;
+			case SKEW_Y: skewY;
+			case WIDTH: width;
+			case HEIGHT: height;
+			default: 0.0;
+		}
+	}
+
+	/**
+	 * Sets a display property by tween id; see {@link gx.motion.tween.Tweenable}. One a display object doesn't have is
+	 * ignored.
+	 *
+	 * @param property The property.
+	 * @param value Its new value.
+	 */
+	public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
+	{
+		switch (property)
+		{
+			case X: x = value;
+			case Y: y = value;
+			case ALPHA: alpha = value;
+			case SCALE: scale = value;
+			case SCALE_X: scaleX = value;
+			case SCALE_Y: scaleY = value;
+			case ROTATION: rotation = value;
+			case PIVOT_X: pivotX = value;
+			case PIVOT_Y: pivotY = value;
+			case SKEW_X: skewX = value;
+			case SKEW_Y: skewY = value;
+			case WIDTH: width = value;
+			case HEIGHT: height = value;
+			default:
+		}
 	}
 }

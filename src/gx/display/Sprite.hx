@@ -184,4 +184,34 @@ class Sprite extends DisplayObjectContainer
 		_renderKind = isFlat ? DisplayObject.KIND_CONTAINER : DisplayObject.KIND_PROJECTED_SPRITE;
 		invalidateRenderState();
 	}
+
+	override public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
+	{
+		return switch (property)
+		{
+			case Z: z;
+			case SCALE_Z: scaleZ;
+			case ROTATION_X: rotationX;
+			case ROTATION_Y: rotationY;
+			case ROTATION_Z: rotationZ;
+			case PIVOT_Z: pivotZ;
+			case FOCAL_LENGTH: focalLength;
+			default: super.getTweenValue(property);
+		}
+	}
+
+	override public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
+	{
+		switch (property)
+		{
+			case Z: z = value;
+			case SCALE_Z: scaleZ = value;
+			case ROTATION_X: rotationX = value;
+			case ROTATION_Y: rotationY = value;
+			case ROTATION_Z: rotationZ = value;
+			case PIVOT_Z: pivotZ = value;
+			case FOCAL_LENGTH: focalLength = value;
+			default: super.setTweenValue(property, value);
+		}
+	}
 }

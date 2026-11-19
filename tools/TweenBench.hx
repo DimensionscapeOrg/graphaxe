@@ -3,8 +3,9 @@ package;
 import cpp.vm.Gc;
 import gx.display.Sprite;
 import gx.motion.Juggler;
-import gx.motion.tween.Transitions;
-import gx.motion.tween.Tween;
+import gx.motion.tween.Ease;
+import gx.motion.tween.TweenProperty;
+import gx.motion.tween.Tweenable;
 
 /**
  * What a tween costs per frame on hxcpp, by the way it writes the value.
@@ -14,8 +15,11 @@ import gx.motion.tween.Tween;
  *
  * On 2026-11-12 (Windows, MSVC, release): `Tween` on Sprites went from 88 us and 20.5 KB a frame to 35 us and none,
  * once named eases ran as `Ease` (a function value boxes per call), bindings kept their typed target and the
- * juggler stopped type-checking each object per frame. The closure tweener a game's screens used costs 120 us and
- * 28 KB; the hand-typed floor is 10 us.
+ * juggler stopped type-checking each object per frame. Then the typed API (properties by id through `Tweenable`,
+ * no Dynamic target, callbacks without arguments, handles instead of hashed ids): 32 us on Sprites, 22 us on a
+ * type's own `Tweenable` (reflection before), 2000 waiting calls 3 us, and 40 tweens started a frame 0 bytes once
+ * the pools stopped popping (hxcpp shrinks an array a pop leaves under a quarter full). The closure tweener a game's
+ * screens used costs 120 us and 18 to 45 KB; the hand-typed floor is 10 us.
  */
 class TweenBench
 {
@@ -30,8 +34,11 @@ class TweenBench
 		for (round in 0...2)
 		{
 			if (round == 1) Sys.println("(second round, warm)");
-			report("gx Tween, Sprite (property ids)", juggler(true));
-			report("gx Tween, plain object (reflection)", juggler(false));
+			report("gx Tween, Sprite", juggler(true));
+			report("gx Tween, a type's own Tweenable", juggler(false));
+			report("gx, 2000 delayed calls waiting", waiting(false));
+			report("gx, 2000 tweens in their delay", waiting(true));
+			report("gx, 40 short tweens started a frame", churn());
 			report("closures (the game's Tweener)", closures());
 			report("typed, ease by closure", typed(false));
 			report("typed, ease inlined", typed(true));
@@ -43,15 +50,42 @@ class TweenBench
 	static function juggler(sprites:Bool):Result
 	{
 		var juggler = new Juggler();
-		var targets:Array<Dynamic> = [];
 		for (i in 0...COUNT)
 		{
-			var target:Dynamic = sprites ? new Sprite() : new Plain();
-			targets.push(target);
-			juggler.add(new Tween(target, DURATION, Transitions.EASE_OUT).x(100.0 + i).alpha(0.0));
+			var target:Tweenable = sprites ? new Sprite() : new Plain();
+			juggler.tween(target, DURATION, Ease.EASE_OUT).x(100.0 + i).alpha(0.0);
 		}
 		return measure(() -> juggler.advanceTime(STEP));
 	}
+
+	/** What waiting costs: the case a heap of wake times would make free. */
+	static function waiting(tweens:Bool):Result
+	{
+		var juggler = new Juggler();
+		var later = DURATION * 2;
+		for (i in 0...COUNT)
+		{
+			if (tweens) juggler.tween(new Sprite(), 1.0, Ease.EASE_OUT).x(100.0).delay(later);
+			else juggler.delayCall(later, noop);
+		}
+		return measure(() -> juggler.advanceTime(STEP));
+	}
+
+	/** Starting and finishing tweens all the time: what the pool saves. */
+	static function churn():Result
+	{
+		var juggler = new Juggler();
+		var sprites = [for (_ in 0...40) new Sprite()];
+		var frame = function()
+		{
+			for (sprite in sprites) juggler.tween(sprite, STEP * 6, Ease.QUAD_OUT).x(sprite.x + 1.0).alpha(0.5);
+			juggler.advanceTime(STEP);
+		};
+		for (_ in 0...30) frame(); // the pool fills to the 240 running at once
+		return measure(frame);
+	}
+
+	static function noop():Void {}
 
 	static function closures():Result
 	{
@@ -122,12 +156,32 @@ class TweenBench
 
 private typedef Result = {microsPerFrame:Float, bytesPerFrame:Float};
 
-private class Plain
+private class Plain implements Tweenable
 {
 	public var x:Float = 0;
 	public var alpha:Float = 1;
 
 	public function new() {}
+
+	public function getTweenValue(property:TweenProperty):Float
+	{
+		return switch (property)
+		{
+			case X: x;
+			case ALPHA: alpha;
+			default: 0.0;
+		}
+	}
+
+	public function setTweenValue(property:TweenProperty, value:Float):Void
+	{
+		switch (property)
+		{
+			case X: x = value;
+			case ALPHA: alpha = value;
+			default:
+		}
+	}
 }
 
 /** A tweener of closures: a job per value, ease and apply as closures. */

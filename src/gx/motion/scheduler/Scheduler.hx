@@ -3,7 +3,9 @@ package gx.motion.scheduler;
 import gx.motion.DelayedCall;
 import gx.motion.IAdvanceable;
 import gx.motion.Juggler;
+import gx.motion.tween.Ease;
 import gx.motion.tween.Tween;
+import gx.motion.tween.Tweenable;
 
 /**
  * Higher-order scheduling layer that organizes motion work into named time domains.
@@ -24,34 +26,19 @@ class Scheduler implements IAdvanceable
 		return domains.domain(id);
 	}
 
-	public function after(delay:Float, callback:Dynamic, ?args:Array<Dynamic>, ?domainID:TimeDomainID):DelayedCall
+	public function after(delay:Float, callback:Void->Void, ?domainID:TimeDomainID):DelayedCall
 	{
-		return domain(domainID).after(delay, callback, args);
+		return domain(domainID).after(delay, callback);
 	}
 
-	public function every(interval:Float, callback:Dynamic, repeatCount:Int = 0, ?args:Array<Dynamic>, ?domainID:TimeDomainID):DelayedCall
+	public function every(interval:Float, callback:Void->Void, repeatCount:Int = 0, ?domainID:TimeDomainID):DelayedCall
 	{
-		return domain(domainID).every(interval, callback, repeatCount, args);
+		return domain(domainID).every(interval, callback, repeatCount);
 	}
 
-	public function animate(target:Dynamic, duration:Float, ?transition:Dynamic, ?domainID:TimeDomainID):Tween
+	public function tween(target:Tweenable, duration:Float, ease:Ease = Ease.LINEAR, ?domainID:TimeDomainID):Tween
 	{
-		return domain(domainID).animate(target, duration, transition);
-	}
-
-	public function tween(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic, ?domainID:TimeDomainID):Tween
-	{
-		return domain(domainID).tween(target, duration, properties, transition);
-	}
-
-	public function to(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic, ?domainID:TimeDomainID):Tween
-	{
-		return domain(domainID).to(target, duration, properties, transition);
-	}
-
-	public function from(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic, ?domainID:TimeDomainID):Tween
-	{
-		return domain(domainID).from(target, duration, properties, transition);
+		return domain(domainID).tween(target, duration, ease);
 	}
 
 	public function sequence(?domainID:TimeDomainID):SchedulerSequence

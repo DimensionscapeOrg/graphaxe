@@ -1,69 +1,68 @@
 package gx.motion;
 
-import gx.events.Event;
 import gx.motion._internal.MotionTask;
+import gx.utils.Stack;
 
 /**
- * Schedulable callback task managed by a {@link Juggler}.
- *
- * @event Event.REMOVE_FROM_JUGGLER Dispatched when the delayed call finishes and requests removal from its managing juggler.
+ * A callback a {@link Juggler} calls after a delay, once or every interval.
  */
 class DelayedCall extends MotionTask
 {
-	/** Callback invoked when the delay elapses. */
-	public var callback(default, null):Dynamic;
-	/** Current time accumulated within the active cycle. */
-	public var currentTime(default, null):Float = 0.0;
-	/** Remaining repeat count. `0` repeats forever. */
-	public var repeatCount:Int = 1;
-	/** Duration of a single delay cycle in seconds. */
-	public var totalTime(default, null):Float = 0.0001;
-	/** Positional arguments passed to `callback`. */
-	public var arguments(default, null):Array<Dynamic>;
+	private static var pool:Stack<DelayedCall> = new Stack();
 
-	private static var emptyArguments:Array<Dynamic> = [];
-	private static var pool:Array<DelayedCall> = [];
+	/** Called when the delay elapses. */
+	public var callback(default, null):Void->Void;
+	/** Time into the current cycle. */
+	public var currentTime(default, null):Float = 0.0;
+	/** Calls left, counting this one; `0` repeats for ever. */
+	public var repeatCount:Int = 1;
+	/** Seconds per cycle. */
+	public var totalTime(default, null):Float = 0.0001;
+	/** `true` once a call that doesn't repeat has made its call. */
+	public var isComplete(get, never):Bool;
+
+	private var pooled:Bool = false;
 
 	/**
-	 * Creates a new delayed callback task.
-	 *
-	 * @param callback Callback to invoke.
-	 * @param delay Delay in seconds before the callback fires.
-	 * @param args Optional callback arguments.
+	 * @param callback What to call.
+	 * @param delay Seconds before the call.
+	 * @param repeatCount How many calls; `0` for ever.
 	 */
-	public function new(callback:Dynamic, delay:Float, ?args:Array<Dynamic>)
+	public function new(callback:Void->Void, delay:Float, repeatCount:Int = 1)
 	{
 		super();
-		reset(callback, delay, args);
+		reset(callback, delay, repeatCount);
 	}
 
-	/**
-	 * Reconfigures the delayed call for reuse.
-	 *
-	 * @param callback Callback to invoke.
-	 * @param delay Delay in seconds before the callback fires.
-	 * @param args Optional callback arguments.
-	 * @return This delayed call for chaining.
-	 */
-	public function reset(callback:Dynamic, delay:Float, ?args:Array<Dynamic>):DelayedCall
+	/** Reconfigures the call for reuse. */
+	public function reset(callback:Void->Void, delay:Float, repeatCount:Int = 1):DelayedCall
 	{
 		this.callback = callback;
-		this.totalTime = Math.max(delay, 0.0001);
-		this.currentTime = 0.0;
-		this.repeatCount = 1;
-		this.arguments = args != null ? args : emptyArguments;
-		this.cancelled = false;
+		totalTime = Math.max(delay, 0.0001);
+		currentTime = 0.0;
+		this.repeatCount = repeatCount < 0 ? 0 : repeatCount;
+		tag = 0;
 		return this;
 	}
 
-	/**
-	 * Advances the delayed call by a time delta.
-	 *
-	 * @param time Seconds to advance.
-	 */
+	/** Gives this call a tag, for {@link Juggler.removeTagged}. */
+	public function tagged(value:Int):DelayedCall
+	{
+		tag = value;
+		return this;
+	}
+
+	/** Advances the call by a time delta, outside a juggler. */
 	public override function advanceTime(time:Float):Void
 	{
 		step(time);
+	}
+
+	/** Makes the current cycle's call now. */
+	public function complete():Void
+	{
+		var rest = totalTime - currentTime;
+		if (rest > 0.0) advanceTime(rest);
 	}
 
 	@:allow(gx.motion.Juggler)
@@ -75,57 +74,45 @@ class DelayedCall extends MotionTask
 	@:allow(gx.motion.Juggler)
 	private override function __recycleManaged():Void
 	{
-		DelayedCall.toPool(this);
+		if (!pooled) return;
+		callback = null;
+		currentTime = 0.0;
+		repeatCount = 1;
+		totalTime = 0.0001;
+		tag = 0;
+		pool.push(this);
 	}
 
+	/** Steps the call; `true` once its last call is made. */
 	private function step(time:Float):Bool
 	{
 		var remaining = time;
 		while (remaining > 0.0)
 		{
-			var restTime = totalTime - currentTime;
-			if (remaining < restTime)
+			var rest = totalTime - currentTime;
+			if (remaining < rest)
 			{
 				currentTime += remaining;
 				return false;
 			}
 
-			remaining -= restTime;
+			remaining -= rest;
 			currentTime = totalTime;
 
-			if (repeatCount == 0 || repeatCount > 1)
+			if (repeatCount == 1)
 			{
-				if (callback != null) invokeCallback(callback, arguments);
-				// A callback may have removed/cancelled this call from its juggler
-				// mid-step; mirror Tween's drain-loop re-check so we never re-invoke
-				// the callback for a call that is no longer managed.
-				if (cancelled) return true;
-				if (repeatCount > 0) repeatCount--;
-				currentTime = 0.0;
-				continue;
-			}
-			else
-			{
-				var localCallback = callback;
-				var localArgs = arguments;
-				dispatchEventWith(Event.REMOVE_FROM_JUGGLER);
-				if (localCallback != null) invokeCallback(localCallback, localArgs);
+				if (callback != null) callback();
 				return true;
 			}
-		}
 
+			if (callback != null) callback();
+			// The callback may have stopped this call
+			if (cancelled) return true;
+			if (repeatCount > 1) repeatCount--;
+			currentTime = 0.0;
+		}
 		return false;
 	}
-
-	/** Completes the current cycle immediately. */
-	public function complete():Void
-	{
-		var restTime = totalTime - currentTime;
-		if (restTime > 0.0) advanceTime(restTime);
-	}
-
-	/** Returns `true` when a non-repeating call has finished its only cycle. */
-	public var isComplete(get, never):Bool;
 
 	private function get_isComplete():Bool
 	{
@@ -133,45 +120,12 @@ class DelayedCall extends MotionTask
 	}
 
 	@:allow(gx.motion.Juggler)
-	private static function fromPool(callback:Dynamic, delay:Float, ?args:Array<Dynamic>):DelayedCall
+	private static function fromPool(callback:Void->Void, delay:Float, repeatCount:Int):DelayedCall
 	{
-		if (pool.length > 0)
-		{
-			return pool.pop().reset(callback, delay, args);
-		}
-
-		return new DelayedCall(callback, delay, args);
-	}
-
-	@:allow(gx.motion.Juggler)
-	private static function toPool(delayedCall:DelayedCall):Void
-	{
-		if (delayedCall == null) return;
-
-		delayedCall.callback = null;
-		delayedCall.arguments = emptyArguments;
-		delayedCall.currentTime = 0.0;
-		delayedCall.repeatCount = 1;
-		delayedCall.totalTime = 0.0001;
-		delayedCall.cancelled = false;
-		delayedCall.removeEventListeners();
-		pool.push(delayedCall);
-	}
-
-	private static inline function invokeCallback(callback:Dynamic, arguments:Array<Dynamic>):Void
-	{
-		switch (arguments != null ? arguments.length : 0)
-		{
-			case 0:
-				callback();
-			case 1:
-				callback(arguments[0]);
-			case 2:
-				callback(arguments[0], arguments[1]);
-			case 3:
-				callback(arguments[0], arguments[1], arguments[2]);
-			default:
-				Reflect.callMethod(callback, callback, arguments);
-		}
+		var call = pool.pop();
+		if (call != null) call.reset(callback, delay, repeatCount);
+		else call = new DelayedCall(callback, delay, repeatCount);
+		call.pooled = true;
+		return call;
 	}
 }

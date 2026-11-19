@@ -13,6 +13,8 @@ class TimeDomainRegistry implements IAdvanceable
 
 	private var domainMap:StringMap<TimeDomain> = new StringMap();
 	private var orderedDomains:Array<TimeDomain> = [];
+	private var advancing:Bool = false;
+	private var emptied:Bool = false;
 
 	public function new(sharedJuggler:Juggler)
 	{
@@ -57,25 +59,50 @@ class TimeDomainRegistry implements IAdvanceable
 
 		existing.dispose();
 		domainMap.remove(key);
-		orderedDomains.remove(existing);
+		// During a pass the place is emptied rather than the list shifted, so no other domain misses its turn
+		var index = orderedDomains.indexOf(existing);
+		if (advancing)
+		{
+			orderedDomains[index] = null;
+			emptied = true;
+		}
+		else orderedDomains.splice(index, 1);
 		return true;
 	}
 
 	public function list():Array<TimeDomain>
 	{
-		return orderedDomains.copy();
+		return [for (domain in orderedDomains) if (domain != null) domain];
 	}
 
 	public function advanceTime(time:Float):Void
 	{
-		// Snapshot the domain list so a callback that registers a new domain during
-		// this pass does not get advanced twice this frame; it is first advanced on
-		// the next frame instead.
-		var snapshot = orderedDomains.copy();
-		for (domain in snapshot)
+		// A domain registered during this pass is first advanced on the next one; nothing is copied per frame
+		var count = orderedDomains.length;
+		advancing = true;
+		try
 		{
-			if (domain != null) domain.advanceTime(time);
+			for (index in 0...count)
+			{
+				var domain = orderedDomains[index];
+				if (domain != null) domain.advanceTime(time);
+			}
 		}
+		catch (error:Dynamic)
+		{
+			advancing = false;
+			dropRemoved();
+			throw error;
+		}
+		advancing = false;
+		dropRemoved();
+	}
+
+	private inline function dropRemoved():Void
+	{
+		if (!emptied) return;
+		emptied = false;
+		orderedDomains = [for (domain in orderedDomains) if (domain != null) domain];
 	}
 
 	public function dispose():Void

@@ -57,46 +57,55 @@ class EaseTest extends Test
 		Transitions.register("testHalf", t -> t * 0.5);
 		Assert.equals(Ease.CUSTOM, Transitions.getEase("testHalf"));
 
-		var target = {value: 0.0};
-		var tween = new Tween(target, 1.0, "testHalf");
-		tween.animate("value", 10.0);
-		tween.advanceTime(1.0);
-		Assert.floatEquals(5.0, target.value);
+		var target = new TestTarget();
+		var tween = new Tween(target, 1.0).curve(Transitions.getTransition("testHalf"));
+		tween.to(TestTarget.VALUE, 10.0);
+		tween.advanceTime(0.5);
+		Assert.floatEquals(2.5, target.value);
 
 		Transitions.registerEase("testHalf", Ease.LINEAR);
 		Assert.equals(Ease.LINEAR, Transitions.getEase("testHalf"));
 	}
 
-	public function testTweenEasesByNameEaseOrFunctionAlike():Void
+	public function testTweenEasesByEaseOrFunctionAlike():Void
 	{
-		var byName = {value: 0.0};
-		var byEase = {value: 0.0};
-		var byFunction = {value: 0.0};
+		var byEase = new TestTarget();
+		var byFunction = new TestTarget();
 		var tweens = [
-			new Tween(byName, 1.0, "quadOut").animate("value", 100.0),
-			new Tween(byEase, 1.0, Ease.QUAD_OUT).animate("value", 100.0),
-			new Tween(byFunction, 1.0, (t:Float) -> -t * (t - 2.0)).animate("value", 100.0),
+			new Tween(byEase, 1.0, Ease.QUAD_OUT).to(TestTarget.VALUE, 100.0),
+			new Tween(byFunction, 1.0).curve((t:Float) -> -t * (t - 2.0)).to(TestTarget.VALUE, 100.0),
 		];
 		for (tween in tweens) tween.advanceTime(0.3);
-		Assert.floatEquals(51.0, byName.value);
 		Assert.floatEquals(51.0, byEase.value);
 		Assert.floatEquals(51.0, byFunction.value);
-		Assert.floatEquals(0.51, tweens[0].transition(0.3));
+		Assert.floatEquals(0.51, tweens[0].progress);
+	}
+
+	public function testBuiltInCurvesLandExactlyOnTheirEnds():Void
+	{
+		// Flixel's expo stops 2^-10 short of 1 by its formula; a tween still lands on its end value
+		var out = new TestTarget();
+		var inward = new TestTarget(5.0);
+		new Tween(out, 1.0, Ease.EXPO_OUT).to(TestTarget.VALUE, 100.0).advanceTime(1.0);
+		Assert.equals(100.0, out.value);
+		var tween = new Tween(inward, 1.0, Ease.EXPO_IN).to(TestTarget.VALUE, 10.0);
+		tween.advanceTime(0.0001);
+		tween.advanceTime(0.9999);
+		Assert.equals(10.0, inward.value);
 	}
 
 	public function testJugglerKeepsTasksInStepThroughRemovalAndCompaction():Void
 	{
 		var juggler = new Juggler();
-		var short = {value: 0.0};
-		var removed = {value: 0.0};
-		var long = {value: 0.0};
-		juggler.add(new Tween(short, 0.5).animate("value", 1.0));
-		var removedTween = new Tween(removed, 2.0).animate("value", 1.0);
-		juggler.add(removedTween);
-		juggler.add(new Tween(long, 2.0).animate("value", 1.0));
+		var short = new TestTarget();
+		var removed = new TestTarget();
+		var long = new TestTarget();
+		juggler.tween(short, 0.5).to(TestTarget.VALUE, 1.0);
+		var removedHandle = juggler.tween(removed, 2.0).to(TestTarget.VALUE, 1.0).handle;
+		juggler.tween(long, 2.0).to(TestTarget.VALUE, 1.0);
 
-		juggler.advanceTime(0.5); // short finishes during the advance: compaction moves the others down
-		juggler.remove(removedTween); // outside an advance: the last object moves into the hole
+		juggler.advanceTime(0.5); // short finishes during the advance
+		juggler.stop(removedHandle); // outside an advance
 		juggler.advanceTime(0.5);
 		juggler.advanceTime(1.0);
 

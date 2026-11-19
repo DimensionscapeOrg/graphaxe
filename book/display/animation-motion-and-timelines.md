@@ -118,21 +118,63 @@ needing independent clocks, pause domains, or structured gameplay sequences.
 
 ## Tween Features
 
-`Tween` is the direct property animation tool.
+`Tween` is the direct property animation tool. A tween moves a `Tweenable`'s properties, named by
+`TweenProperty` id, and eases them by an `Ease`:
 
-It is a good fit when:
+```haxe
+var juggler = runtime.juggler;
+var fade = juggler.tween(card, 0.5, Ease.QUAD_OUT)
+	.to(ALPHA, 1)
+	.moveTo(200, 80)
+	.onComplete(showText)
+	.handle;
+```
 
-- you want to animate `x`, `y`, `alpha`, `scale`, rotation, or other simple properties
-- you want callbacks
-- you want easing without building a whole state machine
+Every display object is `Tweenable`: `X`, `Y`, `ALPHA`, `SCALE`, `SCALE_X`, `SCALE_Y`, `ROTATION`,
+the pivots and skews, `WIDTH`, `HEIGHT`, a `Quad`'s `COLOR` (blended per channel) and a `Sprite`'s
+3D properties. Anything else becomes one by implementing two methods, with ids of its own from
+`TweenProperty.FIRST_CUSTOM` up:
 
-It also supports interpolation hints such as:
+```haxe
+class Camera implements Tweenable
+{
+	public static inline var ZOOM:TweenProperty = 1000;
 
-- `#deg`
-- `#rad`
-- `#rgb`
+	public var zoom:Float = 1;
 
-That is one of those details that quietly saves a lot of custom code.
+	public function getTweenValue(property:TweenProperty):Float
+		return property == ZOOM ? zoom : 0;
+
+	public function setTweenValue(property:TweenProperty, value:Float):Void
+		if (property == ZOOM) zoom = value;
+}
+```
+
+Nothing here reflects or boxes: a frame writes each property through one virtual call, a built-in
+`Ease` is one switch, and callbacks take no arguments. A tween with no target moves nothing and
+gives its eased `progress` (or `value(from, to)`) to `onUpdate`, for code that places things itself.
+
+Other things worth knowing:
+
+- `from`, `fromTo`, `toColor`, `toAngle` and `toAngleDegrees` (the short way round)
+- `delay`, `repeat`, `repeatDelay`, `reflect`, `snapping`, `overwrite`
+- `followedBy(target, duration, ease)` chains a tween that starts when this one ends
+- a built-in curve lands exactly on the end value, whatever its formula
+- `Transitions.getEase("quadOut")` turns a curve's name from data into an `Ease`, Starling's
+  names and Flixel's alike; `curve(f)` eases by a function where no `Ease` fits
+
+## Handles
+
+The juggler pools the tweens and calls it makes, so once one finishes the object may be running
+someone else's. Keep its `handle` instead: `juggler.stop(handle)` stops it while it runs and does
+nothing once it has gone, and returns `MotionHandle.NONE` to clear the field it was kept in.
+
+```haxe
+fade = juggler.stop(fade);
+```
+
+`tagged(n)` and `removeTagged(n)` stop a group at once; `removeTweens(target)` stops everything
+moving one object. A tween made with `new` is never pooled.
 
 ## Scheduler Sequences
 
@@ -152,21 +194,12 @@ larger apps can move into stronger orchestration without throwing the old path a
 var game = runtime.scheduler.domain("game").fixed(1 / 60);
 var ui = runtime.scheduler.domain("ui");
 
-ui.after(0.2, function()
-{
-	showTooltip();
-});
+ui.after(0.2, showTooltip);
 
 runtime.scheduler.sequence("game")
-	.to(player, 0.25, { x: 400 }, "easeOut")
-	.waitUntil(function()
-	{
-		return player.grounded;
-	})
-	.call(function()
-	{
-		spawnDust();
-	});
+	.tween(player, 0.25, Ease.EASE_OUT, t -> t.to(X, 400))
+	.waitUntil(() -> player.grounded)
+	.call(spawnDust);
 ```
 
 ## Choosing The Right Tool

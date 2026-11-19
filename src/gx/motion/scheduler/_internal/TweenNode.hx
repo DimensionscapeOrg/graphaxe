@@ -1,7 +1,8 @@
 package gx.motion.scheduler._internal;
 
-import gx.errors.ArgumentError;
+import gx.motion.tween.Ease;
 import gx.motion.tween.Tween;
+import gx.motion.tween.Tweenable;
 
 class TweenNode implements IScheduleNode
 {
@@ -10,17 +11,16 @@ class TweenNode implements IScheduleNode
 	private var completed:Bool = false;
 	private var configureTween:Tween->Void;
 	private var duration:Float;
-	private var target:Dynamic;
-	private var transition:Dynamic;
+	private var target:Tweenable;
+	private var ease:Ease;
 	private var tween:Tween;
 
-	public function new(target:Dynamic, duration:Float, ?configureTween:Tween->Void, ?transition:Dynamic)
+	public function new(target:Tweenable, duration:Float, ease:Ease, configureTween:Tween->Void)
 	{
-		if (target == null) throw new ArgumentError("target must not be null");
 		this.target = target;
 		this.duration = duration;
+		this.ease = ease;
 		this.configureTween = configureTween;
-		this.transition = transition;
 	}
 
 	public function advance(deltaSeconds:Float):Float
@@ -28,7 +28,8 @@ class TweenNode implements IScheduleNode
 		if (completed) return deltaSeconds;
 		if (tween == null)
 		{
-			tween = new Tween(target, duration, transition);
+			// Made when the sequence reaches it, so it starts from the values the steps before it left
+			tween = new Tween(target, duration, ease);
 			if (configureTween != null) configureTween(tween);
 		}
 
@@ -45,10 +46,7 @@ class TweenNode implements IScheduleNode
 
 	public function cancel():Void
 	{
-		if (tween != null && !tween.finished)
-		{
-			tween.cancel();
-		}
+		if (tween != null && !tween.finished) tween.stop();
 		completed = true;
 	}
 

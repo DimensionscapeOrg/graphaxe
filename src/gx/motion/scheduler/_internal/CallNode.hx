@@ -4,14 +4,12 @@ class CallNode implements IScheduleNode
 {
 	public var isComplete(get, never):Bool;
 
-	private var args:Array<Dynamic>;
-	private var callback:Dynamic;
+	private var callback:Void->Void;
 	private var completed:Bool = false;
 
-	public function new(callback:Dynamic, ?args:Array<Dynamic>)
+	public function new(callback:Void->Void)
 	{
 		this.callback = callback;
-		this.args = args;
 	}
 
 	public function advance(deltaSeconds:Float):Float
@@ -19,7 +17,7 @@ class CallNode implements IScheduleNode
 		if (!completed)
 		{
 			completed = true;
-			ScheduleUtil.invokeCallback(callback, args);
+			if (callback != null) callback();
 		}
 		return deltaSeconds;
 	}

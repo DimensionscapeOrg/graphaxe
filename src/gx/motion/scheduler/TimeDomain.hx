@@ -3,7 +3,10 @@ package gx.motion.scheduler;
 import gx.motion.DelayedCall;
 import gx.motion.IAdvanceable;
 import gx.motion.Juggler;
+import gx.motion.MotionHandle;
+import gx.motion.tween.Ease;
 import gx.motion.tween.Tween;
+import gx.motion.tween.Tweenable;
 
 /**
  * Independent clock and scheduling domain layered above a {@link Juggler}.
@@ -66,12 +69,12 @@ class TimeDomain implements IAdvanceable
 		return this;
 	}
 
-	public function add(object:IAdvanceable):Int
+	public function add(object:IAdvanceable):Void
 	{
-		return juggler.add(object);
+		juggler.add(object);
 	}
 
-	public function remove(object:IAdvanceable):Int
+	public function remove(object:IAdvanceable):Bool
 	{
 		return juggler.remove(object);
 	}
@@ -81,34 +84,28 @@ class TimeDomain implements IAdvanceable
 		return juggler.contains(object);
 	}
 
-	public function after(delay:Float, callback:Dynamic, ?args:Array<Dynamic>):DelayedCall
+	/** Calls `callback` once, `delay` seconds of this domain's time from now. */
+	public function after(delay:Float, callback:Void->Void):DelayedCall
 	{
-		return juggler.delayCall(callback, delay, args);
+		return juggler.delayCall(delay, callback);
 	}
 
-	public function every(interval:Float, callback:Dynamic, repeatCount:Int = 0, ?args:Array<Dynamic>):DelayedCall
+	/** Calls `callback` every `interval` seconds of this domain's time; `repeatCount` `0` for ever. */
+	public function every(interval:Float, callback:Void->Void, repeatCount:Int = 0):DelayedCall
 	{
-		return juggler.repeatCall(callback, interval, repeatCount, args);
+		return juggler.repeatCall(interval, callback, repeatCount);
 	}
 
-	public function animate(target:Dynamic, duration:Float, ?transition:Dynamic):Tween
+	/** Starts a tween on this domain's clock; see {@link Juggler.tween}. */
+	public function tween(target:Tweenable, duration:Float, ease:Ease = Ease.LINEAR):Tween
 	{
-		return juggler.animate(target, duration, transition);
+		return juggler.tween(target, duration, ease);
 	}
 
-	public function tween(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
+	/** Stops the task a handle names; see {@link Juggler.stop}. */
+	public function stop(handle:MotionHandle):MotionHandle
 	{
-		return juggler.tween(target, duration, properties, transition);
-	}
-
-	public function to(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
-	{
-		return juggler.to(target, duration, properties, transition);
-	}
-
-	public function from(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):Tween
-	{
-		return juggler.from(target, duration, properties, transition);
+		return juggler.stop(handle);
 	}
 
 	public function sequence():SchedulerSequence

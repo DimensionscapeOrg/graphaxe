@@ -1,6 +1,5 @@
 package gx.motion.scheduler;
 
-import gx.events.Event;
 import gx.motion._internal.MotionTask;
 import gx.motion.scheduler._internal.CallNode;
 import gx.motion.scheduler._internal.IScheduleNode;
@@ -9,8 +8,9 @@ import gx.motion.scheduler._internal.SequenceNode;
 import gx.motion.scheduler._internal.TweenNode;
 import gx.motion.scheduler._internal.WaitNode;
 import gx.motion.scheduler._internal.WaitUntilNode;
-import gx.motion.scheduler._internal.ScheduleUtil;
+import gx.motion.tween.Ease;
 import gx.motion.tween.Tween;
+import gx.motion.tween.Tweenable;
 
 /**
  * Chainable sequence task scheduled inside a {@link TimeDomain}.
@@ -20,8 +20,7 @@ class SchedulerSequence extends MotionTask
 	public var domain(default, null):TimeDomain;
 	public var state(default, null):SchedulerTaskState = SchedulerTaskState.PENDING;
 
-	private var completeArgs:Array<Dynamic>;
-	private var completeCallback:Dynamic;
+	private var completeCallback:Void->Void;
 	private var rootNode:SequenceNode;
 	private var scheduledWithDomain:Bool;
 
@@ -49,37 +48,29 @@ class SchedulerSequence extends MotionTask
 		return this;
 	}
 
-	public function call(callback:Dynamic, ?args:Array<Dynamic>):SchedulerSequence
+	public function call(callback:Void->Void):SchedulerSequence
 	{
-		rootNode.add(new CallNode(callback, args));
+		rootNode.add(new CallNode(callback));
 		return this;
 	}
 
-	public inline function then(callback:Dynamic, ?args:Array<Dynamic>):SchedulerSequence
+	public inline function then(callback:Void->Void):SchedulerSequence
 	{
-		return call(callback, args);
+		return call(callback);
 	}
 
-	public function tween(target:Dynamic, duration:Float, ?configureTween:Tween->Void, ?transition:Dynamic):SchedulerSequence
+	/**
+	 * A tween, made when the sequence reaches it: `.tween(card, 0.3, Ease.QUAD_OUT, t -> t.to(ALPHA, 0))`.
+	 *
+	 * @param target What it animates.
+	 * @param duration Seconds.
+	 * @param ease The curve.
+	 * @param configure Gives the tween its properties.
+	 */
+	public function tween(target:Tweenable, duration:Float, ease:Ease, configure:Tween->Void):SchedulerSequence
 	{
-		rootNode.add(new TweenNode(target, duration, configureTween, transition));
+		rootNode.add(new TweenNode(target, duration, ease, configure));
 		return this;
-	}
-
-	public function to(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):SchedulerSequence
-	{
-		return tween(target, duration, function(tween)
-		{
-			tween.configure(properties);
-		}, transition);
-	}
-
-	public function from(target:Dynamic, duration:Float, properties:Dynamic, ?transition:Dynamic):SchedulerSequence
-	{
-		return tween(target, duration, function(tween)
-		{
-			tween.startAt(properties);
-		}, transition);
 	}
 
 	public function parallel(builders:Array<SchedulerSequence->Void>):SchedulerSequence
@@ -97,10 +88,9 @@ class SchedulerSequence extends MotionTask
 		return this;
 	}
 
-	public function onComplete(callback:Dynamic, ?args:Array<Dynamic>):SchedulerSequence
+	public function onComplete(callback:Void->Void):SchedulerSequence
 	{
 		completeCallback = callback;
-		completeArgs = args;
 		return this;
 	}
 
@@ -129,10 +119,9 @@ class SchedulerSequence extends MotionTask
 		if (rootNode.isComplete)
 		{
 			state = SchedulerTaskState.COMPLETED;
-			dispatchEventWith(Event.COMPLETE);
-			ScheduleUtil.invokeCallback(completeCallback, completeArgs);
+			var callback = completeCallback;
 			completeCallback = null;
-			completeArgs = null;
+			if (callback != null) callback();
 		}
 	}
 

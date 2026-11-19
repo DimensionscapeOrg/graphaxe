@@ -39,12 +39,6 @@ class Event extends emitter.Event
 	/** Generic scroll event type. */
 	public static inline var SCROLL:EventType<Event> = "scroll";
 
-	/** Requests that an object remove itself from the juggler. */
-	public static inline var REMOVE_FROM_JUGGLER:EventType<Event> = "removeFromJuggler";
-
-	/** Emitted after an object has been removed from the juggler. */
-	public static inline var REMOVED_FROM_JUGGLER:EventType<Event> = "removedFromJuggler";
-
 	/** Dispatched when a runtime root object has been created. */
 	public static inline var ROOT_CREATED:EventType<Event> = "rootCreated";
 
