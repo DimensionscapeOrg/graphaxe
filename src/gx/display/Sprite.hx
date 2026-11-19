@@ -11,27 +11,34 @@ class Sprite extends DisplayObjectContainer
 	public var cullMode(get, set):TriangleCulling;
 
 	/** Perspective focal length used for local 3D transforms. */
+	@:tween(gx.motion.tween.TweenProperty.FOCAL_LENGTH)
 	public var focalLength(get, set):Float;
 
 	/** `true` when the sprite behaves as a normal 2D container. */
 	public var isFlat(get, never):Bool;
 
 	/** Z-axis pivot used for local 3D transforms. */
+	@:tween(gx.motion.tween.TweenProperty.PIVOT_Z)
 	public var pivotZ(get, set):Float;
 
 	/** X-axis rotation in radians. */
+	@:tween(gx.motion.tween.TweenProperty.ROTATION_X)
 	public var rotationX(get, set):Float;
 
 	/** Y-axis rotation in radians. */
+	@:tween(gx.motion.tween.TweenProperty.ROTATION_Y)
 	public var rotationY(get, set):Float;
 
 	/** Z-axis rotation alias for {@link DisplayObject.rotation}. */
+	@:tween(gx.motion.tween.TweenProperty.ROTATION_Z)
 	public var rotationZ(get, set):Float;
 
 	/** Z-axis scale factor. */
+	@:tween(gx.motion.tween.TweenProperty.SCALE_Z)
 	public var scaleZ(get, set):Float;
 
 	/** Local z-position. */
+	@:tween(gx.motion.tween.TweenProperty.Z)
 	public var z(get, set):Float;
 
 	private var _cullMode:TriangleCulling = TriangleCulling.NONE;
@@ -183,35 +190,5 @@ class Sprite extends DisplayObjectContainer
 	{
 		_renderKind = isFlat ? DisplayObject.KIND_CONTAINER : DisplayObject.KIND_PROJECTED_SPRITE;
 		invalidateRenderState();
-	}
-
-	override public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
-	{
-		return switch (property)
-		{
-			case Z: z;
-			case SCALE_Z: scaleZ;
-			case ROTATION_X: rotationX;
-			case ROTATION_Y: rotationY;
-			case ROTATION_Z: rotationZ;
-			case PIVOT_Z: pivotZ;
-			case FOCAL_LENGTH: focalLength;
-			default: super.getTweenValue(property);
-		}
-	}
-
-	override public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
-	{
-		switch (property)
-		{
-			case Z: z = value;
-			case SCALE_Z: scaleZ = value;
-			case ROTATION_X: rotationX = value;
-			case ROTATION_Y: rotationY = value;
-			case ROTATION_Z: rotationZ = value;
-			case PIVOT_Z: pivotZ = value;
-			case FOCAL_LENGTH: focalLength = value;
-			default: super.setTweenValue(property, value);
-		}
 	}
 }

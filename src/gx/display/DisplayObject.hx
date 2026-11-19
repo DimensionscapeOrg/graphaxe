@@ -92,6 +92,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	private static inline final KIND_GPU_VIEW:Int = KIND_RENDER_VIEW;
 
 	/** Opacity multiplier in the range `0..1`. */
+	@:tween(gx.motion.tween.TweenProperty.ALPHA)
 	public var alpha(get, set):Float;
 	/** Top-most ancestor in this object's parent chain. */
 	public var base(get, never):DisplayObject;
@@ -113,6 +114,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	 */
 	public var backdropFilter(get, set):FragmentFilter;
 	/** Height in the parent's coordinate space. */
+	@:tween(gx.motion.tween.TweenProperty.HEIGHT)
 	public var height(get, set):Float;
 	/** Whether rendering currently uses a flattened snapshot texture. */
 	public var isFlattened(get, never):Bool;
@@ -123,24 +125,32 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	/** Parent container, or `null` when detached. */
 	public var parent(default, null):DisplayObjectContainer;
 	/** Local pivot x-coordinate. */
+	@:tween(gx.motion.tween.TweenProperty.PIVOT_X)
 	public var pivotX(get, set):Float;
 	/** Local pivot y-coordinate. */
+	@:tween(gx.motion.tween.TweenProperty.PIVOT_Y)
 	public var pivotY(get, set):Float;
 	/** Highest non-stage ancestor, or `null` when detached. */
 	public var root(get, never):DisplayObject;
 	/** Rotation in radians. */
+	@:tween(gx.motion.tween.TweenProperty.ROTATION)
 	public var rotation(get, set):Float;
 	/** Owning runtime when the object is on stage. */
 	public var runtime(get, never):gx.runtime.GraphaxeRuntime;
 	/** Uniform scale alias that reads and writes both `scaleX` and `scaleY`. */
+	@:tween(gx.motion.tween.TweenProperty.SCALE)
 	public var scale(get, set):Float;
 	/** Horizontal scale factor. */
+	@:tween(gx.motion.tween.TweenProperty.SCALE_X)
 	public var scaleX(get, set):Float;
 	/** Vertical scale factor. */
+	@:tween(gx.motion.tween.TweenProperty.SCALE_Y)
 	public var scaleY(get, set):Float;
 	/** Horizontal skew in radians. */
+	@:tween(gx.motion.tween.TweenProperty.SKEW_X)
 	public var skewX(get, set):Float;
 	/** Vertical skew in radians. */
+	@:tween(gx.motion.tween.TweenProperty.SKEW_Y)
 	public var skewY(get, set):Float;
 	/** Owning stage, or `null` when detached. */
 	public var stage(get, never):Stage;
@@ -165,10 +175,13 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	 */
 	public var nativeResolution(get, set):Bool;
 	/** Width in the parent's coordinate space. */
+	@:tween(gx.motion.tween.TweenProperty.WIDTH)
 	public var width(get, set):Float;
 	/** Local x-position. */
+	@:tween(gx.motion.tween.TweenProperty.X)
 	public var x(get, set):Float;
 	/** Local y-position. */
+	@:tween(gx.motion.tween.TweenProperty.Y)
 	public var y(get, set):Float;
 
 	private var _alpha:Float = 1.0;
@@ -1530,60 +1543,5 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		}
 
 		return 1.0;
-	}
-
-	/**
-	 * A display property by tween id; see {@link gx.motion.tween.Tweenable}.
-	 *
-	 * @param property The property.
-	 * @return Its value; `0` for one a display object doesn't have.
-	 */
-	public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
-	{
-		return switch (property)
-		{
-			case X: x;
-			case Y: y;
-			case ALPHA: alpha;
-			case SCALE: scale;
-			case SCALE_X: scaleX;
-			case SCALE_Y: scaleY;
-			case ROTATION: rotation;
-			case PIVOT_X: pivotX;
-			case PIVOT_Y: pivotY;
-			case SKEW_X: skewX;
-			case SKEW_Y: skewY;
-			case WIDTH: width;
-			case HEIGHT: height;
-			default: 0.0;
-		}
-	}
-
-	/**
-	 * Sets a display property by tween id; see {@link gx.motion.tween.Tweenable}. One a display object doesn't have is
-	 * ignored.
-	 *
-	 * @param property The property.
-	 * @param value Its new value.
-	 */
-	public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
-	{
-		switch (property)
-		{
-			case X: x = value;
-			case Y: y = value;
-			case ALPHA: alpha = value;
-			case SCALE: scale = value;
-			case SCALE_X: scaleX = value;
-			case SCALE_Y: scaleY = value;
-			case ROTATION: rotation = value;
-			case PIVOT_X: pivotX = value;
-			case PIVOT_Y: pivotY = value;
-			case SKEW_X: skewX = value;
-			case SKEW_Y: skewY = value;
-			case WIDTH: width = value;
-			case HEIGHT: height = value;
-			default:
-		}
 	}
 }

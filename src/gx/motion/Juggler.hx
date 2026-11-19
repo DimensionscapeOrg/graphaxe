@@ -132,7 +132,7 @@ class Juggler implements IAdvanceable
 	}
 
 	/**
-	 * Starts a tween. Give it its properties: `juggler.tween(card, 0.5, Ease.QUAD_OUT).to(ALPHA, 1).to(X, 200)`.
+	 * Starts a tween. Give it its properties: `juggler.tween(card, 0.5, Ease.QUAD_OUT).animate(ALPHA, 1).moveTo(200, 80)`.
 	 *
 	 * @param target What it animates; `null` for a tween that only gives its `progress` to `onUpdate`.
 	 * @param duration Seconds.
@@ -149,11 +149,11 @@ class Juggler implements IAdvanceable
 	/**
 	 * Calls `callback` once after `delay` seconds.
 	 *
-	 * @param delay Seconds.
 	 * @param callback What to call.
+	 * @param delay Seconds.
 	 * @return The call, pooled: keep its `handle` to stop it later.
 	 */
-	public function delayCall(delay:Float, callback:Void->Void):DelayedCall
+	public function delayCall(callback:Void->Void, delay:Float):DelayedCall
 	{
 		if (callback == null) throw new ArgumentError("callback must not be null");
 		var call = DelayedCall.fromPool(callback, delay, 1);
@@ -164,12 +164,12 @@ class Juggler implements IAdvanceable
 	/**
 	 * Calls `callback` every `interval` seconds.
 	 *
-	 * @param interval Seconds between calls.
 	 * @param callback What to call.
+	 * @param interval Seconds between calls.
 	 * @param repeatCount How many calls; `0` for ever.
 	 * @return The call, pooled: keep its `handle` to stop it later.
 	 */
-	public function repeatCall(interval:Float, callback:Void->Void, repeatCount:Int = 0):DelayedCall
+	public function repeatCall(callback:Void->Void, interval:Float, repeatCount:Int = 0):DelayedCall
 	{
 		if (callback == null) throw new ArgumentError("callback must not be null");
 		var call = DelayedCall.fromPool(callback, interval, repeatCount);

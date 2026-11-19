@@ -59,7 +59,7 @@ class EaseTest extends Test
 
 		var target = new TestTarget();
 		var tween = new Tween(target, 1.0).curve(Transitions.getTransition("testHalf"));
-		tween.to(TestTarget.VALUE, 10.0);
+		tween.animate(TestTarget.VALUE, 10.0);
 		tween.advanceTime(0.5);
 		Assert.floatEquals(2.5, target.value);
 
@@ -72,8 +72,8 @@ class EaseTest extends Test
 		var byEase = new TestTarget();
 		var byFunction = new TestTarget();
 		var tweens = [
-			new Tween(byEase, 1.0, Ease.QUAD_OUT).to(TestTarget.VALUE, 100.0),
-			new Tween(byFunction, 1.0).curve((t:Float) -> -t * (t - 2.0)).to(TestTarget.VALUE, 100.0),
+			new Tween(byEase, 1.0, Ease.QUAD_OUT).animate(TestTarget.VALUE, 100.0),
+			new Tween(byFunction, 1.0).curve((t:Float) -> -t * (t - 2.0)).animate(TestTarget.VALUE, 100.0),
 		];
 		for (tween in tweens) tween.advanceTime(0.3);
 		Assert.floatEquals(51.0, byEase.value);
@@ -86,9 +86,9 @@ class EaseTest extends Test
 		// Flixel's expo stops 2^-10 short of 1 by its formula; a tween still lands on its end value
 		var out = new TestTarget();
 		var inward = new TestTarget(5.0);
-		new Tween(out, 1.0, Ease.EXPO_OUT).to(TestTarget.VALUE, 100.0).advanceTime(1.0);
+		new Tween(out, 1.0, Ease.EXPO_OUT).animate(TestTarget.VALUE, 100.0).advanceTime(1.0);
 		Assert.equals(100.0, out.value);
-		var tween = new Tween(inward, 1.0, Ease.EXPO_IN).to(TestTarget.VALUE, 10.0);
+		var tween = new Tween(inward, 1.0, Ease.EXPO_IN).animate(TestTarget.VALUE, 10.0);
 		tween.advanceTime(0.0001);
 		tween.advanceTime(0.9999);
 		Assert.equals(10.0, inward.value);
@@ -100,9 +100,9 @@ class EaseTest extends Test
 		var short = new TestTarget();
 		var removed = new TestTarget();
 		var long = new TestTarget();
-		juggler.tween(short, 0.5).to(TestTarget.VALUE, 1.0);
-		var removedHandle = juggler.tween(removed, 2.0).to(TestTarget.VALUE, 1.0).handle;
-		juggler.tween(long, 2.0).to(TestTarget.VALUE, 1.0);
+		juggler.tween(short, 0.5).animate(TestTarget.VALUE, 1.0);
+		var removedHandle = juggler.tween(removed, 2.0).animate(TestTarget.VALUE, 1.0).handle;
+		juggler.tween(long, 2.0).animate(TestTarget.VALUE, 1.0);
 
 		juggler.advanceTime(0.5); // short finishes during the advance
 		juggler.stop(removedHandle); // outside an advance

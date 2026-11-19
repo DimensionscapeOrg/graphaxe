@@ -16,8 +16,10 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	/** Maximum audible distance for spatial playback. */
 	public var maxDistance(get, set):Float;
 	/** Stereo pan from `-1` (left) to `1` (right). */
+	@:tween(gx.motion.tween.TweenProperty.PAN)
 	public var pan(get, set):Float;
 	/** Playback pitch multiplier. */
+	@:tween(gx.motion.tween.TweenProperty.PITCH)
 	public var pitch(get, set):Float;
 	/** Reference distance used for attenuation. */
 	public var referenceDistance(get, set):Float;
@@ -28,6 +30,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	/** Whether the voice uses spatial positioning. */
 	public var spatial(get, set):Bool;
 	/** Volume multiplier before group gain is applied. */
+	@:tween(gx.motion.tween.TweenProperty.VOLUME)
 	public var volume(get, set):Float;
 	/** Spatial X coordinate. */
 	public var x(get, set):Float;
@@ -522,29 +525,5 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	private inline function __getEngineIndex():Int
 	{
 		return engineIndex;
-	}
-
-	/** `VOLUME`, `PITCH` or `PAN`; see {@link gx.motion.tween.Tweenable}. */
-	public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
-	{
-		return switch (property)
-		{
-			case VOLUME: volume;
-			case PITCH: pitch;
-			case PAN: pan;
-			default: 0.0;
-		}
-	}
-
-	/** Sets `VOLUME`, `PITCH` or `PAN`; see {@link gx.motion.tween.Tweenable}. */
-	public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
-	{
-		switch (property)
-		{
-			case VOLUME: volume = value;
-			case PITCH: pitch = value;
-			case PAN: pan = value;
-			default:
-		}
 	}
 }

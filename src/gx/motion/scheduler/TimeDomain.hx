@@ -87,13 +87,13 @@ class TimeDomain implements IAdvanceable
 	/** Calls `callback` once, `delay` seconds of this domain's time from now. */
 	public function after(delay:Float, callback:Void->Void):DelayedCall
 	{
-		return juggler.delayCall(delay, callback);
+		return juggler.delayCall(callback, delay);
 	}
 
 	/** Calls `callback` every `interval` seconds of this domain's time; `repeatCount` `0` for ever. */
 	public function every(interval:Float, callback:Void->Void, repeatCount:Int = 0):DelayedCall
 	{
-		return juggler.repeatCall(interval, callback, repeatCount);
+		return juggler.repeatCall(callback, interval, repeatCount);
 	}
 
 	/** Starts a tween on this domain's clock; see {@link Juggler.tween}. */

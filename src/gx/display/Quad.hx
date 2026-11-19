@@ -23,6 +23,7 @@ class Quad extends Mesh
 	}
 
 	/** Uniform vertex color applied across the quad. */
+	@:tween(gx.motion.tween.TweenProperty.COLOR)
 	public var color(get, set):Int;
 
 	private var _color:Int;
@@ -170,16 +171,5 @@ class Quad extends Mesh
 	{
 		_width = width;
 		_height = height;
-	}
-
-	override public function getTweenValue(property:gx.motion.tween.TweenProperty):Float
-	{
-		return property == gx.motion.tween.TweenProperty.COLOR ? color : super.getTweenValue(property);
-	}
-
-	override public function setTweenValue(property:gx.motion.tween.TweenProperty, value:Float):Void
-	{
-		if (property == gx.motion.tween.TweenProperty.COLOR) color = Std.int(value);
-		else super.setTweenValue(property, value);
 	}
 }

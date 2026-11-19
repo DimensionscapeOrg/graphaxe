@@ -60,7 +60,7 @@ class SchedulerSequence extends MotionTask
 	}
 
 	/**
-	 * A tween, made when the sequence reaches it: `.tween(card, 0.3, Ease.QUAD_OUT, t -> t.to(ALPHA, 0))`.
+	 * A tween, made when the sequence reaches it: `.tween(card, 0.3, Ease.QUAD_OUT, t -> t.animate(ALPHA, 0))`.
 	 *
 	 * @param target What it animates.
 	 * @param duration Seconds.

@@ -53,7 +53,7 @@ class TweenBench
 		for (i in 0...COUNT)
 		{
 			var target:Tweenable = sprites ? new Sprite() : new Plain();
-			juggler.tween(target, DURATION, Ease.EASE_OUT).x(100.0 + i).alpha(0.0);
+			juggler.tween(target, DURATION, Ease.EASE_OUT).animate(TweenProperty.X, 100.0 + i).fadeTo(0.0);
 		}
 		return measure(() -> juggler.advanceTime(STEP));
 	}
@@ -65,8 +65,8 @@ class TweenBench
 		var later = DURATION * 2;
 		for (i in 0...COUNT)
 		{
-			if (tweens) juggler.tween(new Sprite(), 1.0, Ease.EASE_OUT).x(100.0).delay(later);
-			else juggler.delayCall(later, noop);
+			if (tweens) juggler.tween(new Sprite(), 1.0, Ease.EASE_OUT).animate(TweenProperty.X, 100.0).delay(later);
+			else juggler.delayCall(noop, later);
 		}
 		return measure(() -> juggler.advanceTime(STEP));
 	}
@@ -78,7 +78,7 @@ class TweenBench
 		var sprites = [for (_ in 0...40) new Sprite()];
 		var frame = function()
 		{
-			for (sprite in sprites) juggler.tween(sprite, STEP * 6, Ease.QUAD_OUT).x(sprite.x + 1.0).alpha(0.5);
+			for (sprite in sprites) juggler.tween(sprite, STEP * 6, Ease.QUAD_OUT).animate(TweenProperty.X, sprite.x + 1.0).fadeTo(0.5);
 			juggler.advanceTime(STEP);
 		};
 		for (_ in 0...30) frame(); // the pool fills to the 240 running at once

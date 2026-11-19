@@ -25,7 +25,7 @@ class TweenAdvanceTimeTest extends Test
 		var completes = 0;
 
 		var tween = new Tween(target, 1.0);
-		tween.to(TestTarget.VALUE, 10.0);
+		tween.animate(TestTarget.VALUE, 10.0);
 		tween.repeat(3); // 3 cycles total -> 2 repeat boundaries
 		tween.onStart(() -> starts++).onRepeat(() -> repeats++).onComplete(() -> completes++);
 
@@ -48,7 +48,7 @@ class TweenAdvanceTimeTest extends Test
 		var completes = 0;
 
 		var tween = new Tween(target, 0.001);
-		tween.to(TestTarget.VALUE, 1.0);
+		tween.animate(TestTarget.VALUE, 1.0);
 		tween.repeat(200000); // 200k cycles bounded by repeatCount, not by time
 		tween.onComplete(() -> completes++);
 
@@ -67,7 +67,7 @@ class TweenAdvanceTimeTest extends Test
 		var repeats = 0;
 
 		var tween = new Tween(target, 1.0);
-		tween.to(TestTarget.VALUE, 10.0);
+		tween.animate(TestTarget.VALUE, 10.0);
 		tween.repeat(5);
 		tween.onRepeat(function():Void
 		{

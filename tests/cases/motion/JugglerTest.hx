@@ -18,12 +18,12 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var first = new TestTarget();
-		var handle = juggler.tween(first, 0.5).to(TestTarget.VALUE, 1.0).handle;
+		var handle = juggler.tween(first, 0.5).animate(TestTarget.VALUE, 1.0).handle;
 		juggler.advanceTime(0.5); // done: the tween goes back to the pool
 
 		Assert.isFalse(juggler.isActive(handle));
 		var second = new TestTarget();
-		var reused = juggler.tween(second, 1.0).to(TestTarget.VALUE, 1.0);
+		var reused = juggler.tween(second, 1.0).animate(TestTarget.VALUE, 1.0);
 		Assert.notEquals(handle, reused.handle);
 
 		Assert.equals(MotionHandle.NONE, juggler.stop(handle)); // names the old tween: stops nothing
@@ -50,7 +50,7 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var a = new TestTarget();
-		var handle = juggler.tween(a, 1.0).to(TestTarget.VALUE, 1.0).handle;
+		var handle = juggler.tween(a, 1.0).animate(TestTarget.VALUE, 1.0).handle;
 		juggler.advanceTime(0.25);
 		juggler.stop(handle);
 		juggler.advanceTime(1.0);
@@ -66,9 +66,9 @@ class JugglerTest extends Test
 		var mine = new TestTarget();
 		var theirs = new TestTarget();
 		var called = 0;
-		part.tween(mine, 1.0).to(TestTarget.VALUE, 1.0);
-		part.delayCall(0.5, () -> called++);
-		screen.tween(theirs, 1.0).to(TestTarget.VALUE, 1.0);
+		part.tween(mine, 1.0).animate(TestTarget.VALUE, 1.0);
+		part.delayCall(() -> called++, 0.5);
+		screen.tween(theirs, 1.0).animate(TestTarget.VALUE, 1.0);
 
 		screen.advanceTime(0.25);
 		part.timeScale = 0.0; // the part paused, the screen not
@@ -90,8 +90,8 @@ class JugglerTest extends Test
 		var juggler = new Juggler();
 		var a = new TestTarget();
 		var b = new TestTarget();
-		juggler.tween(a, 1.0).to(TestTarget.VALUE, 1.0);
-		juggler.tween(b, 1.0).to(TestTarget.VALUE, 1.0);
+		juggler.tween(a, 1.0).animate(TestTarget.VALUE, 1.0);
+		juggler.tween(b, 1.0).animate(TestTarget.VALUE, 1.0);
 		Assert.isTrue(juggler.containsTweens(a));
 		juggler.removeTweens(a);
 		Assert.isFalse(juggler.containsTweens(a));
@@ -104,9 +104,9 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var target = new TestTarget();
-		var gone = juggler.tween(new TestTarget(), 1.0).to(TestTarget.VALUE, 1.0).handle;
-		juggler.tween(target, 1.0).to(TestTarget.VALUE, 10.0);
-		juggler.tween(target, 1.0).to(TestTarget.VALUE, 20.0);
+		var gone = juggler.tween(new TestTarget(), 1.0).animate(TestTarget.VALUE, 1.0).handle;
+		juggler.tween(target, 1.0).animate(TestTarget.VALUE, 10.0);
+		juggler.tween(target, 1.0).animate(TestTarget.VALUE, 20.0);
 		juggler.stop(gone); // removal keeps the rest in the order they were added
 		juggler.advanceTime(1.0);
 		Assert.floatEquals(20.0, target.value);
@@ -116,8 +116,8 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var target = new TestTarget();
-		var first = juggler.tween(target, 1.0).to(TestTarget.VALUE, 100.0).handle;
-		var replacement = new Tween(target, 1.0).to(TestTarget.VALUE, 10.0).overwrite();
+		var first = juggler.tween(target, 1.0).animate(TestTarget.VALUE, 100.0).handle;
+		var replacement = new Tween(target, 1.0).animate(TestTarget.VALUE, 10.0).overwrite();
 		juggler.add(replacement);
 		Assert.isFalse(juggler.isActive(first));
 		juggler.advanceTime(1.0);
@@ -129,8 +129,8 @@ class JugglerTest extends Test
 		var juggler = new Juggler();
 		var target = new TestTarget();
 		var order:Array<String> = [];
-		var first = juggler.tween(target, 1.0).to(TestTarget.VALUE, 10.0).onComplete(() -> order.push("first"));
-		first.followedBy(target, 1.0).to(TestTarget.VALUE, 0.0).onComplete(() -> order.push("second"));
+		var first = juggler.tween(target, 1.0).animate(TestTarget.VALUE, 10.0).onComplete(() -> order.push("first"));
+		first.followedBy(target, 1.0).animate(TestTarget.VALUE, 0.0).onComplete(() -> order.push("second"));
 
 		juggler.advanceTime(1.0);
 		Assert.floatEquals(10.0, target.value);
@@ -147,7 +147,7 @@ class JugglerTest extends Test
 		var target = new TestTarget();
 		var completes = 0;
 		var updates = 0;
-		juggler.tween(target, 1.0).to(TestTarget.VALUE, 10.0).onUpdate(function(tween)
+		juggler.tween(target, 1.0).animate(TestTarget.VALUE, 10.0).onUpdate(function(tween)
 		{
 			updates++;
 			if (tween.progress > 0.2 && !tween.finished) tween.stop(true);
@@ -175,9 +175,9 @@ class JugglerTest extends Test
 		var juggler = new Juggler();
 		var sprite = new Sprite();
 		sprite.alpha = 0.0;
-		juggler.tween(sprite, 1.0, Ease.QUAD_IN_OUT).moveTo(100.0, 50.0).alpha(1.0).to(TweenProperty.Z, 4.0);
+		juggler.tween(sprite, 1.0, Ease.QUAD_IN_OUT).moveTo(100.0, 50.0).fadeTo(1.0).animate(TweenProperty.Z, 4.0);
 		var quad = new Quad(10, 10, 0x000000);
-		juggler.tween(quad, 1.0).color(0x804020);
+		juggler.tween(quad, 1.0).animate(TweenProperty.COLOR, 0x804020);
 
 		juggler.advanceTime(0.5);
 		Assert.floatEquals(50.0, sprite.x);
@@ -220,8 +220,8 @@ class JugglerTest extends Test
 		var juggler = new Juggler();
 		var ticks = 0;
 		var once = 0;
-		var handle = juggler.repeatCall(0.25, () -> ticks++).handle;
-		juggler.delayCall(0.6, () -> once++);
+		var handle = juggler.repeatCall(() -> ticks++, 0.25).handle;
+		juggler.delayCall(() -> once++, 0.6);
 		juggler.advanceTime(1.0);
 		Assert.equals(4, ticks);
 		Assert.equals(1, once);
@@ -235,7 +235,7 @@ class JugglerTest extends Test
 	{
 		var juggler = new Juggler();
 		var target = new TestTarget();
-		var mine = new Tween(target, 0.5).to(TestTarget.VALUE, 1.0);
+		var mine = new Tween(target, 0.5).animate(TestTarget.VALUE, 1.0);
 		juggler.add(mine);
 		juggler.advanceTime(0.5);
 		Assert.isTrue(mine.finished);
@@ -250,8 +250,8 @@ class JugglerTest extends Test
 		var scheduler = new Scheduler(new Juggler());
 		var game = new TestTarget();
 		var menu = new TestTarget();
-		scheduler.tween(game, 1.0, Ease.LINEAR, "game").to(TestTarget.VALUE, 1.0);
-		scheduler.tween(menu, 1.0, Ease.LINEAR, "menu").to(TestTarget.VALUE, 1.0);
+		scheduler.tween(game, 1.0, Ease.LINEAR, "game").animate(TestTarget.VALUE, 1.0);
+		scheduler.tween(menu, 1.0, Ease.LINEAR, "menu").animate(TestTarget.VALUE, 1.0);
 
 		scheduler.domain("game").pause();
 		scheduler.advanceTime(0.5);
@@ -270,7 +270,7 @@ class JugglerTest extends Test
 		var target = new TestTarget();
 		var log:Array<String> = [];
 		scheduler.sequence()
-			.tween(target, 1.0, Ease.LINEAR, t -> t.to(TestTarget.VALUE, 10.0))
+			.tween(target, 1.0, Ease.LINEAR, t -> t.animate(TestTarget.VALUE, 10.0))
 			.call(() -> log.push("moved"))
 			.wait(0.5)
 			.call(() -> log.push("waited"))

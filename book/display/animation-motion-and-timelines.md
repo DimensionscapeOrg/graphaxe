@@ -124,7 +124,7 @@ needing independent clocks, pause domains, or structured gameplay sequences.
 ```haxe
 var juggler = runtime.juggler;
 var fade = juggler.tween(card, 0.5, Ease.QUAD_OUT)
-	.to(ALPHA, 1)
+	.animate(ALPHA, 1)
 	.moveTo(200, 80)
 	.onComplete(showText)
 	.handle;
@@ -132,23 +132,23 @@ var fade = juggler.tween(card, 0.5, Ease.QUAD_OUT)
 
 Every display object is `Tweenable`: `X`, `Y`, `ALPHA`, `SCALE`, `SCALE_X`, `SCALE_Y`, `ROTATION`,
 the pivots and skews, `WIDTH`, `HEIGHT`, a `Quad`'s `COLOR` (blended per channel) and a `Sprite`'s
-3D properties. Anything else becomes one by implementing two methods, with ids of its own from
-`TweenProperty.FIRST_CUSTOM` up:
+3D properties; so is a sound's `AudioVoice` (`VOLUME`, `PITCH`, `PAN`). Anything else becomes one by
+marking its fields `@:tween`:
 
 ```haxe
 class Camera implements Tweenable
 {
-	public static inline var ZOOM:TweenProperty = 1000;
-
-	public var zoom:Float = 1;
-
-	public function getTweenValue(property:TweenProperty):Float
-		return property == ZOOM ? zoom : 0;
-
-	public function setTweenValue(property:TweenProperty, value:Float):Void
-		if (property == ZOOM) zoom = value;
+	@:tween public var zoom:Float = 1;
+	@:tween(color) public var tint:Int = 0xFFFFFFFF;
 }
+
+juggler.tween(camera, 0.5, Ease.QUAD_OUT).animate(Camera.ZOOM, 1.2);
 ```
+
+The macro writes each field's id (`Camera.ZOOM`), the reads and writes, and the two methods an
+editor uses: `findTweenProperty("zoom")` and `listTweenProperties`. A timeline saved by Beat Fusion
+Studio names properties, never numbers, and binds them once when it loads. A subclass's ids count on
+from its parent's, so they never collide; a field with a setter is written through it.
 
 Nothing here reflects or boxes: a frame writes each property through one virtual call, a built-in
 `Ease` is one switch, and callbacks take no arguments. A tween with no target moves nothing and
@@ -184,7 +184,7 @@ from the screen's takes its tasks with it. Groups are structure, not numbers to 
 
 ```haxe
 var rowMotion = screenMotion.child();
-rowMotion.tween(row, 0.2, Ease.QUAD_OUT).to(X, 90);
+rowMotion.tween(row, 0.2, Ease.QUAD_OUT).animate(X, 90);
 // The row leaves the list:
 rowMotion.purge();
 ```
@@ -210,7 +210,7 @@ var ui = runtime.scheduler.domain("ui");
 ui.after(0.2, showTooltip);
 
 runtime.scheduler.sequence("game")
-	.tween(player, 0.25, Ease.EASE_OUT, t -> t.to(X, 400))
+	.tween(player, 0.25, Ease.EASE_OUT, t -> t.animate(X, 400))
 	.waitUntil(() -> player.grounded)
 	.call(spawnDust);
 ```

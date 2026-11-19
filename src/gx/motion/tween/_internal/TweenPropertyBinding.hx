@@ -8,14 +8,11 @@ import gx.utils.Color;
 @:dox(hide)
 class TweenPropertyBinding
 {
-	/** A number, straight. */
-	public static inline var VALUE:Int = 0;
-	/** An `0xAARRGGBB` colour, per channel. */
-	public static inline var COLOR:Int = 1;
-	/** An angle in radians, the short way round. */
-	public static inline var ANGLE:Int = 2;
-	/** An angle in degrees, the short way round. */
-	public static inline var ANGLE_DEGREES:Int = 3;
+	// How the property blends: TweenProperty's KIND_ values
+	public static inline var VALUE:Int = TweenProperty.KIND_VALUE;
+	public static inline var COLOR:Int = TweenProperty.KIND_COLOR;
+	public static inline var ANGLE:Int = TweenProperty.KIND_ANGLE;
+	public static inline var ANGLE_DEGREES:Int = TweenProperty.KIND_ANGLE_DEGREES;
 
 	public var property(default, null):TweenProperty;
 	public var startValue(default, null):Float = 0.0;

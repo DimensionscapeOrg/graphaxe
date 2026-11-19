@@ -7,7 +7,7 @@ import gx.utils.Stack;
 /**
  * Moves a {@link Tweenable}'s properties from where they are to where they're told, over `duration` seconds, eased.
  *
- * `juggler.tween(card, 0.5, Ease.QUAD_OUT).to(ALPHA, 1).to(X, 200).onComplete(done)`. Properties are ids, written
+ * `juggler.tween(card, 0.5, Ease.QUAD_OUT).animate(ALPHA, 1).moveTo(200, 80).onComplete(done)`, Starling's shape. Properties are ids, written
  * through one virtual call a frame; a built-in `Ease` is one switch; callbacks take nothing, so a frame calls nothing
  * that boxes or reflects. A tween with no target moves no property and gives its `progress` to `onUpdate`.
  *
@@ -101,10 +101,10 @@ class Tween extends MotionTask
 		return this;
 	}
 
-	/** Moves `property` to `value`: a colour per channel for `COLOR`, a number otherwise. */
-	public function to(property:TweenProperty, value:Float):Tween
+	/** Moves `property` to `value`, blended as the property's `kind` says. */
+	public function animate(property:TweenProperty, value:Float):Tween
 	{
-		return bind(property, value, property == TweenProperty.COLOR ? TweenPropertyBinding.COLOR : TweenPropertyBinding.VALUE);
+		return bind(property, value, property.kind);
 	}
 
 	/** Moves `property` from `value` to where it is now, setting it to `value` straight away. */
@@ -118,8 +118,7 @@ class Tween extends MotionTask
 	/** Moves `property` from `start` to `end`, whatever it is now. */
 	public function fromTo(property:TweenProperty, start:Float, end:Float):Tween
 	{
-		var kind = property == TweenProperty.COLOR ? TweenPropertyBinding.COLOR : TweenPropertyBinding.VALUE;
-		bindingFor(property).resetFrom(property, start, end, kind);
+		bindingFor(property).resetFrom(property, start, end, property.kind);
 		return this;
 	}
 
@@ -141,21 +140,28 @@ class Tween extends MotionTask
 		return bind(property, value, TweenPropertyBinding.ANGLE_DEGREES);
 	}
 
-	public inline function x(value:Float):Tween return to(TweenProperty.X, value);
-	public inline function y(value:Float):Tween return to(TweenProperty.Y, value);
-	public inline function alpha(value:Float):Tween return to(TweenProperty.ALPHA, value);
-	public inline function scale(value:Float):Tween return to(TweenProperty.SCALE, value);
-	public inline function rotation(value:Float):Tween return to(TweenProperty.ROTATION, value);
-	public inline function color(value:Int):Tween return toColor(TweenProperty.COLOR, value);
-
+	/** Moves `x` and `y`. */
 	public inline function moveTo(x:Float, y:Float):Tween
 	{
-		return to(TweenProperty.X, x).to(TweenProperty.Y, y);
+		return animate(TweenProperty.X, x).animate(TweenProperty.Y, y);
 	}
 
-	public inline function scaleTo(x:Float, y:Float):Tween
+	/** Scales to `factor`, or to `factor` across and `factorY` down. */
+	public inline function scaleTo(factor:Float, ?factorY:Float):Tween
 	{
-		return to(TweenProperty.SCALE_X, x).to(TweenProperty.SCALE_Y, y);
+		return animate(TweenProperty.SCALE_X, factor).animate(TweenProperty.SCALE_Y, factorY != null ? factorY : factor);
+	}
+
+	/** Fades `alpha` to `value`. */
+	public inline function fadeTo(value:Float):Tween
+	{
+		return animate(TweenProperty.ALPHA, value);
+	}
+
+	/** Turns `rotation` to `angle` radians. */
+	public inline function rotateTo(angle:Float):Tween
+	{
+		return animate(TweenProperty.ROTATION, angle);
 	}
 
 	/** `from` to `to` at the current `progress`: for an `onUpdate` that places something itself. */
