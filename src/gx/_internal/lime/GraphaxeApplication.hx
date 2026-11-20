@@ -109,6 +109,16 @@ class GraphaxeApplication extends Application
 		{
 			root = resolveRoot();
 			config = resolveGraphaxeConfig();
+			// No usable graphics context (a driver without OpenGL and no software fallback): the app hears it instead
+			// of the device failing deep in its first GL call
+			var unusable = RenderDeviceFactory.unusableContext(config != null ? config.renderBackend : null, window);
+			if (unusable != null)
+			{
+				var handler = gx.rendering.RenderAvailability.onUnavailable;
+				if (handler == null) throw new gx.errors.RenderError(unusable);
+				handler(unusable);
+				return;
+			}
 			device = RenderDeviceFactory.create(config != null ? config.renderBackend : null, window);
 			if (assetBackend == null) assetBackend = new LimeAssetBackend();
 			// Build the runtime with the root detached, wire the managed window back-reference,

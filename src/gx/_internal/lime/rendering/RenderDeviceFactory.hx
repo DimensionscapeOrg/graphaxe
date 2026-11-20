@@ -22,6 +22,23 @@ class RenderDeviceFactory
 		};
 	}
 
+	/**
+		Why the window's context can't back the backend asked for, or null when it can. Only an OpenGL device on a real
+		window is checked: a window whose driver made no GL context (Lime then falls back to a software SDL renderer,
+		or to nothing) has no context of type OPENGL, OPENGLES or WEBGL. Without a window (headless) nothing is checked.
+	**/
+	public static function unusableContext(?requested:RenderBackend, ?nativeWindow:LimeWindow):Null<String>
+	{
+		if (nativeWindow == null || resolveBackend(requested, nativeWindow) == RenderBackend.VULKAN) return null;
+		var context = nativeWindow.context;
+		if (context == null) return "The window has no graphics context: the graphics driver couldn't make an OpenGL context.";
+		return switch (context.type)
+		{
+			case RenderContextType.OPENGL, RenderContextType.OPENGLES, RenderContextType.WEBGL: null;
+			default: 'The window\'s graphics context is ${context.type}, not OpenGL: the graphics driver couldn\'t make an OpenGL context.';
+		};
+	}
+
 	public static function resolveBackend(?requested:RenderBackend, ?nativeWindow:LimeWindow):RenderBackend
 	{
 		var resolved = RenderBackend.normalize(requested);
