@@ -557,6 +557,9 @@ class Video extends DisplayObject
 		if (nativeVideo != null)
 		{
 			nativeVideo.__updatePlaybackFrame();
+			// Its frames are read as it is drawn: a playing video changes the picture, so a runtime that skips
+			// unchanged frames still draws it
+			if (nativeVideo.__needsDraw()) invalidateRenderState();
 			applyNaturalSize(nativeVideo.videoWidth, nativeVideo.videoHeight);
 			if (nativeVideo.lastError != null && nativeVideo.lastError != reportedError) {
 				reportedError = nativeVideo.lastError;

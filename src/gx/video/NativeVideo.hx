@@ -187,6 +187,17 @@ class NativeVideo
 		frame = new VideoFrame(); yView = uvView = null;
 	}
 	private function __didReachEnd():Bool return ended;
+	/**
+		Whether the next frame has to be drawn for the picture to keep up: while it plays, while it waits for its first
+		picture after opening, seeking or stopping, and while it is to play once a lost context comes back. Frames are
+		read when drawn, so an app that skips unchanged frames would otherwise leave the decoder unread, and Lime would
+		catch the picture up to the sound by seeking.
+	**/
+	private function __needsDraw():Bool
+	{
+		if (playback == null) return recovery != null && recovery.playing;
+		return playback.playing || !hasFrame;
+	}
 	private function __updatePlaybackFrame():Void {readPending = true; applySoundTransform();}
 	private function __ensureContextGeneration(generation:Int):Void
 	{
