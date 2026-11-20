@@ -629,7 +629,7 @@ class Painter
 		{
 		#end
 		if (!object.visible || object.alpha <= 0.0) return true;
-		if (object.clipRect != null || object.mask != null || object.filter != null) return false;
+		if (object._clipRect != null || object.mask != null || object.filter != null) return false;
 		if (object._renderKind != DisplayObject.KIND_MESH) return false;
 
 		var mesh:Mesh = cast object;
@@ -678,7 +678,7 @@ class Painter
 	private function canSkipInlineTargetClear(object:DisplayObject, parentTransform:Matrix, parentAlpha:Float):Bool
 	{
 		if (object == null) return false;
-		if (object.clipRect != null || object.mask != null || object.filter != null) return false;
+		if (object._clipRect != null || object.mask != null || object.filter != null) return false;
 		if (object._renderKind != DisplayObject.KIND_MESH) return false;
 		if (inlineTargetWidth <= 0 || inlineTargetHeight <= 0) return false;
 
@@ -772,7 +772,7 @@ class Painter
 			}
 		}
 
-		var clipRect = !flattened ? object.clipRect : null;
+		var clipRect = !flattened ? object._clipRect : null;
 		if (clipRect != null)
 		{
 			finishClipRectBarrier(context);
@@ -854,7 +854,7 @@ class Painter
 	private function drawFilteredObjectNested(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
 	{
 		var bounds = getFilteredContentBounds(object, tempBounds);
-		var objectClipRect = object.clipRect;
+		var objectClipRect = object._clipRect;
 		if (objectClipRect != null)
 		{
 			bounds = bounds.intersection(objectClipRect, tempBounds);
@@ -1123,7 +1123,7 @@ class Painter
 	{
 		if (object.runtime == null) return;
 		var bounds = object.getLocalBounds(getRectAtDepth(depth));
-		var objectClipRect = object.clipRect;
+		var objectClipRect = object._clipRect;
 		if (objectClipRect != null) bounds = bounds.intersection(objectClipRect, getRectAtDepth(depth));
 		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
 
@@ -1195,11 +1195,11 @@ class Painter
 			worldAlpha:Float, depth:Int):Void
 	{
 		var flattened = object._flattenTexture != null;
-		var cachedContainer:DisplayObjectContainer = !flattened && object.clipRect == null ? Std.downcast(object, DisplayObjectContainer) : null;
+		var cachedContainer:DisplayObjectContainer = !flattened && object._clipRect == null ? Std.downcast(object, DisplayObjectContainer) : null;
 		var useSourceCache = cachedContainer != null && prepareSourceCachedContainer(cachedContainer, context, depth + 21, null, worldTransform);
 		var cachedSourceBounds = useSourceCache ? getRectAtDepth(depth + 23).copyFrom(cachedContainer._sourceCacheBounds) : null;
 		var bounds = flattened ? tempBounds.copyFrom(object._flattenBounds) : (useSourceCache ? tempBounds.copyFrom(cachedSourceBounds) : object.getLocalBounds(tempBounds));
-		var objectClipRect = !flattened ? object.clipRect : null;
+		var objectClipRect = !flattened ? object._clipRect : null;
 		if (objectClipRect != null)
 		{
 			bounds = bounds.intersection(objectClipRect, tempBounds);
@@ -1534,7 +1534,7 @@ class Painter
 		}
 
 		var worldAlpha = parentAlpha * object.alpha;
-		var clipRect = !flattened ? object.clipRect : null;
+		var clipRect = !flattened ? object._clipRect : null;
 		if (clipRect != null)
 		{
 			finishClipRectBarrier(context);
@@ -1874,7 +1874,7 @@ class Painter
 	private function getRectangularMaskBounds(mask:DisplayObject, parentTransform:Matrix, depth:Int, ?projection:Projection3D, ?out:Rectangle):Rectangle
 	{
 		if (projection != null || mask == null || !mask.visible || mask.alpha <= 0.0) return null;
-		if (mask.clipRect != null || mask._renderKind != DisplayObject.KIND_MESH) return null;
+		if (mask._clipRect != null || mask._renderKind != DisplayObject.KIND_MESH) return null;
 		if (out == null) out = tempMaskBounds;
 
 		var mesh:Mesh = cast mask;
@@ -1899,7 +1899,7 @@ class Painter
 		if (out == null) out = tempMaskBounds;
 
 		var maskBounds = mask.getLocalBounds(out);
-		var maskClipRect = mask.clipRect;
+		var maskClipRect = mask._clipRect;
 		if (maskClipRect != null)
 		{
 			maskBounds = maskBounds.intersection(maskClipRect, out);

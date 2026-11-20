@@ -187,6 +187,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	private var _alpha:Float = 1.0;
 	private var _blendMode:BlendMode = BlendMode.NORMAL;
 	private var _boundsHelper:Rectangle = new Rectangle();
+	@:allow(gx.rendering.Painter)
 	private var _clipRect:Rectangle = null;
 	private var _cursor:CursorStyle = CursorStyle.INHERIT;
 	private var _filter:FragmentFilter = null;
@@ -595,6 +596,34 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	{
 		if (out == null) out = new Rectangle();
 		return out.setTo(0.0, 0.0, getLocalBoundsWidth(), getLocalBoundsHeight());
+	}
+
+	/**
+	 * Whether a stage point would show this object: the object and every ancestor are visible, and the point is
+	 * inside each of their clip rectangles and masks. It says nothing of the object's own bounds (use `getBounds` or
+	 * `hitTest` for that), so a list clipped to a window can ask whether the pointer is over the window's open part.
+	 * Allocates nothing.
+	 *
+	 * @param stageX Stage x-coordinate.
+	 * @param stageY Stage y-coordinate.
+	 * @return `false` when something hides or clips the point away.
+	 */
+	public function showsPoint(stageX:Float, stageY:Float):Bool
+	{
+		var node = this;
+		while (node != null)
+		{
+			if (!node.visible) return false;
+			if (node._clipRect != null || node._mask != null)
+			{
+				var local = node.globalToLocal(stageX, stageY, node._hitTestMaskPointAltHelper);
+				var localX = local.x, localY = local.y;
+				if (node._clipRect != null && !node._clipRect.contains(localX, localY)) return false;
+				if (node._mask != null && !node.__maskCoversLocal(localX, localY)) return false;
+			}
+			node = node.parent;
+		}
+		return true;
 	}
 
 	/**
@@ -1249,18 +1278,15 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 			return false;
 		}
 
-		var mask = _mask;
-		if (mask != null)
-		{
-			transformationMatrix.transformPoint(localX, localY, _hitTestMaskPointHelper);
-			mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y, _hitTestMaskPointAltHelper);
-			if (mask.__hitTestMaskLocal(_hitTestMaskPointAltHelper.x, _hitTestMaskPointAltHelper.y) == null)
-			{
-				return false;
-			}
-		}
+		return _mask == null || __maskCoversLocal(localX, localY);
+	}
 
-		return true;
+	/** Whether this object's mask covers a point in its local space. */
+	private function __maskCoversLocal(localX:Float, localY:Float):Bool
+	{
+		transformationMatrix.transformPoint(localX, localY, _hitTestMaskPointHelper);
+		_mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y, _hitTestMaskPointAltHelper);
+		return _mask.__hitTestMaskLocal(_hitTestMaskPointAltHelper.x, _hitTestMaskPointAltHelper.y) != null;
 	}
 
 	@:dox(hide)
