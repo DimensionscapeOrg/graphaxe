@@ -16,6 +16,12 @@ import gx.textures.TextureArrayFamily;
 
 /**
  * Lightweight particle emitter rendered through a {@link MeshBatch}.
+ *
+ * A particle can change over its life: its alpha fades from `alphaStart` to `alphaEnd` along `fadeCurve` (after an
+ * optional `fadeIn`), its colour turns from the colour it was born with to `endColor` (`colorOverLife`), and its size
+ * goes to `scaleEnd` times its size at birth, on top of its own drift (`scaleVelocityMin`, `scaleVelocityMax`). The
+ * defaults are the emitter's older behaviour: a fade to nothing on the square of the life left, one colour, the size
+ * drifting. Particles start anywhere in a rectangle, a filled ellipse or on an ellipse's edge (`emissionShape`).
  */
 class ParticleEmitter extends MeshBatch implements IAdvanceable
 {
@@ -30,15 +36,35 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var textureVariants(get, never):Array<Texture>;
 	/** Starting alpha applied to newly emitted particles. */
 	public var alphaStart:Float = 1.0;
+	/** The alpha a particle has faded to when its life ends. */
+	public var alphaEnd:Float = 0.0;
+	/**
+	 * How the fade runs: the alpha goes from `alphaStart` to `alphaEnd` as the life left (1 to 0) raised to this power.
+	 * 2 drops quickly and lingers faint, 1 is even, below 1 holds bright and fades late.
+	 */
+	public var fadeCurve:Float = 2.0;
+	/** The part of a particle's life (0 to 1) over which it fades in from nothing; 0 is born at full alpha. */
+	public var fadeIn:Float = 0.0;
+	/** Whether particles turn from the colour they're born with to `endColor` over their life (fire cooling, smoke greying). */
+	public var colorOverLife:Bool = false;
+	/** The colour particles turn to by the end of their life, with `colorOverLife`; fixed for each particle when it's born. */
+	public var endColor:Int = 0xFFFFFF;
+	/** A particle's size when its life ends, as a multiple of its size at birth (below 1 shrinks, above 1 spreads). */
+	public var scaleEnd:Float = 1.0;
+	/** The range of each particle's own size drift, per second, picked when it's born. */
+	public var scaleVelocityMin:Float = -0.1375;
+	public var scaleVelocityMax:Float = 0.4125;
+	/** Where in the emission area particles start: anywhere in the rectangle, in the ellipse it bounds, or on that ellipse's edge. */
+	public var emissionShape:ParticleEmissionShape = ParticleEmissionShape.RECTANGLE;
 	/** Selects whether the emitter uses instanced or ordinary mesh batching. */
 	public var drawMode(get, set):ParticleEmitterDrawMode;
 	/** Emitter direction in radians. */
 	public var angle:Float = -Math.PI * 0.5;
 	/** Per-second drag factor applied to velocity. */
 	public var drag:Float = 0.0;
-	/** Height of the rectangular emission area. */
+	/** Height of the emission area (its ellipse's height for `ELLIPSE` and `RING`). */
 	public var emissionAreaHeight:Float = 0.0;
-	/** Width of the rectangular emission area. */
+	/** Width of the emission area (its ellipse's width for `ELLIPSE` and `RING`). */
 	public var emissionAreaWidth:Float = 0.0;
 	/** Continuous emission rate in particles per second. */
 	public var emissionRate:Float = 0.0;
@@ -318,10 +344,50 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		return min + (max - min) * ratio;
 	}
 
+	/** `particle`'s alpha now: its fade (`alphaEnd`, `fadeCurve`) and any fade-in. */
+	private inline function alphaOf(particle:Particle):Float
+	{
+		var left = particle.life / particle.maxLife;
+		var along = fadeCurve == 2.0 ? left * left : (fadeCurve == 1.0 ? left : Math.pow(left, fadeCurve));
+		var alpha = alphaEnd + (particle.alpha - alphaEnd) * along;
+		if (fadeIn > 0.0 && 1.0 - left < fadeIn) alpha *= (1.0 - left) / fadeIn;
+		return alpha;
+	}
+
+	/** `particle`'s colour now: the colour it was born with, turning to its end colour as it ages. */
+	private inline function colorOf(particle:Particle):Int
+	{
+		var from = particle.color, to = particle.endColor;
+		if (from == to) return from;
+		var age = 1.0 - particle.life / particle.maxLife;
+		var r = Std.int(((from >> 16) & 0xFF) + ((((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * age));
+		var g = Std.int(((from >> 8) & 0xFF) + ((((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * age));
+		var b = Std.int((from & 0xFF) + (((to & 0xFF) - (from & 0xFF)) * age));
+		return (r << 16) | (g << 8) | b;
+	}
+
+	/** `particle`'s size now: its own (with its drift), going to `scaleEnd` times that by the end of its life. */
+	private inline function scaleOf(particle:Particle):Float
+	{
+		return scaleEnd == 1.0 ? particle.scale : particle.scale * (1.0 + (scaleEnd - 1.0) * (1.0 - particle.life / particle.maxLife));
+	}
+
 	private inline function emitConfiguredParticle():Void
 	{
-		var localX = emitterX + (Math.random() - 0.5) * emissionAreaWidth;
-		var localY = emitterY + (Math.random() - 0.5) * emissionAreaHeight;
+		var localX:Float, localY:Float;
+		if (emissionShape == ParticleEmissionShape.RECTANGLE)
+		{
+			localX = emitterX + (Math.random() - 0.5) * emissionAreaWidth;
+			localY = emitterY + (Math.random() - 0.5) * emissionAreaHeight;
+		}
+		else
+		{
+			// Even over the ellipse's area (the square root), or on its edge
+			var around = Math.random() * Math.PI * 2.0;
+			var out = emissionShape == ParticleEmissionShape.RING ? 0.5 : Math.sqrt(Math.random()) * 0.5;
+			localX = emitterX + Math.cos(around) * out * emissionAreaWidth;
+			localY = emitterY + Math.sin(around) * out * emissionAreaHeight;
+		}
 		var emissionAngle = angle + (Math.random() - 0.5) * spread;
 		emitParticle(localX, localY, emissionAngle, emitColor, speedMin, speedMax, lifeMin, lifeMax, scaleMin, scaleMax, alphaStart, spinMin, spinMax);
 	}
@@ -334,11 +400,12 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		var speed = lerp(speedMin, speedMax, Math.random());
 		var life = lerp(lifeMin, lifeMax, Math.random());
 		var scale = lerp(scaleMin, scaleMax, Math.random());
-		var scaleVelocity = (Math.random() - 0.25) * 0.55;
+		var scaleVelocity = lerp(scaleVelocityMin, scaleVelocityMax, Math.random());
 		var rotation = Math.random() * Math.PI * 2.0;
 		var spin = lerp(spinMin, spinMax, Math.random());
 		var particle = particles[particleCount];
-		particle.setTo(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, life, scale, scaleVelocity, rotation, spin, color, alpha, resolveTextureVariantIndex());
+		particle.setTo(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, life, scale, scaleVelocity, rotation, spin, color,
+			colorOverLife ? endColor : color, alpha, resolveTextureVariantIndex());
 		particleCount++;
 	}
 
@@ -366,16 +433,16 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		for (particleIndex in 0...particleCount)
 		{
 			var particle = particles[particleIndex];
-			var ratio = particle.life / particle.maxLife;
-			var drawAlpha = particle.alpha * ratio * ratio;
-			var color = particle.color;
+			var drawAlpha = alphaOf(particle);
+			var color = colorOf(particle);
 			// Straight colour, as on the variant path: the material premultiplies vertex colour when the batch is
 			// built. (The instanced path writes straight to the GPU, so it premultiplies itself.)
 			var red = ((color >> 16) & 0xFF) / 255.0;
 			var green = ((color >> 8) & 0xFF) / 255.0;
 			var blue = (color & 0xFF) / 255.0;
-			var cos = Math.cos(particle.rotation) * particle.scale;
-			var sin = Math.sin(particle.rotation) * particle.scale;
+			var drawScale = scaleOf(particle);
+			var cos = Math.cos(particle.rotation) * drawScale;
+			var sin = Math.sin(particle.rotation) * drawScale;
 			var a = cos;
 			var b = sin;
 			var c = -sin;
@@ -408,8 +475,7 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		for (particleIndex in 0...particleCount)
 		{
 			var particle = particles[particleIndex];
-			var ratio = particle.life / particle.maxLife;
-			var drawAlpha = particle.alpha * ratio * ratio;
+			var drawAlpha = alphaOf(particle);
 			var texture = getTextureVariant(particle.textureIndex);
 			if (texture == null) continue;
 
@@ -421,9 +487,10 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 			helperImage.x = particle.x;
 			helperImage.y = particle.y;
 			helperImage.rotation = particle.rotation;
-			helperImage.scaleX = particle.scale;
-			helperImage.scaleY = particle.scale;
-			helperImage.color = particle.color;
+			var drawScale = scaleOf(particle);
+			helperImage.scaleX = drawScale;
+			helperImage.scaleY = drawScale;
+			helperImage.color = colorOf(particle);
 			helperImage.alpha = 1.0;
 			addMeshAt(helperImage, -1, -1, null, drawAlpha);
 		}
@@ -714,9 +781,8 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 			var layout = getVariantLayout(particle.textureIndex);
 			if (layout == null) continue;
 
-			var ratio = particle.life / particle.maxLife;
-			var drawAlpha = particle.alpha * ratio * ratio * parentAlpha;
-			var drawScale = particle.scale;
+			var drawAlpha = alphaOf(particle) * parentAlpha;
+			var drawScale = scaleOf(particle);
 			var cos = Math.cos(particle.rotation) * drawScale;
 			var sin = Math.sin(particle.rotation) * drawScale;
 			var localA = cos;
@@ -729,7 +795,7 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 			var worldD = parentB * localC + parentD * localD;
 			var worldTx = parentA * particle.x + parentC * particle.y + parentTx;
 			var worldTy = parentB * particle.x + parentD * particle.y + parentTy;
-			var color = particle.color;
+			var color = colorOf(particle);
 			var red = ((color >> 16) & 0xFF) / 255.0;
 			var green = ((color >> 8) & 0xFF) / 255.0;
 			var blue = (color & 0xFF) / 255.0;

@@ -158,6 +158,8 @@ class BatchProcessor
 	private var multiBatchPrioritySplitCount:Int = 0;
 	private var particleInstanceCount:Int = 0;
 	private var particleInstances:Float32Array;
+	/** What each flush tells the render context about its textures: one object, set again per draw call and released after it. */
+	private final flushTextureInfo = new BatchTextureInfo(TextureBatchMode.SINGLE);
 	private var pendingSingleAlpha:Float = 1.0;
 	private var pendingSingleMesh:Mesh;
 	private var pendingSingleScale:Float = 1.0;
@@ -1559,14 +1561,14 @@ class BatchProcessor
 		var textureInfo = switch (currentBatchMode)
 		{
 			case TextureBatchMode.MULTI_SAMPLER:
-				BatchTextureInfo.multiSampler(currentTextures, batchSelectorData, batchVertexCount);
+				flushTextureInfo.setTo(TextureBatchMode.MULTI_SAMPLER, null, currentTextures, batchSelectorData, batchVertexCount);
 			case TextureBatchMode.TEXTURE_ARRAY:
-				BatchTextureInfo.textureArray(currentArrayFamily, batchSelectorData, batchVertexCount);
+				flushTextureInfo.setTo(TextureBatchMode.TEXTURE_ARRAY, null, null, batchSelectorData, batchVertexCount, currentArrayFamily);
 			case TextureBatchMode.MULTI_ARRAY_SAMPLER:
-				BatchTextureInfo.multiArraySampler(currentTextures, currentArrayFamilies, batchSelectorData, batchVertexCount, batchSecondarySelectorData,
-					batchVertexCount);
+				flushTextureInfo.setTo(TextureBatchMode.MULTI_ARRAY_SAMPLER, null, currentTextures, batchSelectorData, batchVertexCount, null,
+					currentArrayFamilies, batchSecondarySelectorData, batchVertexCount);
 			default:
-				BatchTextureInfo.single(currentTexture);
+				flushTextureInfo.setTo(TextureBatchMode.SINGLE, currentTexture);
 		};
 
 		if (batchUsesSamplingData) {
@@ -1575,6 +1577,7 @@ class BatchProcessor
 		}
 		context.drawMeshBatch(batchVertices, batchVertexCount, batchIndices, batchIndexCount, currentBlendMode, textureInfo, batchQuadCount, batchUsesCanonicalQuadIndices,
 			currentMaterial != null ? currentMaterial.samplerState : null, currentMaterial, currentMaterialScale);
+		flushTextureInfo.release();
 		telemetryCommitBufferedBatch(currentBatchMode, currentBlendMode, batchQuadCount, batchVertexCount, batchIndexCount, currentMaterial, currentArrayFamily,
 			currentTexture, currentTextures, getAvailableTextureSlots(currentMaterial, currentMaterial, context));
 		if (preserveEvidence) preserveEvidence = false;
@@ -1839,12 +1842,13 @@ class BatchProcessor
 		if (particleInstanceCount == 0 || currentParticleBlendMode == null || context == null) return;
 
 		var textureInfo = currentParticleBatchMode == TextureBatchMode.TEXTURE_ARRAY
-			? BatchTextureInfo.textureArray(currentParticleArrayFamily, null, 0)
+			? flushTextureInfo.setTo(TextureBatchMode.TEXTURE_ARRAY, null, null, null, 0, currentParticleArrayFamily)
 			: (currentParticleBatchMode == TextureBatchMode.MULTI_SAMPLER
-				? BatchTextureInfo.multiSampler(currentParticleTextures, null, 0)
-				: BatchTextureInfo.single(currentParticleTexture));
+				? flushTextureInfo.setTo(TextureBatchMode.MULTI_SAMPLER, null, currentParticleTextures)
+				: flushTextureInfo.setTo(TextureBatchMode.SINGLE, currentParticleTexture));
 		context.drawParticleBatch(particleInstances, particleInstanceCount, currentParticleBlendMode, textureInfo,
 			currentParticleMaterial != null ? currentParticleMaterial.samplerState : null);
+		flushTextureInfo.release();
 		telemetryCommitParticleBatch(currentParticleBatchMode, currentParticleBlendMode, particleInstanceCount, currentParticleMaterial,
 			currentParticleArrayFamily, currentParticleTexture, currentParticleTextures,
 			getAvailableTextureSlots(currentParticleMaterial, currentParticleMaterial, context));

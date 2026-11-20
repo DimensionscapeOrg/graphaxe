@@ -26,6 +26,18 @@ class BatchTextureInfo
 	public function new(mode:TextureBatchMode, ?texture:Texture, ?textures:Array<Texture>, ?selectorData:Float32Array, selectorCount:Int = 0,
 			?arrayFamily:TextureArrayFamily, ?arrayFamilies:Array<TextureArrayFamily>, ?secondarySelectorData:Float32Array, secondarySelectorCount:Int = 0)
 	{
+		setTo(mode, texture, textures, selectorData, selectorCount, arrayFamily, arrayFamilies, secondarySelectorData, secondarySelectorCount);
+	}
+
+	/**
+	 * Describes another batch with this object, every field set again (sampling data and the source-local contract
+	 * cleared): the batcher reuses one per flush rather than making one per draw call. A render context reads it only
+	 * during the draw call it's passed to.
+	 */
+	public function setTo(mode:TextureBatchMode, ?texture:Texture, ?textures:Array<Texture>, ?selectorData:Float32Array, selectorCount:Int = 0,
+			?arrayFamily:TextureArrayFamily, ?arrayFamilies:Array<TextureArrayFamily>, ?secondarySelectorData:Float32Array,
+			secondarySelectorCount:Int = 0):BatchTextureInfo
+	{
 		this.mode = mode;
 		this.texture = texture;
 		this.textures = textures;
@@ -35,6 +47,16 @@ class BatchTextureInfo
 		this.arrayFamilies = arrayFamilies;
 		this.secondarySelectorData = secondarySelectorData;
 		this.secondarySelectorCount = secondarySelectorCount;
+		sourceLocalSelectors = false;
+		samplingData = null;
+		samplingVertexCount = 0;
+		return this;
+	}
+
+	/** Lets go of everything it named (after the draw), so a reused one keeps no texture or buffer alive. */
+	public inline function release():Void
+	{
+		setTo(TextureBatchMode.SINGLE);
 	}
 
 	public static inline function single(?texture:Texture):BatchTextureInfo
