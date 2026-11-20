@@ -43,6 +43,14 @@ class EaseTest extends Test
 		Assert.equals(Ease.EASE_OUT_BACK, Ease.BACK_OUT);
 	}
 
+	public function testHoldKeepsTheStartUntilTheEnd():Void
+	{
+		Assert.equals(Ease.HOLD, Transitions.getEase("hold"));
+		Assert.equals(0.0, Ease.apply(Ease.HOLD, 0.0));
+		Assert.equals(0.0, Ease.apply(Ease.HOLD, 0.999));
+		Assert.equals(1.0, Ease.apply(Ease.HOLD, 1.0));
+	}
+
 	public function testGetTransitionStillGivesAFunction():Void
 	{
 		var func = Transitions.getTransition("sineInOut");

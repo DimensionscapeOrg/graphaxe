@@ -11,6 +11,8 @@ class Transitions
 {
 	/** Linear easing. */
 	public static inline var LINEAR:String = "linear";
+	/** No easing: the start value until the end (a timeline key held until the next, a cut). */
+	public static inline var HOLD:String = "hold";
 	/** Cubic ease-in. */
 	public static inline var EASE_IN:String = "easeIn";
 	/** Cubic ease-out. */
@@ -107,6 +109,7 @@ class Transitions
 		custom = new Map();
 		var defaults:Array<{name:String, ease:Ease}> = [
 			{name: LINEAR, ease: Ease.LINEAR},
+			{name: HOLD, ease: Ease.HOLD},
 			{name: EASE_IN, ease: Ease.EASE_IN},
 			{name: EASE_OUT, ease: Ease.EASE_OUT},
 			{name: EASE_IN_OUT, ease: Ease.EASE_IN_OUT},

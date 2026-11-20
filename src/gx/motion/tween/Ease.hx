@@ -75,8 +75,11 @@ enum abstract Ease(Int) to Int
 	var ELASTIC_OUT = 42;
 	var ELASTIC_IN_OUT = 43;
 
+	/** No curve: the start value until the end, then the end value. A timeline key that holds until the next: a cut. */
+	var HOLD = 44;
+
 	/** One past the last built-in curve. */
-	@:noCompletion var COUNT = 44;
+	@:noCompletion var COUNT = 45;
 
 	private static inline var HALF_PI:Float = 1.5707963267948966;
 	private static inline var TWO_PI:Float = 6.283185307179586;
@@ -157,6 +160,7 @@ enum abstract Ease(Int) to Int
 				var u = t - 1.0;
 				-(Math.pow(2.0, 10.0 * u) * Math.sin((u - 0.1) * TWO_PI / 0.4));
 			case ELASTIC_OUT: Math.pow(2.0, -10.0 * t) * Math.sin((t - 0.1) * TWO_PI / 0.4) + 1.0;
+			case HOLD: t >= 1.0 ? 1.0 : 0.0;
 			case ELASTIC_IN_OUT:
 				var u = t - 0.5;
 				if (t < 0.5) -0.5 * (Math.pow(2.0, 10.0 * u) * Math.sin((u - 0.1) * TWO_PI / 0.4)) else

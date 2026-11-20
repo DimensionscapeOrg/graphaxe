@@ -57,6 +57,24 @@ class TimelineTest extends Test
 		}
 	}
 
+	public function testAHoldKeyCutsToTheNextKey():Void
+	{
+		var document = MotionDocument.parse('{"version": 1, "timelines": {"cut": {"tracks": [
+			{"target": "card", "property": "x", "keys": [{"time": 0, "value": 10, "ease": "hold"}, {"time": 1, "value": 50, "ease": "linear"}, {"time": 2, "value": 100}]}
+		]}}}');
+		var player = new TimelinePlayer(document.get("cut"), resolve);
+		player.play();
+		Assert.floatEquals(10, card.x);
+		player.advanceTime(0.99);
+		Assert.floatEquals(10, card.x); // held, not 49.6
+		player.advanceTime(0.01);
+		Assert.floatEquals(50, card.x); // the cut
+		player.advanceTime(0.5);
+		Assert.floatEquals(75, card.x);
+		player.seek(0.5);
+		Assert.floatEquals(10, card.x);
+	}
+
 	public function testPlayShowsTheFirstFrameAtOnceAndRuns():Void
 	{
 		var player = new TimelinePlayer(MotionDocument.parse(DOCUMENT).get("arrive"), resolve);
