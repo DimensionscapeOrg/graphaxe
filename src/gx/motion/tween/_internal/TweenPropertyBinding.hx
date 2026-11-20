@@ -2,7 +2,7 @@ package gx.motion.tween._internal;
 
 import gx.motion.tween.TweenProperty;
 import gx.motion.tween.Tweenable;
-import gx.utils.Color;
+import gx.motion.tween.TweenBlend;
 
 /** One property a tween moves: where it starts, where it ends and how it blends between. */
 @:dox(hide)
@@ -50,27 +50,7 @@ class TweenPropertyBinding
 			startKnown = true;
 		}
 
-		var value = kind == VALUE ? startValue + (endValue - startValue) * ratio : blend(ratio);
+		var value = TweenBlend.blend(kind, startValue, endValue, ratio);
 		target.setTweenValue(property, roundToInt ? Math.round(value) : value);
-	}
-
-	private function blend(ratio:Float):Float
-	{
-		return switch (kind)
-		{
-			case COLOR: (Color.interpolate(Std.int(startValue), Std.int(endValue), ratio) : Int);
-			case ANGLE: shortWay(startValue, endValue, ratio, Math.PI);
-			case ANGLE_DEGREES: shortWay(startValue, endValue, ratio, 180.0);
-			default: startValue + (endValue - startValue) * ratio;
-		}
-	}
-
-	private static function shortWay(start:Float, end:Float, ratio:Float, halfTurn:Float):Float
-	{
-		var turn = halfTurn * 2.0;
-		var delta = (end - start) % turn;
-		if (delta > halfTurn) delta -= turn;
-		else if (delta < -halfTurn) delta += turn;
-		return start + delta * ratio;
 	}
 }

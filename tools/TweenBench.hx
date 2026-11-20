@@ -36,6 +36,7 @@ class TweenBench
 			if (round == 1) Sys.println("(second round, warm)");
 			report("gx Tween, Sprite", juggler(true));
 			report("gx Tween, a type's own Tweenable", juggler(false));
+			report("gx timeline, 2000 Sprites' x and alpha", timeline());
 			report("gx, 2000 delayed calls waiting", waiting(false));
 			report("gx, 2000 tweens in their delay", waiting(true));
 			report("gx, 40 short tweens started a frame", churn());
@@ -55,6 +56,26 @@ class TweenBench
 			var target:Tweenable = sprites ? new Sprite() : new Plain();
 			juggler.tween(target, DURATION, Ease.EASE_OUT).animate(TweenProperty.X, 100.0 + i).fadeTo(0.0);
 		}
+		return measure(() -> juggler.advanceTime(STEP));
+	}
+
+	/** The same motion authored as a timeline: two tracks a Sprite, bound once by name. */
+	static function timeline():Result
+	{
+		var data = new gx.motion.timeline.MotionTimeline();
+		var sprites = new Map<String, Sprite>();
+		for (i in 0...COUNT)
+		{
+			sprites.set("s" + i, new Sprite());
+			data.tracks.push(new gx.motion.timeline.MotionTrack("s" + i, "x", ABSOLUTE,
+				[new gx.motion.timeline.MotionKey(0, 0, "easeOut"), new gx.motion.timeline.MotionKey(DURATION, 100.0 + i)]));
+			data.tracks.push(new gx.motion.timeline.MotionTrack("s" + i, "alpha", ABSOLUTE,
+				[new gx.motion.timeline.MotionKey(0, 1, "easeOut"), new gx.motion.timeline.MotionKey(DURATION, 0)]));
+		}
+		var player = new gx.motion.timeline.TimelinePlayer(data, id -> sprites.get(id));
+		var juggler = new Juggler();
+		juggler.add(player);
+		player.play();
 		return measure(() -> juggler.advanceTime(STEP));
 	}
 
