@@ -14,6 +14,7 @@ import gx.build.ProjectSpec.AssetDecoderSource;
 import gx.build.ProjectSpec.AssetRule;
 
 @:dox(hide)
+@:allow(gx.tools.build.internal.AssetPackBuilder)
 class GeneratedAssetCatalogWriter
 {
 	public static function write(resolved:ResolvedProject):Array<String>
@@ -38,6 +39,7 @@ class GeneratedAssetCatalogWriter
 		var packageName = resolved.getAssetCatalogPackage();
 		var model = new GeneratedAssetCatalogModel(packageName);
 		model.cwd = resolved.cwd;
+		model.assetPacks = resolved.assetPacks;
 		model.decoders = resolved.assetCatalog != null && resolved.assetCatalog.decoders != null ? resolved.assetCatalog.decoders.copy() : [];
 		var packedManifests = loadPackedTextureManifests(resolved);
 		var consumed:Map<String, Bool> = new Map();
@@ -154,6 +156,7 @@ class GeneratedAssetCatalogWriter
 			var bitmapFontEntry = addEntry(model, logicalBasePath, AssetKind.BITMAP_FONT, normalizedFile, runtimePath, rule, rule.condition);
 			bitmapFontEntry.texturePath = imageRuntimePath;
 			bitmapFontEntry.xmlPath = runtimePath;
+			applyPackedTextureVariants(bitmapFontEntry, packedManifests.get(rule), PathTools.relative(rootDirectory, imageSourcePath), runtimeBase, isDirectoryRule);
 			addEntry(model, appendExtensionSuffix(logicalBasePath, fileExtension), AssetKind.XML, normalizedFile, runtimePath, rule, rule.condition);
 			consumed.set(normalizedFile, true);
 			return;
@@ -172,6 +175,7 @@ class GeneratedAssetCatalogWriter
 			var particleEntry = addEntry(model, logicalBasePath, AssetKind.PARTICLE_EFFECT, normalizedFile, runtimePath, rule, rule.condition);
 			particleEntry.texturePath = imageRuntimePath;
 			particleEntry.xmlPath = runtimePath;
+			applyPackedTextureVariants(particleEntry, packedManifests.get(rule), PathTools.relative(rootDirectory, imageSourcePath), runtimeBase, isDirectoryRule);
 			addEntry(model, appendExtensionSuffix(logicalBasePath, fileExtension), AssetKind.XML, normalizedFile, runtimePath, rule, rule.condition);
 			consumed.set(normalizedFile, true);
 			return;
@@ -197,7 +201,7 @@ class GeneratedAssetCatalogWriter
 			var atlasEntry = addEntry(model, atlasPath, AssetKind.ATLAS, normalizedFile, runtimePath, rule, rule.condition);
 			atlasEntry.texturePath = imageRuntimePath;
 			atlasEntry.xmlPath = runtimePath;
-			atlasEntry.textureVariants = resolvePackedTextureVariants(packedManifests.get(rule), PathTools.relative(rootDirectory, imageSourcePath), runtimeBase,
+			applyPackedTextureVariants(atlasEntry, packedManifests.get(rule), PathTools.relative(rootDirectory, imageSourcePath), runtimeBase,
 				isDirectoryRule);
 			for (subTextureName in atlas.subTextureNames)
 			{
@@ -205,7 +209,7 @@ class GeneratedAssetCatalogWriter
 				var subEntry = addEntry(model, subTexturePath, AssetKind.SUB_TEXTURE, normalizedFile, runtimePath, rule, rule.condition);
 				subEntry.residentId = atlasEntry.id;
 				subEntry.subTextureName = subTextureName;
-				subEntry.texturePath = imageRuntimePath;
+				subEntry.texturePath = atlasEntry.texturePath;
 				subEntry.xmlPath = runtimePath;
 			}
 
@@ -218,7 +222,7 @@ class GeneratedAssetCatalogWriter
 		var entry = addEntry(model, logicalPath, fileKind, normalizedFile, runtimePath, rule, rule.condition);
 		if (fileKind == AssetKind.TEXTURE)
 		{
-			entry.textureVariants = resolvePackedTextureVariants(packedManifests.get(rule), relativePath, runtimeBase, isDirectoryRule);
+			applyPackedTextureVariants(entry, packedManifests.get(rule), relativePath, runtimeBase, isDirectoryRule);
 		}
 		var decoder = resolveDecoder(model, logicalPath, entry.kind);
 		if (decoder != null)
@@ -344,21 +348,27 @@ class GeneratedAssetCatalogWriter
 		flattenNode(model, model.root);
 	}
 
-	private static function resolvePackedTextureVariants(manifest:PackedTextureManifest, relativePath:String, runtimeBase:String, isDirectoryRule:Bool):Array<GeneratedPackedTextureVariant>
+	private static function applyPackedTextureVariants(asset:GeneratedAssetEntry, manifest:PackedTextureManifest, relativePath:String,
+			runtimeBase:String, isDirectoryRule:Bool):Void
 	{
-		if (manifest == null || relativePath == null || relativePath.length == 0) return [];
+		if (manifest == null || relativePath == null || relativePath.length == 0) return;
 		var entry = manifest.entries.get(AssetPathTools.normalize(relativePath));
-		if (entry == null || entry.variants == null || entry.variants.length == 0) return [];
+		if (entry == null || entry.variants.length == 0) return;
 
-		var runtimeRoot = isDirectoryRule ? runtimeBase : haxe.io.Path.directory(runtimeBase);
-		if (runtimeRoot == null || runtimeRoot == ".") runtimeRoot = "";
-		var results:Array<GeneratedPackedTextureVariant> = [];
+		var sourceIncluded = false;
+		var cookedPath:String = null;
 		for (variant in entry.variants)
 		{
-			if (variant == null || variant.path == null || variant.path.length == 0) continue;
-			results.push(new GeneratedPackedTextureVariant(variant.family, runtimeRoot.length > 0 ? PathTools.join(runtimeRoot, variant.path) : variant.path));
+			var path = PackedTextureManifest.runtimePath(variant, runtimeBase, isDirectoryRule);
+			asset.textureVariants.push(new GeneratedPackedTextureVariant(variant.family, path));
+			if (variant.family == PackedTextureVariantFamily.RAW) sourceIncluded = true;
+			if (variant.family == PackedTextureVariantFamily.RGBA8_KTX2) cookedPath = path;
 		}
-		return results;
+		if (!sourceIncluded && cookedPath != null)
+		{
+			if (asset.kind == AssetKind.TEXTURE) asset.runtimePath = cookedPath;
+			else asset.texturePath = cookedPath;
+		}
 	}
 
 	private static function flattenNode(model:GeneratedAssetCatalogModel, node:GeneratedAssetNode):Void
@@ -745,6 +755,7 @@ class ParsedParticleEffect
 @:dox(hide)
 class GeneratedAssetCatalogModel
 {
+	public var assetPacks:Array<AssetPackBuilder.AssetPackOutput> = [];
 	public var bundles:Array<GeneratedAssetBundle> = [];
 	public var cwd:String = "";
 	public var decoders:Array<AssetDecoderSpec> = [];
@@ -850,11 +861,21 @@ class GeneratedAssetNode
 	}
 }
 
-private class PackedTextureManifest
+@:dox(hide)
+class PackedTextureManifest
 {
 	public var entries:Map<String, PackedTextureManifestEntry> = new Map();
 
 	public function new() {}
+
+	public static function runtimePath(variant:GeneratedPackedTextureVariant, runtimeBase:String, isDirectoryRule:Bool):String
+	{
+		if (isDirectoryRule) return PathTools.join(runtimeBase, variant.path);
+		if (variant.family == PackedTextureVariantFamily.RAW) return runtimeBase;
+		var baseName = haxe.io.Path.withoutDirectory(runtimeBase);
+		var fileName = baseName + "." + haxe.io.Path.extension(variant.path);
+		return PathTools.join(haxe.io.Path.directory(runtimeBase), PathTools.join(haxe.io.Path.directory(variant.path), fileName));
+	}
 
 	public static function parse(path:String):PackedTextureManifest
 	{

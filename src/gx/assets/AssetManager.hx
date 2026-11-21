@@ -5,6 +5,11 @@ import haxe.io.Bytes;
 import haxe.Json;
 import haxe.ds.IntMap;
 import haxe.ds.ObjectMap;
+import gx.assets._internal.PackedAssetBackend;
+import gx.assets._internal.AssetTextureLease;
+import gx.assets._internal.AssetTextureLease.SharedAssetTexture;
+import gx.runtime.GraphaxeRuntime;
+import gx.textures.TextureUploadQueue;
 import gx.audio.AudioEngine;
 import gx.audio.AudioVoice;
 import gx.audio.ISound;
@@ -32,6 +37,8 @@ class AssetManager
 {
 	private var audioEngine:AudioEngine;
 	private var backend:IAssetBackend;
+	private var sourceBackend:IAssetBackend;
+	private var packBackend:PackedAssetBackend;
 	private var bundlePins:IntMap<Int> = new IntMap();
 	private var atlases:Map<String, TextureAtlas> = new Map();
 	private var bitmapFonts:Map<String, BitmapFont> = new Map();
@@ -51,6 +58,7 @@ class AssetManager
 	private var renderContext:RenderContext;
 	private var residentPins:IntMap<Int> = new IntMap();
 	private var sounds:Map<String, ISound> = new Map();
+	private var sharedTextures:Map<String, SharedAssetTexture> = new Map();
 	private var texts:Map<String, String> = new Map();
 	private var textures:Map<String, Texture> = new Map();
 	private var textureArrayFamilies:Map<String, TextureArrayFamily> = new Map();
@@ -85,7 +93,7 @@ class AssetManager
 	 */
 	public function new(?backend:IAssetBackend, ?audioEngine:AudioEngine)
 	{
-		this.backend = backend;
+		this.backend = this.sourceBackend = backend;
 		this.audioEngine = audioEngine;
 		defaultLoadOperation = new AssetLoadOperation(this);
 	}
@@ -97,7 +105,18 @@ class AssetManager
 	 */
 	public function setBackend(value:IAssetBackend):Void
 	{
-		backend = value;
+		if (value == sourceBackend) return;
+		sourceBackend = value;
+		refreshPackBackend();
+	}
+
+	private function refreshPackBackend():Void
+	{
+		if (packBackend != null) packBackend.dispose();
+		packBackend = null;
+		backend = sourceBackend;
+		if (backend != null && !disposed && catalogValue != null && catalogValue.packedPaths.keys().hasNext())
+			backend = packBackend = new PackedAssetBackend(sourceBackend, catalogValue.packedPaths);
 	}
 
 	/**
@@ -139,7 +158,11 @@ class AssetManager
 			lastKnownCatalogValue = value;
 		}
 		lastCatalogChangeContext = describeCatalogChange(value != null ? "setCatalog(" + value.packageName + ")" : "setCatalog(null)");
-		catalogValue = value;
+		if (catalogValue != value)
+		{
+			catalogValue = value;
+			refreshPackBackend();
+		}
 		decodedData = new IntMap();
 		refreshAllDecodedCache();
 	}
@@ -206,7 +229,12 @@ class AssetManager
 	public function get<T>(ref:AssetRef<T>):T
 	{
 		var entry = requireEntry(ref);
-		if (entry != null) return cast getCachedEntryValue(entry);
+		if (entry != null)
+		{
+			var value = getCachedEntryValue(entry);
+			if (value != null && entry.kind == AssetKind.TEXTURE) keepSharedTextureCached(entry.logicalPath);
+			return cast value;
+		}
 		if (ref.isValid()) throw createMissingRefError(ref, "get()");
 		return null;
 	}
@@ -324,6 +352,11 @@ class AssetManager
 	 */
 	public function load<T>(ref:AssetRef<T>, onComplete:T->Void, ?onError:Dynamic->Void, policy:AssetLoadPolicy = AssetLoadPolicy.DEFAULT):Void
 	{
+		loadTyped(ref, onComplete, onError, policy, true);
+	}
+
+	private function loadTyped<T>(ref:AssetRef<T>, onComplete:T->Void, onError:Dynamic->Void, policy:AssetLoadPolicy, useShared:Bool):Void
+	{
 		var entry = requireEntry(ref);
 		if (entry == null)
 		{
@@ -331,6 +364,16 @@ class AssetManager
 			if (onError != null) onError(error);
 			else throw error;
 			return;
+		}
+
+		if (useShared && policy != AssetLoadPolicy.BYPASS_CACHE && entry.kind == AssetKind.TEXTURE)
+		{
+			var shared = sharedTextures.get(entry.logicalPath);
+			if (shared != null)
+			{
+				shared.loadCached(onComplete != null ? function(texture) onComplete(cast texture) : null, onError);
+				return;
+			}
 		}
 
 		var cached = policy != AssetLoadPolicy.BYPASS_CACHE ? cast getCachedEntryValue(entry) : null;
@@ -473,6 +516,8 @@ class AssetManager
 				var residentEntry = catalogValue != null ? catalogValue.getEntry(cast residentId) : null;
 				if (residentEntry != null && residentEntry.cacheHint == AssetCacheHint.TRANSIENT)
 				{
+					var shared = sharedTextures.get(residentEntry.logicalPath);
+					if (shared != null) shared.keepCached = false;
 					evictResident(residentEntry);
 				}
 			}
@@ -577,6 +622,9 @@ class AssetManager
 	public function dispose():Void
 	{
 		disposed = true;
+		for (shared in sharedTextures) shared.dispose();
+		sharedTextures.clear();
+		refreshPackBackend();
 		if (catalogValue != null) lastKnownCatalogValue = catalogValue;
 		lastCatalogChangeContext = describeCatalogChange("dispose()");
 		var disposedObjects:ObjectMap<Dynamic, Bool> = new ObjectMap();
@@ -762,7 +810,11 @@ class AssetManager
 	public function getTexture(name:String):Texture
 	{
 		var direct = textures.get(name);
-		if (direct != null) return direct;
+		if (direct != null)
+		{
+			keepSharedTextureCached(name);
+			return direct;
+		}
 
 		var entry = catalogValue != null ? catalogValue.entry(name) : null;
 		if (entry != null && entry.kind == AssetKind.SUB_TEXTURE)
@@ -1915,6 +1967,7 @@ class AssetManager
 		var payload = texture != null && texture.data != null ? texture.data.compressed : null;
 		if (payload == null) return;
 		var source = backend;
+		var routedThroughPacks = packBackend != null;
 		var dds = haxe.io.Path.extension(path).toLowerCase() == "dds";
 		payload.setReloader(function()
 		{
@@ -1931,7 +1984,8 @@ class AssetManager
 				return parsed;
 			}
 			var bytes:haxe.io.Bytes = null;
-			source.loadBytes(path, function(value) bytes = value, function(_) {});
+			var reloadBackend = routedThroughPacks ? backend : source;
+			if (reloadBackend != null) reloadBackend.loadBytes(path, function(value) bytes = value, function(_) {});
 			return bytes != null ? gx.textures.CompressedTextureParser.parse(bytes, path) : null;
 		});
 		payload.releaseAfterUpload = true;
@@ -1956,6 +2010,57 @@ class AssetManager
 			appendUniqueTextureCandidate(results, PackedTextureVariantFamily.RAW, fallbackPath);
 		}
 		return results;
+	}
+
+	@:allow(gx.textures.TextureStream)
+	private function findCookedStreamPath(ref:AssetRef<Texture>):String
+	{
+		var entry = catalogValue != null ? catalogValue.getEntry(ref) : null;
+		if (entry == null || entry.kind != AssetKind.TEXTURE || getResidentEntry(entry) != entry
+			|| entry.decoderTypeName != null || getCachedEntryValue(entry) != null || pendingLoads.exists(entry.id))
+			return null;
+		var candidates = collectTextureCandidates(entry, entry.runtimePath);
+		var first = candidates[0];
+		return first != null && first.family == PackedTextureVariantFamily.RGBA8_KTX2 ? first.path : null;
+	}
+
+	@:allow(gx.textures.TextureStream)
+	private function leaseTexture(ref:AssetRef<Texture>, queue:TextureUploadQueue, runtime:GraphaxeRuntime):AssetTextureLease
+	{
+		var entry = requireEntry(ref);
+		if (entry == null || (entry.kind != AssetKind.TEXTURE && entry.kind != AssetKind.SUB_TEXTURE))
+			throw new AssetError("A texture stream requires a valid typed texture reference.");
+		var resident = getResidentEntry(entry);
+		if (resident == null) throw new AssetError("A texture stream requires a live asset catalog entry.");
+		var key = entry.logicalPath;
+		var shared = sharedTextures.get(key);
+		if (shared == null)
+		{
+			var path = queue != null ? findCookedStreamPath(ref) : null;
+			var direct = entry.kind == AssetKind.TEXTURE;
+			var wasCached = getCachedEntryValue(entry) != null || pendingLoads.exists(resident.id);
+			shared = new SharedAssetTexture(this, resident.logicalPath, path, queue, runtime, wasCached,
+				function(ready, failed) loadTyped(ref, ready, failed, AssetLoadPolicy.DEFAULT, false),
+				function(texture) { if (direct) textures.set(key, texture); },
+				function(record)
+				{
+					if (disposed || sharedTextures.get(key) != record || record.leased || record.managedLoadPending) return;
+					if (!direct)
+					{
+						sharedTextures.remove(key);
+						record.dispose();
+					}
+					else if (!record.keepCached) evictResident(resident);
+				});
+			sharedTextures.set(key, shared);
+		}
+		return shared.acquire();
+	}
+
+	private function keepSharedTextureCached(key:String):Void
+	{
+		var shared = sharedTextures.get(key);
+		if (shared != null) shared.keepCached = true;
 	}
 
 	private function appendUniqueTextureCandidate(candidates:Array<PackedTextureVariant>, family:PackedTextureVariantFamily, path:String):Void
@@ -2342,6 +2447,16 @@ class AssetManager
 		if (entry == null) return false;
 		var residentId = entry.residentId >= 0 ? entry.residentId : entry.id;
 		if (getInt(residentPins, residentId) > 0) return false;
+		if (entry.kind == AssetKind.ATLAS)
+			for (record in sharedTextures)
+				if (record.ownerPath == entry.logicalPath && record.leased) return false;
+		var shared = entry.kind == AssetKind.TEXTURE ? sharedTextures.get(entry.logicalPath) : null;
+		if (shared != null)
+		{
+			if (shared.leased || shared.managedLoadPending) return false;
+			sharedTextures.remove(entry.logicalPath);
+			shared.dispose();
+		}
 
 		switch (entry.kind)
 		{

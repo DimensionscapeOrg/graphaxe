@@ -15,6 +15,8 @@ class AssetCatalog
 	public var nodes(default, null):Array<AssetCatalogNode>;
 	/** Haxe package name used by the generated asset accessors. */
 	public var packageName(default, null):String;
+	/** Runtime asset path to shipping pack path. Empty in ordinary loose-file builds. */
+	public var packedPaths(default, null):Map<String, String>;
 
 	private var bundleById:IntMap<AssetCatalogBundle>;
 	private var bundleByName:Map<String, AssetCatalogBundle>;
@@ -25,12 +27,14 @@ class AssetCatalog
 	/**
 	 * Creates a new asset catalog snapshot.
 	 */
-	public function new(packageName:String, entries:Array<AssetCatalogEntry>, nodes:Array<AssetCatalogNode>, bundles:Array<AssetCatalogBundle>)
+	public function new(packageName:String, entries:Array<AssetCatalogEntry>, nodes:Array<AssetCatalogNode>, bundles:Array<AssetCatalogBundle>,
+			?packedPaths:Map<String, String>)
 	{
 		this.packageName = packageName;
 		this.entries = entries != null ? entries.copy() : [];
 		this.nodes = nodes != null ? nodes.copy() : [];
 		this.bundles = bundles != null ? bundles.copy() : [];
+		this.packedPaths = packedPaths != null ? packedPaths.copy() : new Map();
 		entryById = new IntMap();
 		bundleById = new IntMap();
 		bundleByName = new Map();

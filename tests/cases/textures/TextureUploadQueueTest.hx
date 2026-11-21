@@ -4,6 +4,11 @@ import gx.assets.IAssetByteSource;
 import gx.assets.PackedTextureVariantFamily;
 import gx.assets.BytesAssetSource;
 import gx.assets.AssetManager;
+import gx.assets.AssetCatalog;
+import gx.assets.AssetCatalogEntry;
+import gx.assets.AssetRef;
+import gx.assets.AssetKind;
+import gx.assets.PackedTextureVariant;
 import gx.assets.IAssetBackend;
 import gx.assets.IAssetByteSourceBackend;
 import gx.audio.ISound;
@@ -415,6 +420,101 @@ class TextureUploadQueueTest extends Test
 		queue.enqueueKtx2(source, 0, null, function(_) Assert.fail(), function(_) failures++); queue.advance();
 		Assert.equals(1, failures); Assert.equals(1, source.closed); Assert.equals(0, queue.pendingBytes);
 		queue.dispose(); assets.dispose();
+	}
+
+	public function testCookedAssetRefsStreamAndReleaseThroughTheUploadQueue():Void
+	{
+		var context = new UploadContext();
+		var queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 512);
+		var backend = new UploadBackend(Ktx2Fixture.rgba());
+		var assets = new AssetManager(backend);
+		var asset = new AssetCatalogEntry();
+		asset.id = 0;
+		asset.kind = AssetKind.TEXTURE;
+		asset.logicalPath = "ship";
+		asset.runtimePath = "ship.png";
+		asset.textureVariants = [new PackedTextureVariant(PackedTextureVariantFamily.RGBA8_KTX2, "ship.ktx2")];
+		assets.setCatalog(new AssetCatalog("test", [asset], [], []));
+		var ref = new AssetRef<Texture>(0);
+		var options = new TextureStreamOptions(0, 0, MANUAL, false);
+		options.uploadQueue = queue;
+		var stream = new TextureStream(assets, options);
+		var texture = stream.addAssetRef("ship", ref);
+
+		backend.deferOpen = true;
+		stream.request("ship");
+		stream.release("ship");
+		var late = new RowSource(Ktx2Fixture.rgba());
+		backend.pendingOpen(late);
+		Assert.equals(1, late.closed);
+		Assert.equals(0, stream.residentCount);
+
+		backend.deferOpen = false;
+		stream.request("ship");
+		Assert.equals("rgba8-strips", stream.getEntry("ship").loadPath);
+		for (_ in 0...5) queue.advance(); // Allocation, then four rows at 32 bytes per advance.
+		Assert.equals(128, stream.residentBytes);
+		Assert.isNull(texture.data.pixels);
+		stream.release("ship");
+		stream.evict("ship");
+		queue.advance();
+		Assert.equals(0, queue.residentBytes);
+		stream.dispose();
+		queue.dispose();
+		assets.dispose();
+	}
+
+	public function testTypedLoadsShareOneBackingAndEvictionRespectsTheOtherConsumer():Void
+	{
+		for (streamFirst in [true, false])
+		{
+			var context = new UploadContext();
+			var queue = new TextureUploadQueue(function() return context, null, null, 32, 32, 512);
+			var backend = new UploadBackend(Ktx2Fixture.rgba());
+			var assets = new AssetManager(backend);
+			var asset = new AssetCatalogEntry();
+			asset.id = 0;
+			asset.kind = AssetKind.TEXTURE;
+			asset.logicalPath = "ship";
+			asset.runtimePath = "ship.ktx2";
+			asset.textureVariants = [new PackedTextureVariant(PackedTextureVariantFamily.RGBA8_KTX2, "ship.ktx2")];
+			assets.setCatalog(new AssetCatalog("test", [asset], [], []));
+			var ref = new AssetRef<Texture>(0);
+			var options = new TextureStreamOptions(0, 0, MANUAL, false);
+			options.uploadQueue = queue;
+			var stream = new TextureStream(assets, options);
+			var view = stream.addAssetRef("ship", ref);
+			var eager:Texture = null;
+			function load() assets.load(ref, function(value) eager = value, function(error) throw error);
+			if (streamFirst) { stream.request("ship"); load(); Assert.isNull(eager); }
+			else { load(); stream.request("ship"); }
+			for (_ in 0...5) queue.advance();
+			Assert.notNull(eager);
+			Assert.isTrue(view.data == eager.data);
+			Assert.equals(1, backend.opens);
+			Assert.isFalse(assets.evict(ref));
+			if (streamFirst)
+			{
+				var old = eager.data;
+				context.generation++;
+				for (_ in 0...6) queue.advance();
+				Assert.isTrue(old.disposed);
+				Assert.isTrue(view.data == eager.data && eager.data != old);
+				Assert.equals(2, backend.opens);
+				Assert.equals(128, queue.residentBytes);
+			}
+			stream.release("ship");
+			Assert.isTrue(stream.evict("ship"));
+			Assert.isTrue(assets.get(ref) == eager);
+			Assert.notNull(eager.data);
+			Assert.isTrue(assets.evict(ref));
+			Assert.isNull(eager.data);
+			queue.advance();
+			Assert.equals(0, queue.residentBytes);
+			stream.dispose();
+			assets.dispose();
+			queue.dispose();
+		}
 	}
 
 	public function testOptionsCloneAndDescriptorValidation():Void

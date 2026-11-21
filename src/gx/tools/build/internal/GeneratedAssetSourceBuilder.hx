@@ -99,6 +99,7 @@ class GeneratedAssetSourceBuilder
 		lines.push("\t\tvar entries:Array<AssetCatalogEntry> = [];");
 		lines.push("\t\tvar nodes:Array<AssetCatalogNode> = [];");
 		lines.push("\t\tvar bundles:Array<AssetCatalogBundle> = [];");
+		lines.push("\t\tvar packedPaths:Map<String, String> = new Map();");
 		lines.push("");
 
 		// Collect each item's statement(s) as an atomic group (an entry keeps its #if/#end with it),
@@ -130,21 +131,33 @@ class GeneratedAssetSourceBuilder
 			groups.push(["\t\taddBundle(bundles, " + bundle.id + ", " + quote(bundle.name) + ", [" + bundle.entryIds.join(", ") + "]);"]);
 		}
 
+		for (pack in model.assetPacks)
+		{
+			for (path in pack.entries)
+			{
+				var group:Array<String> = [];
+				appendConditionOpen(group, pack.condition, 2);
+				group.push("\t\tpackedPaths.set(" + quote(path) + ", " + quote(pack.runtimePath) + ");");
+				appendConditionClose(group, pack.condition, 2);
+				groups.push(group);
+			}
+		}
+
 		var chunkCount = Math.ceil(groups.length / POPULATE_CHUNK_SIZE);
 		for (chunkIndex in 0...chunkCount)
 		{
-			lines.push("\t\tpopulate" + chunkIndex + "(entries, nodes, bundles);");
+			lines.push("\t\tpopulate" + chunkIndex + "(entries, nodes, bundles, packedPaths);");
 		}
 
 		lines.push("");
-		lines.push("\t\treturn new AssetCatalog(" + quote(model.packageName) + ", entries, nodes, bundles);");
+		lines.push("\t\treturn new AssetCatalog(" + quote(model.packageName) + ", entries, nodes, bundles, packedPaths);");
 		lines.push("\t}");
 		lines.push("");
 
 		for (chunkIndex in 0...chunkCount)
 		{
 			lines.push("\tprivate static function populate" + chunkIndex
-				+ "(entries:Array<AssetCatalogEntry>, nodes:Array<AssetCatalogNode>, bundles:Array<AssetCatalogBundle>):Void");
+				+ "(entries:Array<AssetCatalogEntry>, nodes:Array<AssetCatalogNode>, bundles:Array<AssetCatalogBundle>, packedPaths:Map<String, String>):Void");
 			lines.push("\t{");
 			var start = chunkIndex * POPULATE_CHUNK_SIZE;
 			var end = start + POPULATE_CHUNK_SIZE;

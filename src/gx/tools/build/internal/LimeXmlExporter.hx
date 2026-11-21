@@ -4,6 +4,8 @@ import gx.build.BuildCommand;
 import gx.build.BuildCondition;
 import gx.build.BuildCommand.BuildHookPhase;
 import gx.build.ProjectSpec.AssetPackaging;
+import gx.tools.build.internal.GeneratedAssetCatalogWriter.PackedTextureManifest;
+import sys.FileSystem;
 
 @:dox(hide)
 class LimeXmlExporter
@@ -25,7 +27,7 @@ class LimeXmlExporter
 		]));
 		lines.push("\t" + emptyElement("app", [
 			attr("main", resolveExportedMainClass(resolved)),
-			attr("path", resolveExportPath(resolved, resolved.app.path, projectFileDirectory)),
+			attr("path", resolveExportPath(resolved, resolved.buildOutputPath(), projectFileDirectory)),
 			attr("file", resolved.app.file)
 		]));
 		if (resolved.app.icon != null && resolved.app.icon.length > 0)
@@ -115,31 +117,49 @@ class LimeXmlExporter
 
 		for (asset in resolved.assets)
 		{
-			if (asset.packaging == AssetPackaging.EXTERNAL) continue;
+			if (asset.packaging == AssetPackaging.EXTERNAL || resolved.packedAssetRules.exists(asset)) continue;
 			var usesProcessedSource = resolved.processedAssetSources != null && resolved.processedAssetSources.exists(asset);
 			var processedSource = usesProcessedSource ? resolved.processedAssetSources.get(asset) : null;
 			var exportPath = usesProcessedSource ? processedSource : asset.source;
-			exportPath = resolveExportPath(resolved, exportPath, projectFileDirectory);
 			var runtimeBase = resolveRuntimeBase(asset);
-			lines.push("\t" + emptyElement("assets", withCondition([
-				attr("path", exportPath),
-				attr("rename", runtimeBase),
-				attr("include", usesProcessedSource ? null : pipeList(asset.include)),
-				attr("exclude", usesProcessedSource ? null : pipeList(asset.exclude)),
-				// Say which one it is, both ways round. Writing the attribute
-				// only for COPY left EMBED to lime's default, and lime's
-				// default is not "embed": on native the files were copied
-				// beside the executable instead, so `Assets.exists(id, FONT)`
-				// was false and font resolution walked past the embedded
-				// lane into device fonts. That reads as working on any
-				// machine where the face happens to be installed.
-				attr("embed", switch (asset.packaging)
+			// Write the individual files when a rule omits source PNGs, or when a
+			// single-file rule needs to ship generated siblings outside its own path.
+			if (usesProcessedSource && asset.texturePack != null && asset.texturePack.mode == "packed")
+			{
+				var isDirectory = FileSystem.exists(processedSource) && FileSystem.isDirectory(processedSource);
+				var cookedOnly = asset.texturePack.cook && !asset.texturePack.keepRawFallback;
+				var manifestPath = resolved.processedAssetManifestPaths.get(asset);
+				if ((!isDirectory || cookedOnly) && manifestPath != null)
 				{
-					case AssetPackaging.EMBED: "true";
-					case AssetPackaging.COPY: "false";
-					default: null;
-				})
-			], asset.condition)));
+					var manifest = PackedTextureManifest.parse(manifestPath);
+					var stagedRoot = isDirectory ? processedSource : haxe.io.Path.directory(processedSource);
+					var paths = [for (path in manifest.entries.keys()) path];
+					paths.sort(Reflect.compare);
+					for (path in paths)
+					{
+						for (variant in manifest.entries.get(path).variants)
+						{
+							var variantPath = resolveExportPath(resolved, PathTools.join(stagedRoot, variant.path), projectFileDirectory);
+							var variantRuntimePath = PackedTextureManifest.runtimePath(variant, runtimeBase, isDirectory);
+							lines.push(exportAsset(asset, variantPath, variantRuntimePath, null, null));
+						}
+					}
+					continue;
+				}
+			}
+			exportPath = resolveExportPath(resolved, exportPath, projectFileDirectory);
+			lines.push(exportAsset(asset, exportPath, runtimeBase, usesProcessedSource ? null : pipeList(asset.include),
+				usesProcessedSource ? null : pipeList(asset.exclude)));
+		}
+
+		for (pack in resolved.assetPacks)
+		{
+			lines.push("\t" + emptyElement("assets", withCondition([
+				attr("path", resolveExportPath(resolved, pack.sourcePath, projectFileDirectory)),
+				attr("rename", pack.runtimePath),
+				attr("type", "binary"),
+				attr("embed", "false")
+			], pack.condition)));
 		}
 
 		for (raw in resolved.rawXmlLines)
@@ -149,6 +169,23 @@ class LimeXmlExporter
 
 		lines.push("</project>");
 		return lines.join("\n");
+	}
+
+	private static function exportAsset(asset:gx.build.ProjectSpec.AssetRule, path:String, rename:String, include:String, exclude:String):String
+	{
+		return "\t" + emptyElement("assets", withCondition([
+			attr("path", path),
+			attr("rename", rename),
+			attr("include", include),
+			attr("exclude", exclude),
+			// Lime's default on native copies files beside the executable. State both modes explicitly.
+			attr("embed", switch (asset.packaging)
+			{
+				case AssetPackaging.EMBED: "true";
+				case AssetPackaging.COPY: "false";
+				default: null;
+			})
+		], asset.condition));
 	}
 
 	private static function buildCommandString(hook:BuildCommand):String

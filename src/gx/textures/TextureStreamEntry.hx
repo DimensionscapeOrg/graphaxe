@@ -54,6 +54,7 @@ class TextureStreamEntry
 	private var loadingToken:Int = 0;
 	private var residentOwner:Texture;
 	private var residentUpload:gx.textures.TextureUploadQueue.TextureUploadTicket;
+	private var residentLease:gx.assets._internal.AssetTextureLease;
 	private var sourceLevels:Array<Int> = [];
 
 	/**

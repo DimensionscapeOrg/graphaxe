@@ -117,9 +117,8 @@ The two texture modes are:
 `PACKED` routes eligible source images through the packed texture pipeline. `RAW` keeps the assets
 as normal copied files.
 
-Packed texture compression is opt-in through the `texture_compression` define. Without that define,
-`PACKED` roots still stage cleanly, but they only keep the raw asset copies and do not emit ASTC or
-BC7 variants.
+GPU texture compression is opt-in through the `texture_compression` define. PNG cooking can be
+enabled independently with `.cooked()`.
 
 The profile helpers are:
 
@@ -141,10 +140,39 @@ The showcase sample is a good real-world example:
 .asset(AssetRule.texture("baseline_raw", AssetTextureMode.RAW))
 ```
 
+## Shipping asset packs
+
+Assign copied asset rules to a named pack, then enable packing for a desktop build.
+Rules with the same pack name and build condition share one archive.
+
+```haxe
+.asset(AssetRule.texture("assets/boot").cooked({keepRawFallback: false}).pack("startup"))
+.asset(AssetRule.copy("assets/levels").pack("levels"))
+```
+
+```sh
+graphaxe build windows -Dasset_packs
+```
+
+Packed builds use the `packed` subdirectory of the configured output path. For the default
+Windows setup that is `bin/packed/windows/bin`. Use the same define for `graphaxe test`,
+`run`, and `clean`. Clean the packed output before release if the set of packaged files has
+changed since a previous build.
+
+Typed refs, bundles, and Graphaxe asset paths are the same in loose and packed builds. The
+shipping index contains numeric keys, offsets, and lengths. The loader opens each archive on
+first use and streams individual entry ranges from it. Payloads are stored as produced by the
+asset pipeline, including GPU-compressed or raw KTX2 textures. Group assets by when the game
+loads or distributes them. The pack's byte layout is deterministic for identical inputs.
+
+Version one supports Windows, macOS, and Linux builds, copied typed asset rules, and packs
+smaller than 2 GiB. Keep audio, video, native fonts, and files opened directly by native
+libraries in separate loose rules. The pack format adds no encryption or full-archive
+compression. Projects targeting the browser can continue to build loose assets.
+
 ## Automatic Texture Compression
 
-The texture pipeline only stages packed variants when the build enables `texture_compression`.
-Graphaxe keeps a raw fallback path available either way.
+The texture pipeline generates GPU-compressed variants when the build enables `texture_compression`.
 
 With `texture_compression` enabled, that means:
 
@@ -160,13 +188,16 @@ into separate per-target trees.
 
 ### Cooked PNG variants
 
-PNG cooking is independent of the `texture_compression` define. On a `PACKED` root:
+For texture roots where load time matters, cook PNGs to lossless RGBA8 KTX2 as part of the build:
 
 ```haxe
-var textures = AssetRule.texture("assets/textures");
-textures.texturePack.cook = true;
-textures.texturePack.mipmaps = true; // optional, for explicit resolution streaming
+.asset(AssetRule.texture("assets/textures").cooked())
 ```
+
+The same generated asset refs work for eager loads and `TextureStream.addAssetRef`. Supported
+file-backed streams with a shared upload queue read and upload strips without decoding PNG at runtime.
+When the same typed texture is used by both, they share its backing. Evicting a stream releases
+its lease while the asset cache can keep the backing for other consumers.
 
 Install [Khronos KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases) and put
 `ktx` on PATH, or set `GRAPHAXE_KTX` to its native executable. A project/framework-local
@@ -174,7 +205,10 @@ Install [Khronos KTX-Software](https://github.com/KhronosGroup/KTX-Software/rele
 implicitly. An explicitly requested cook fails with an actionable error if the tool is missing
 or fails. `RAW` roots remain untouched.
 
-The pipeline retains the original PNG and emits an RGBA8 UNORM KTX2 variant through `ktx create`.
+The pipeline emits an RGBA8 UNORM KTX2 variant through `ktx create` and ships the original PNG
+as a fallback by default. Use `.cooked({keepRawFallback: false})` to ship only cooked PNG payloads if the
+app loads those assets through the generated catalog. Code that opens the original PNG path
+directly needs the fallback. Cooking applies to typed catalog rules with COPY or EMBED packaging.
 The encoder is instructed to assign, not convert, transfer/primaries metadata: the cook preserves
 the existing byte-sampling convention, rather than silently introducing linear-light rendering.
 This is an 8-bit runtime representation, not a promise to preserve 16-bit source precision.
@@ -185,8 +219,8 @@ Source content, executable signature, cook version, and mip-generation setting p
 the existing build cache. Cooked paths retain the source extension (`ship.png.ktx2`) to avoid
 cross-extension collisions. Generated asset references keep their original logical identity.
 
-The cooked file is non-supercompressed, indexed KTX2: it skips PNG decoding but is usually larger
-on disk and still uses RGBA8 GPU storage. Optional offline mips are available to
+The cooked file is uncompressed, indexed KTX2. It skips PNG decoding but is usually larger
+on disk and still uses RGBA8 GPU storage. Enable offline mips with `.cooked({mipmaps: true})` for
 `TextureStream.addKtx2Level`; an ordinary raw KTX2 load materializes level zero only. This does not
 yet introduce authored raw mip-chain uploads or automatic quality selection. With an owning runtime,
 `TextureStream` can strip-upload raw RGBA8 from streaming sources without retaining the entire

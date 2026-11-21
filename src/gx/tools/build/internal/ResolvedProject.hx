@@ -14,6 +14,7 @@ import gx.build.ProjectSpec.NativeLibrarySpec;
 import gx.build.ProjectSpec.GraphaxeRuntimeSpec;
 import gx.build.ProjectSpec.WindowSpec;
 import gx.tools.build.internal.ProjectProviderDiscovery.DiscoveredProjectProvider;
+import gx.tools.build.internal.AssetPackBuilder.AssetPackOutput;
 
 @:dox(hide)
 class ResolvedProject
@@ -46,6 +47,9 @@ class ResolvedProject
 	public var mainClass:String;
 	public var processedAssetManifestPaths:ObjectMap<AssetRule, String>;
 	public var processedAssetSources:ObjectMap<AssetRule, String>;
+	public var packedAssetRules:ObjectMap<AssetRule, Bool> = new ObjectMap();
+	public var assetPacks:Array<AssetPackOutput> = [];
+	public var packedAssetOutput:Bool = false;
 
 	public function new()
 	{
@@ -59,6 +63,11 @@ class ResolvedProject
 		rawXmlLines = [];
 		processedAssetManifestPaths = new ObjectMap();
 		processedAssetSources = new ObjectMap();
+	}
+
+	public function buildOutputPath():String
+	{
+		return packedAssetOutput ? PathTools.join(app.path, "packed") : app.path;
 	}
 
 	/**
@@ -106,7 +115,20 @@ class ResolvedProject
 		if (target != null && target.length > 0)
 		{
 			baseTokens.set(target, true);
-			if (target == BuildToken.HTML5) baseTokens.set(BuildToken.WEB, true);
+			switch (target)
+			{
+				case "windows", "mac", "linux":
+					baseTokens.set("desktop", true);
+					addDesktopTokens(target, extraDefineNames != null ? extraDefineNames : [], baseTokens);
+				case "android", "ios":
+					baseTokens.set("mobile", true);
+					baseTokens.set("native", true);
+				case "html5", "flash", "firefox":
+					baseTokens.set("web", true);
+				default:
+			}
+			if (extraDefineNames == null || (!extraDefineNames.contains("debug") && !extraDefineNames.contains("final")
+				&& !extraDefineNames.contains("release"))) baseTokens.set("release", true);
 		}
 
 		if (extraDefineNames != null)
@@ -152,6 +174,30 @@ class ResolvedProject
 
 			tokens = next;
 		}
+	}
+
+	private static function addDesktopTokens(target:String, flags:Array<String>, tokens:Map<String, Bool>):Void
+	{
+		for (compiler in ["neko", "hl", "java", "nodejs", "cs"])
+			if (flags.contains(compiler))
+			{
+				tokens.set("native", true);
+				return;
+			}
+
+		if (target == "windows" && (flags.contains("uwp") || flags.contains("winjs")))
+		{
+			tokens.set("html5", true);
+			tokens.set("uwp", true);
+			tokens.set("winjs", true);
+			return;
+		}
+		tokens.set("native", true);
+		var host = Sys.systemName().toLowerCase();
+		var crossWindowsCpp = target == "windows" && (flags.contains("cpp") || flags.contains("mingw"));
+		var crossLinuxCpp = target == "linux" && flags.contains("cpp");
+		tokens.set(target == host || crossWindowsCpp || crossLinuxCpp ? "cpp" : "neko", true);
+		if (target != host && crossWindowsCpp) tokens.set("mingw", true);
 	}
 
 	private static function copyTokens(source:Map<String, Bool>):Map<String, Bool>

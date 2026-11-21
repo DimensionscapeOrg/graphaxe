@@ -8,6 +8,8 @@ import sys.thread.Lock;
 import sys.thread.Mutex;
 import sys.thread.Thread;
 import gx.assets.PackedTextureVariantFamily;
+import gx.build.ProjectSpec.AssetCatalogMode;
+import gx.build.ProjectSpec.AssetPackaging;
 import gx.build.ProjectSpec.AssetTextureMode;
 import gx.build.ProjectSpec.PackedTextureProfile;
 import gx.build.ProjectSpec.AssetRule;
@@ -22,7 +24,7 @@ class TexturePipelineBuilder
 			?jobCount:Int = 1):Array<TexturePipelineOutput>
 	{
 		var outputs:Array<TexturePipelineOutput> = [];
-		var rootDirectory = PathTools.join(resolved.cwd, ResolvedProject.TEXTURE_BUILD_PATH);
+		var rootDirectory = PathTools.join(PathTools.join(resolved.cwd, ResolvedProject.TEXTURE_BUILD_PATH), targetCacheSegment(target));
 		var cacheDirectory = resolveCacheDirectory(resolved.cwd, target);
 		PathTools.ensureDirectory(PathTools.join(resolved.cwd, ".graphaxe"));
 		PathTools.ensureDirectory(rootDirectory);
@@ -37,6 +39,8 @@ class TexturePipelineBuilder
 			if (asset == null || asset.texturePack == null || asset.texturePack.mode != AssetTextureMode.PACKED) continue;
 			var sourceAbsolute = PathTools.toAbsolute(resolved.cwd, asset.source);
 			if (!FileSystem.exists(sourceAbsolute)) continue;
+			if (asset.texturePack.cook && (asset.catalogMode == AssetCatalogMode.MANIFEST || asset.packaging == AssetPackaging.EXTERNAL))
+				throw new BuildError("Cooked texture rule `" + asset.source + "` needs typed catalog entries and COPY or EMBED packaging.");
 			validatePackedAssetSource(resolved, asset, sourceAbsolute);
 			if (toolchain == null) toolchain = TextureToolchain.discover(resolved.cwd);
 
@@ -170,7 +174,6 @@ class TexturePipelineBuilder
 		if (!includePackedVariants) targetFamilies = [];
 		if (asset.texturePack.cook)
 		{
-			if (toolchain.ktx == null) throw new BuildError("Texture cooking requires Khronos KTX-Software's native `ktx` tool. Install KTX-Software or set GRAPHAXE_KTX to its executable.");
 			targetFamilies.push(PackedTextureVariantFamily.RGBA8_KTX2);
 		}
 		if (FileSystem.isDirectory(sourceAbsolute))
@@ -225,8 +228,12 @@ class TexturePipelineBuilder
 
 	private static function resolveCacheDirectory(cwd:String, target:String):String
 	{
-		var targetSegment = target != null && target.length > 0 ? sanitizeSegment(target) : "all";
-		return PathTools.join(PathTools.join(cwd, ResolvedProject.TEXTURE_CACHE_PATH), targetSegment);
+		return PathTools.join(PathTools.join(cwd, ResolvedProject.TEXTURE_CACHE_PATH), targetCacheSegment(target));
+	}
+
+	private static function targetCacheSegment(target:String):String
+	{
+		return target != null && target.length > 0 ? sanitizeSegment(target) : "all";
 	}
 
 	private static function buildEntryRecord(asset:AssetRule, sourcePath:String, relativePath:String, stagedRoot:String, targetFamilies:Array<PackedTextureVariantFamily>,
@@ -251,6 +258,7 @@ class TexturePipelineBuilder
 		}
 
 		var variants:Array<Dynamic> = [];
+		var cookPng = haxe.io.Path.extension(sourcePath).toLowerCase() == "png" && asset.texturePack.cook;
 
 		if (isTextureSource(sourcePath))
 		{
@@ -293,11 +301,14 @@ class TexturePipelineBuilder
 			}
 		}
 
-		variants.push({
-			family: PackedTextureVariantFamily.RAW,
-			path: normalizedRelative,
-			generated: false
-		});
+		if (!cookPng || asset.texturePack.keepRawFallback)
+		{
+			variants.push({
+				family: PackedTextureVariantFamily.RAW,
+				path: normalizedRelative,
+				generated: false
+			});
+		}
 
 		return {
 			path: normalizedRelative,
@@ -314,6 +325,8 @@ class TexturePipelineBuilder
 		return switch (family)
 		{
 			case PackedTextureVariantFamily.RGBA8_KTX2:
+				if (toolchain.ktx == null)
+					throw new BuildError("Cooking `" + sourcePath + "` requires Khronos KTX-Software. Put its native `ktx` executable on PATH or set GRAPHAXE_KTX.");
 				// Assign, do not convert: preserve the byte values and sampling semantics of today's PNG path.
 				// A future explicit color-managed profile must be distinct from this byte-preserving cook.
 				var relativeOutput = PathTools.join("_graphaxe/variants/rgba8", relativePath + ".ktx2");
@@ -703,8 +716,48 @@ class TexturePipelineBuilder
 
 	private static function executePendingJob(job:PendingTextureVariantJob):PendingTextureVariantJobResult
 	{
-		var result = captureTool(job.plan.executable, job.plan.args);
-		return new PendingTextureVariantJobResult(job, result.code, result.stdout, result.stderr, FileSystem.exists(job.plan.absoluteOutput));
+		try
+		{
+			var result = job.family == PackedTextureVariantFamily.RGBA8_KTX2 ? executeCook(job.plan) : captureTool(job.plan.executable, job.plan.args);
+			return new PendingTextureVariantJobResult(job, result.code, result.stdout, result.stderr, FileSystem.exists(job.plan.absoluteOutput));
+		}
+		catch (error:Dynamic)
+		{
+			return new PendingTextureVariantJobResult(job, -1, null, Std.string(error) + "\n", false);
+		}
+	}
+
+	private static function executeCook(plan:TextureVariantBuildPlan):ProcessResult
+	{
+		// Validate before replacing an artifact that an earlier successful build may still reference.
+		var temporaryPath = plan.absoluteOutput + ".pending.ktx2";
+		if (FileSystem.exists(temporaryPath)) FileSystem.deleteFile(temporaryPath);
+		var args = plan.args.copy();
+		args[args.length - 1] = temporaryPath;
+		try
+		{
+			var result = captureTool(plan.executable, args);
+			if (result.code == 0)
+			{
+				var input = new gx.assets._internal.FileAssetSource(temporaryPath);
+				try
+				{
+					var reader = new gx.textures.Ktx2Reader(input);
+					if (reader.family != PackedTextureVariantFamily.RAW || reader.supercompressed)
+						throw new BuildError("Expected uncompressed RGBA8 KTX2 for `" + plan.relativeOutput + "`.");
+				}
+				catch (error:Dynamic) { input.close(); throw error; }
+				input.close();
+				FileSystem.rename(temporaryPath, plan.absoluteOutput);
+			}
+			else if (FileSystem.exists(temporaryPath)) FileSystem.deleteFile(temporaryPath);
+			return result;
+		}
+		catch (error:Dynamic)
+		{
+			if (FileSystem.exists(temporaryPath)) FileSystem.deleteFile(temporaryPath);
+			throw error;
+		}
 	}
 
 	private static function applyPendingJobResult(result:PendingTextureVariantJobResult, quietTools:Bool):Void
@@ -712,13 +765,6 @@ class TexturePipelineBuilder
 		var job = result.job;
 		if (result.exitCode == 0 && result.outputExists)
 		{
-			if (job.family == PackedTextureVariantFamily.RGBA8_KTX2)
-			{
-				// Reject incompatible tool output before it becomes a catalog candidate/cache hit.
-				var source = new gx.assets._internal.FileAssetSource(job.plan.absoluteOutput);
-				try { new gx.textures.Ktx2Reader(source); source.close(); }
-				catch (error:Dynamic) { source.close(); throw new BuildError("Invalid cooked KTX2 for `" + job.relativePath + "`: " + Std.string(error)); }
-			}
 			var variant = new GeneratedTextureVariant(job.family, job.plan.relativeOutput, job.plan.toolId);
 			job.variants[job.variantIndex] = {
 				family: variant.family,

@@ -183,6 +183,8 @@ class AssetRule
 	public var catalogMode:AssetCatalogMode = AssetCatalogMode.TYPED;
 	public var packaging:AssetPackaging = AssetPackaging.EMBED;
 	public var texturePack:AssetTextureSpec = null;
+	/** Optional shipping pack name. Enabled by the asset_packs build define. */
+	public var packName:String = null;
 	public var condition:BuildCondition = null;
 
 	/** Creates an empty asset rule. */
@@ -261,6 +263,27 @@ class AssetRule
 	}
 
 	/**
+	 * Cooks PNGs to upload-ready RGBA8 KTX2 using Khronos' build-time `ktx` tool.
+	 * Keep the source PNGs in the package when callers also load them directly by path.
+	 */
+	public function cooked(?options:{?mipmaps:Bool, ?keepRawFallback:Bool}):AssetRule
+	{
+		if (texturePack == null) texturePack = AssetTextureSpec.simple();
+		texturePack.mode = AssetTextureMode.PACKED;
+		texturePack.cook = true;
+		texturePack.mipmaps = options != null && options.mipmaps == true;
+		texturePack.keepRawFallback = options == null || options.keepRawFallback != false;
+		return this;
+	}
+
+	/** Places this rule's files in a named shipping pack when asset_packs is enabled. */
+	public function pack(name:String):AssetRule
+	{
+		packName = name;
+		return this;
+	}
+
+	/**
 	 * Selects how this asset rule participates in the generated catalog.
 	 *
 	 * @param value Catalog mode for the rule.
@@ -305,6 +328,7 @@ class AssetTextureSpec
 	public var mipmaps:Bool = false;
 	public var mode:AssetTextureMode = AssetTextureMode.PACKED;
 	public var profile:PackedTextureProfile = PackedTextureProfile.SMART;
+	/** Keep the authored PNG in the package alongside its cooked KTX2. */
 	public var keepRawFallback:Bool = true;
 
 	/** Creates an empty texture spec. */

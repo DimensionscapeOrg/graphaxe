@@ -146,6 +146,7 @@ class ProjectCoercion
 			asset.atlas = field(value, "atlas", asset.atlas);
 			asset.alias = field(value, "alias");
 			asset.catalogMode = field(value, "catalogMode", asset.catalogMode);
+			asset.packName = field(value, "packName");
 			asset.packaging = field(value, "packaging", asset.packaging);
 			asset.texturePack = coerceAssetTexture(field(value, "texturePack"));
 			asset.condition = coerceCondition(field(value, "condition"));

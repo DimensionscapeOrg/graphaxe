@@ -1,5 +1,6 @@
 package gx.textures;
 
+import gx.assets._internal.AssetTextureLease;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import gx.assets.AssetManager;
@@ -86,8 +87,8 @@ class TextureStream extends EventDispatcher
 	/**
 	 * Registers an asset-ref-backed source level.
 	 *
-	 * Asset refs let the stream reload levels through the active `AssetManager`, and the stream uses
-	 * `AssetManager.evict(...)` when a resident asset-ref-backed level is evicted.
+	 * A lease shares the AssetManager's backing with other typed loads. With an upload queue,
+	 * a cold cooked RGBA8 asset can be uploaded in bounded strips.
 	 *
 	 * @return The stable published texture handle for the entry.
 	 */
@@ -437,6 +438,7 @@ class TextureStream extends EventDispatcher
 
 		entry.residentOwner = loaded.owner;
 		entry.residentUpload = loaded.upload;
+		entry.residentLease = loaded.lease;
 		entry.resident = true;
 		entry.residentLevel = sourceLevel;
 		entry.residentBytes = loaded.bytes;
@@ -596,6 +598,7 @@ class TextureStream extends EventDispatcher
 		// `AssetManager`-owned asset-ref texture). Those are reclaimed only by their real owner, so
 		// disposing here would double-free. Only dispose stream-owned backing textures.
 		if (loaded.upload != null) loaded.upload.cancel();
+		else if (loaded.lease != null) loaded.lease.release();
 		else if (loaded.owner != null) loaded.owner.dispose();
 	}
 
@@ -603,6 +606,7 @@ class TextureStream extends EventDispatcher
 	{
 		if (source == null) return;
 		if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
+		if (source.pendingLease != null) { source.pendingLease.release(); source.pendingLease = null; }
 		if (assetManager != null && source.tempName != null)
 		{
 			assetManager.removeBitmapData(source.tempName, false);
@@ -618,7 +622,7 @@ class TextureStream extends EventDispatcher
 
 	private function ensureEntryTarget(entry:TextureStreamEntry):Void
 	{
-		if (entry == null || entry.loading) return;
+		if (disposed || entry == null || !entry.available || entry.loading) return;
 		var targetLevel = getActiveTargetLevel(entry);
 		if (targetLevel < 0) return;
 
@@ -743,7 +747,8 @@ class TextureStream extends EventDispatcher
 		return extension == "dds" || extension == "ktx" || extension == "ktx2";
 	}
 
-	private function loadAssetRefSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void):Void
+	private function loadAssetRefSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
+			isCurrent:Void->Bool):Void
 	{
 		if (assetManager == null)
 		{
@@ -751,28 +756,60 @@ class TextureStream extends EventDispatcher
 			return;
 		}
 
-		assetManager.load(source.ref, function(texture:Texture)
+		var lease:AssetTextureLease;
+		try lease = assetManager.leaseTexture(source.ref, getUploadQueue(), runtime) catch (error:Dynamic)
 		{
-			try
+			onError(error);
+			return;
+		}
+		source.pendingLease = lease;
+		lease.ready = function(texture, path)
+		{
+			source.pendingLease = null;
+			if (!isCurrent()) { lease.release(); return; }
+			var entry = entries.get(source.debugId);
+			entry.loadPath = path;
+			if (source.logicalWidth <= 0.0) source.logicalWidth = texture.frameWidth;
+			if (source.logicalHeight <= 0.0) source.logicalHeight = texture.frameHeight;
+			if (source.estimatedBytes <= 0) source.estimatedBytes = estimateResidentBytes(texture);
+			onComplete(new TextureStreamLoadedTexture(null, texture, source.estimatedBytes, null, lease));
+		};
+		lease.changed = function(texture, path)
+		{
+			var entry = !disposed ? entries.get(source.debugId) : null;
+			if (entry == null || entry.residentLease != lease) return;
+			entry.loadPath = path;
+			entry.lastError = null;
+			rebindTexture(entry.texture, texture);
+			entry.revision++;
+			dispatchChange(TextureResourceChangeType.RESIDENT_CHANGED, entry, entry.residentLevel);
+		};
+		lease.failed = function(error)
+		{
+			if (source.pendingLease == lease)
 			{
-				if (texture != null)
-				{
-					if (source.logicalWidth <= 0.0) source.logicalWidth = texture.frameWidth;
-					if (source.logicalHeight <= 0.0) source.logicalHeight = texture.frameHeight;
-					if (source.estimatedBytes <= 0) source.estimatedBytes = estimateResidentBytes(texture);
-				}
-				// The texture is owned by the AssetManager and is reclaimed solely through
-				// `assetManager.evict(source.ref)` in `releaseResident`. Pass a `null` owner so the
-				// stream never disposes it (any stream-side dispose would double-free the
-				// manager-owned texture). The same handle is still used to rebind the published view.
-				onComplete(new TextureStreamLoadedTexture(null, texture,
-					source.estimatedBytes > 0 ? source.estimatedBytes : estimateResidentBytes(texture)));
+				source.pendingLease = null;
+				lease.release();
+				if (isCurrent()) onError(error);
 			}
-			catch (error:Dynamic)
+			else
 			{
-				onError(error);
+				var entry = !disposed ? entries.get(source.debugId) : null;
+				if (entry == null || entry.residentLease != lease) return;
+				entry.lastError = error;
+				dispatchChange(TextureResourceChangeType.LOAD_FAILED, entry, -1, error);
 			}
-		}, onError);
+		};
+		lease.start();
+		if (source.pendingLease == lease && isCurrent()) entries.get(source.debugId).loadPath = lease.loadPath;
+	}
+
+	private function getUploadQueue():TextureUploadQueue
+	{
+		if (!options.chunkedUploads) return null;
+		if (options.uploadQueue != null) return options.uploadQueue;
+		return runtime != null && Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)
+			? runtime.textureUploads : null;
 	}
 
 	private function loadPathSource(source:TextureStreamSource, onComplete:TextureStreamLoadedTexture->Void, onError:Dynamic->Void,
@@ -831,9 +868,7 @@ class TextureStream extends EventDispatcher
 		function fallback(reason:String):Void {
 			if (entry != null) { entry.loadPath = "whole-payload"; entry.fallbackReason = reason; }
 		}
-		var queue = options.chunkedUploads ? options.uploadQueue : null;
-		if (queue == null && options.chunkedUploads && runtime != null
-			&& Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)) queue = runtime.textureUploads;
+		var queue = getUploadQueue();
 		var creation = source.textureOptions;
 		if (!PngRowDecoder.supported || queue == null || assetManager == null) {
 			fallback("Native PNG row decoder, resolved byte source, and upload queue are required."); return false;
@@ -900,9 +935,7 @@ class TextureStream extends EventDispatcher
 				var texture:Texture = null;
 				try
 				{
-					var queue = options.chunkedUploads ? options.uploadQueue : null;
-					if (queue == null && options.chunkedUploads && runtime != null
-						&& Std.isOfType(runtime.getTextureGenerationContext(), gx.rendering.ITextureUploadContext)) queue = runtime.textureUploads;
+					var queue = getUploadQueue();
 					var reader = new Ktx2Reader(input, queue != null ? queue.metadataBytes : 1048576);
 					var index = source.containerLevel >= 0 ? source.containerLevel : 0;
 					var info = reader.level(index);
@@ -1090,20 +1123,8 @@ class TextureStream extends EventDispatcher
 
 		var previousResidentLevel = entry.residentLevel;
 		var previousBytes = entry.residentBytes;
-		var source = getSource(entry.id, previousResidentLevel);
-
 		if (entry.residentUpload != null) entry.residentUpload.cancel();
-		else if (source != null)
-		{
-			switch (source.kind)
-			{
-				case ASSET_REF:
-					if (assetManager != null) assetManager.evict(source.ref);
-
-				case PATH, SNAPSHOT:
-					if (entry.residentOwner != null) entry.residentOwner.dispose();
-			}
-		}
+		else if (entry.residentLease != null) entry.residentLease.release();
 		else if (entry.residentOwner != null)
 		{
 			entry.residentOwner.dispose();
@@ -1111,6 +1132,7 @@ class TextureStream extends EventDispatcher
 
 		entry.residentOwner = null;
 		entry.residentUpload = null;
+		entry.residentLease = null;
 		entry.resident = false;
 		entry.residentLevel = -1;
 		entry.residentBytes = 0;
@@ -1234,7 +1256,7 @@ class TextureStream extends EventDispatcher
 				}, function(error:Dynamic)
 				{
 					onLoadFailed(entry.id, activeToken, error);
-				});
+				}, function() return !disposed && entries.get(entry.id) == entry && entry.loadingToken == activeToken);
 		}
 	}
 
@@ -1242,10 +1264,19 @@ class TextureStream extends EventDispatcher
 	{
 		if (!entry.loading) return false;
 		var source = getSource(entry.id, entry.loadingLevel);
-		if (source == null || source.kind != PATH || (Path.extension(source.path).toLowerCase() != "ktx2"
-			&& !(options.pngRowUploads && Path.extension(source.path).toLowerCase() == "png"))
-			|| !options.chunkedUploads || (options.uploadQueue == null && runtime == null)) return false;
-		if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
+		if (source == null) return false;
+		if (source.pendingLease != null)
+		{
+			source.pendingLease.release();
+			source.pendingLease = null;
+		}
+		else
+		{
+			if (source.path == null || (Path.extension(source.path).toLowerCase() != "ktx2"
+				&& !(options.pngRowUploads && Path.extension(source.path).toLowerCase() == "png"))
+				|| !options.chunkedUploads || (options.uploadQueue == null && runtime == null)) return false;
+			if (source.pendingUpload != null) { source.pendingUpload.cancel(); source.pendingUpload = null; }
+		}
 		entry.loadingToken++; entry.loading = false; entry.loadingLevel = -1;
 		if (loadingCount > 0) loadingCount--;
 		return true;
@@ -1280,6 +1311,7 @@ private enum TextureStreamSourceKind
 private class TextureStreamSource
 {
 	public var pendingUpload:TextureUploadTicket;
+	public var pendingLease:AssetTextureLease;
 	public var containerLevel:Int = -1;
 	public var debugId:String;
 	public var estimatedBytes:Int = 0;
@@ -1308,22 +1340,21 @@ private class TextureStreamSource
 private class TextureStreamLoadedTexture
 {
 	public var upload:TextureUploadTicket;
+	public var lease:AssetTextureLease;
 	public var bytes(default, null):Int;
 
 	/**
-	 * Stream-owned backing texture whose lifetime the stream is responsible for, or `null` when the
-	 * backing texture is owned elsewhere (for example an `AssetManager`-owned asset-ref texture that
-	 * must only be reclaimed through `AssetManager.evict`). The stream must never dispose a `null`
-	 * owner; doing so would double-free a texture another owner still tracks.
+	 * Backing texture owned by this stream. Shared typed textures use their lease instead.
 	 */
 	public var owner(default, null):Texture;
 
 	/** Texture to bind to the entry's published handle. May be a view that shares `owner`'s data. */
 	public var texture(default, null):Texture;
 
-	public function new(owner:Texture, texture:Texture, bytes:Int, ?upload:TextureUploadTicket)
+	public function new(owner:Texture, texture:Texture, bytes:Int, ?upload:TextureUploadTicket, ?lease:AssetTextureLease)
 	{
 		this.upload = upload;
+		this.lease = lease;
 		this.owner = owner;
 		this.texture = texture;
 		this.bytes = bytes;

@@ -442,6 +442,7 @@ class ProjectResolver
 			clone.catalogMode = asset.catalogMode;
 			clone.packaging = asset.packaging;
 			clone.texturePack = cloneAssetTexture(asset.texturePack);
+			clone.packName = asset.packName;
 			clone.condition = BuildCondition.clone(asset.condition);
 			results.push(clone);
 		}

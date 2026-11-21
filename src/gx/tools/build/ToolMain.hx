@@ -1,5 +1,6 @@
 package gx.tools.build;
 
+import gx.tools.build.internal.AssetPackBuilder;
 import haxe.Http;
 import haxe.Json;
 import haxe.io.Path;
@@ -183,7 +184,7 @@ class ToolMain
 					Sys.println(describe(resolved, target, extractCliDefines(passthrough)));
 					return 0;
 				case "export-xml":
-					writeGeneratedFiles(resolved, outputPath, true, target, true, true, null, true, textureJobCount);
+					writeGeneratedFiles(resolved, outputPath, true, target, true, true, extractCliDefines(passthrough), true, textureJobCount);
 					return 0;
 				case "sync":
 					withAssetPreparationLock(resolved.cwd, function()
@@ -299,7 +300,7 @@ class ToolMain
 			case "build", "test", "run":
 				if (passthrough != null)
 				{
-					if (passthrough.indexOf("-final") >= 0) "final" else if (passthrough.indexOf("-debug") >= 0) "debug" else null;
+					if (passthrough.indexOf("-debug") >= 0) "debug" else if (passthrough.indexOf("-final") >= 0) "final" else null;
 				}
 				else null;
 			default:
@@ -342,6 +343,9 @@ class ToolMain
 			{
 				resolved.processedAssetSources = new haxe.ds.ObjectMap();
 				resolved.processedAssetManifestPaths = new haxe.ds.ObjectMap();
+				resolved.packedAssetRules.clear();
+				resolved.assetPacks = [];
+				resolved.packedAssetOutput = AssetPackBuilder.usesPackedOutput(target, resolved.buildActiveTokens(target, cliDefineNames));
 			}
 			var destination = outputPath != null ? PathTools.toAbsolute(resolved.cwd, outputPath) : PathTools.join(resolved.cwd, ResolvedProject.GENERATED_XML_PATH);
 			GeneratedEntryWriter.write(resolved);
@@ -509,7 +513,7 @@ class ToolMain
 
 	private static function getWindowsExecutablePath(resolved:ResolvedProject):String
 	{
-		return PathTools.join(PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), "windows/bin"), resolved.app.file + ".exe");
+		return PathTools.join(PathTools.join(PathTools.join(resolved.cwd, resolved.buildOutputPath()), "windows/bin"), resolved.app.file + ".exe");
 	}
 
 	private static function profileProject(resolved:ResolvedProject, target:String):Int
@@ -552,12 +556,14 @@ class ToolMain
 		return switch (normalizedTarget)
 		{
 			case "windows":
+				resolved.packedAssetOutput = AssetPackBuilder.usesPackedOutput(target, resolved.buildActiveTokens(target, extractCliDefines(passthrough)));
 				var executable = getWindowsExecutablePath(resolved);
 				if (!sys.FileSystem.exists(executable))
 				{
-					throw new BuildError("Built Windows executable not found at `" + executable + "`. Run `graphaxe build windows` first.");
+					var packFlag = resolved.packedAssetOutput ? " -Dasset_packs" : "";
+					throw new BuildError("Built Windows executable not found at `" + executable + "`. Run `graphaxe build windows" + packFlag + "` first.");
 				}
-				ProcessTools.run(executable, passthrough, haxe.io.Path.directory(executable));
+				ProcessTools.run(executable, stripPackDefine(passthrough), haxe.io.Path.directory(executable));
 			case "html5":
 				var htmlPath = PathTools.join(PathTools.join(PathTools.join(resolved.cwd, resolved.app.path), "html5/bin"), "index.html");
 				if (!sys.FileSystem.exists(htmlPath))
@@ -568,6 +574,21 @@ class ToolMain
 			default:
 				throw new BuildError("`graphaxe run` currently supports `windows` and `html5`. The current target was `" + target + "`.");
 		};
+	}
+
+	private static function stripPackDefine(args:Array<String>):Array<String>
+	{
+		var values:Array<String> = [];
+		var index = 0;
+		while (index < args.length)
+		{
+			var arg = args[index++];
+			if (arg == "-D" && index < args.length && extractDefineName(args[index]) == AssetPackBuilder.DEFINE)
+				index++;
+			else if (!StringTools.startsWith(arg, "-D") || extractDefineName(arg.substr(2)) != AssetPackBuilder.DEFINE)
+				values.push(arg);
+		}
+		return values;
 	}
 
 	private static function ensureCliDefine(args:Array<String>, defineName:String):Void
@@ -1012,10 +1033,19 @@ class ToolMain
 	private static function extractCliDefines(args:Array<String>):Array<String>
 	{
 		var names:Array<String> = [];
+		var profile = "release";
 		var index = 0;
 		while (index < args.length)
 		{
 			var argument = args[index];
+			if (argument == "--args") break;
+			switch (argument)
+			{
+				case "-debug": profile = "debug";
+				case "-final" if (profile != "debug"): profile = "final";
+				case "-neko", "-hl", "-hlc", "-java", "-nodejs", "-cs", "-cpp", "-mingw", "-uwp", "-winjs": names.push(argument.substr(1));
+				default:
+			}
 			if (argument == "-D" && index + 1 < args.length)
 			{
 				names.push(extractDefineName(args[index + 1]));
@@ -1030,6 +1060,7 @@ class ToolMain
 
 			index++;
 		}
+		names.push(profile);
 		return names;
 	}
 
@@ -1208,6 +1239,7 @@ class ToolMain
 		}
 
 		var manifestOutputs = ManifestPipelineBuilder.prepare(resolved, target, cliDefineNames);
+		AssetPackBuilder.prepare(resolved, target, resolved.buildActiveTokens(target, cliDefineNames));
 
 		if (verbose)
 		{
@@ -1225,6 +1257,8 @@ class ToolMain
 			{
 				Sys.println("Manifest pipeline: staged " + manifestOutputs.length + " manifest-backed asset root(s).");
 			}
+			if (resolved.assetPacks.length > 0)
+				Sys.println("Asset packs: staged " + resolved.assetPacks.length + " pack(s).");
 		}
 	}
 
