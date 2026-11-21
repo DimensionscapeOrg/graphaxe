@@ -29,8 +29,9 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 
 	public function render(canvas:Canvas, commands:Array<CanvasCommand>, bounds:Rectangle, pixelScale:Float, previous:CanvasSurface):CanvasSurface
 	{
-		var nativeWidth = Std.int(Math.max(1.0, Math.ceil(bounds.width * pixelScale)));
-		var nativeHeight = Std.int(Math.max(1.0, Math.ceil(bounds.height * pixelScale)));
+		// Canvas has already rounded the raster bounds out to whole pixels.
+		var nativeWidth = Std.int(Math.max(1.0, Math.fround(bounds.width * pixelScale)));
+		var nativeHeight = Std.int(Math.max(1.0, Math.fround(bounds.height * pixelScale)));
 		var bitmapData = BitmapData.fromBytes(nativeWidth, nativeHeight, haxe.io.Bytes.alloc(nativeWidth * nativeHeight * 4), true, true);
 		var surface = CairoImageSurface.fromImage(bitmapData.image);
 		cairo = new Cairo(surface);

@@ -45,6 +45,8 @@ class Canvas extends DisplayObject
 	private var scaleStage:Stage;
 	private var rasterScale:Float = 0.0;
 	private var fixedRasterBounds:Rectangle;
+	private var rasterPixelOffsetX:Float = 0.0;
+	private var rasterPixelOffsetY:Float = 0.0;
 
 	/** Creates an empty canvas. */
 	public function new()
@@ -102,7 +104,7 @@ class Canvas extends DisplayObject
 		{
 			nextBounds.copyFrom(fixedRasterBounds);
 		}
-		snapBoundsToPixels(nextBounds, pixelScale);
+		snapBoundsToPixels(nextBounds, pixelScale, rasterPixelOffsetX, rasterPixelOffsetY);
 		if (nextBounds.width <= 0.0 || nextBounds.height <= 0.0)
 		{
 			dirty = false;
@@ -338,14 +340,26 @@ class Canvas extends DisplayObject
 		return value;
 	}
 
-	private static function snapBoundsToPixels(bounds:Rectangle, pixelScale:Float):Void
+	/** Aligns the cached texture grid to a translated target. Offsets are in raster pixels along the local axes. */
+	public function setRasterPixelOffset(x:Float = 0.0, y:Float = 0.0):Void
 	{
-		if (bounds == null || pixelScale <= 0.0) return;
-		var left = Math.floor(bounds.x * pixelScale) / pixelScale;
-		var top = Math.floor(bounds.y * pixelScale) / pixelScale;
-		var right = Math.ceil(bounds.right * pixelScale) / pixelScale;
-		var bottom = Math.ceil(bounds.bottom * pixelScale) / pixelScale;
-		bounds.setTo(left, top, right - left, bottom - top);
+		if (!Math.isFinite(x) || !Math.isFinite(y)) throw new StateError("Canvas raster offsets must be finite.");
+		x -= Math.floor(x);
+		y -= Math.floor(y);
+		if (x == rasterPixelOffsetX && y == rasterPixelOffsetY) return;
+		rasterPixelOffsetX = x;
+		rasterPixelOffsetY = y;
+		onGraphicsChanged();
+	}
+
+	private static function snapBoundsToPixels(bounds:Rectangle, pixelScale:Float, x:Float, y:Float):Void
+	{
+		if (bounds == null || pixelScale <= 0.0 || bounds.width <= 0.0 || bounds.height <= 0.0) return;
+		var left = Math.floor(bounds.x * pixelScale + x);
+		var top = Math.floor(bounds.y * pixelScale + y);
+		var right = Math.ceil(bounds.right * pixelScale + x);
+		var bottom = Math.ceil(bounds.bottom * pixelScale + y);
+		bounds.setTo((left - x) / pixelScale, (top - y) / pixelScale, (right - left) / pixelScale, (bottom - top) / pixelScale);
 	}
 
 	private function resolveRenderer():CanvasRenderer

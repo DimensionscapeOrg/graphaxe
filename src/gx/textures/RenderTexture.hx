@@ -31,14 +31,22 @@ class RenderTexture extends Texture
 			sampleCount:Int = 1)
 	{
 		var resolvedScale = scale > 0.0 ? scale : resolveRuntimeScale(runtime);
-		var nativeWidth = Std.int(Math.max(1, Math.ceil(width * resolvedScale)));
-		var nativeHeight = Std.int(Math.max(1, Math.ceil(height * resolvedScale)));
+		var nativeWidth = nativeExtent(width, resolvedScale);
+		var nativeHeight = nativeExtent(height, resolvedScale);
 		var data = new TextureData(nativeWidth, nativeHeight, null, premultipliedAlpha, null,
 			new TextureOptions(resolvedScale, false, premultipliedAlpha, false, false, true));
 		super(data, new Rectangle(0.0, 0.0, width, height));
 		this.runtime = runtime;
 		renderTarget = new RenderTarget(nativeWidth, nativeHeight, this, useDepthStencil, sampleCount);
 		data.__setRenderTarget(renderTarget);
+	}
+
+	private static function nativeExtent(extent:Float, scale:Float):Int
+	{
+		var pixels = extent * scale;
+		var rounded = Math.fround(pixels);
+		// Logical dimensions that came from an integer pixel grid can round-trip just above that integer.
+		return Std.int(Math.max(1, Math.abs(pixels - rounded) < 1e-8 ? rounded : Math.ceil(pixels)));
 	}
 
 	/**

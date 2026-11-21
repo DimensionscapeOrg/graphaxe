@@ -42,8 +42,9 @@ class WebCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 
 	public function render(canvas:Canvas, commands:Array<CanvasCommand>, bounds:Rectangle, pixelScale:Float, previous:CanvasSurface):CanvasSurface
 	{
-		var nativeWidth = Std.int(Math.max(1.0, Math.ceil(bounds.width * pixelScale)));
-		var nativeHeight = Std.int(Math.max(1.0, Math.ceil(bounds.height * pixelScale)));
+		// Canvas has already rounded the raster bounds out to whole pixels.
+		var nativeWidth = Std.int(Math.max(1.0, Math.fround(bounds.width * pixelScale)));
+		var nativeHeight = Std.int(Math.max(1.0, Math.fround(bounds.height * pixelScale)));
 		if (canvasElement.width != nativeWidth) canvasElement.width = nativeWidth;
 		if (canvasElement.height != nativeHeight) canvasElement.height = nativeHeight;
 		context2D.setTransform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
