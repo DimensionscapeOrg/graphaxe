@@ -132,7 +132,7 @@ final class CompiledFontAdvanceModel {
 		var font = @:privateAccess format.__font;
 		var limeFont = font != null ? @:privateAccess font._font : null;
 		if (limeFont != null) {
-			var nativeData = limeFont.decompose(useHintedMetrics);
+			var nativeData = useHintedMetrics ? limeFont.decompose() : limeFont.decomposeUnhinted();
 			if (nativeData != null) {
 				if (nativeData.glyphs != null) {
 					for (glyphData in nativeData.glyphs) {
