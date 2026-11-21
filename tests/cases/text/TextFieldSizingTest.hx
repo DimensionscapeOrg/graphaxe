@@ -55,6 +55,22 @@ class TextFieldSizingTest extends Test {
 		field.dispose();
 	}
 
+	public function testSingleLineFieldTakesPastedLinesAsOne():Void {
+		// a chat input: lines pasted from elsewhere arrive as one line, each break a space, as a single-line field
+		// takes no line break from the keyboard either
+		var field = singleLineInput(200, false);
+		@:privateAccess field.__pasteText("one\ntwo\r\nthree\rfour");
+		Assert.equals("one two three four", field.text);
+		field.dispose();
+		var many = new RichTextField();
+		many.type = TextFieldType.INPUT;
+		many.multiline = true;
+		many.width = 200;
+		@:privateAccess many.__pasteText("one\ntwo");
+		Assert.isTrue(many.text != "one two" && many.text.indexOf("two") > 0, 'a multiline field keeps its pasted lines (${many.text})');
+		many.dispose();
+	}
+
 	public function testPasswordFieldWidenedAfterAPasteShowsNoSpacePastItsMask():Void {
 		// pasted before the field has its final width, as when a dialog opens; a mask character
 		// much narrower than the text's letters makes any slack from the hidden text show

@@ -2449,8 +2449,22 @@ class RichTextField extends TextField {
 			return true;
 		}
 
-		__replaceTextInternal(clipboardText, __getSelectionStartIndex(), __getSelectionEndIndex(), true);
+		__pasteText(clipboardText);
 		return true;
+	}
+
+	/**
+		Pastes `text` over the selection. A single-line field takes it as one line, each line break a space, as it
+		takes no line break from the keyboard (`__handleTextEngineReturnKey`).
+	**/
+	private function __pasteText(text:String):Void {
+		if (!_textLayout.multiline) {
+			for (lineBreak in ["\r\n", "\r", "\n", "\u2028", "\u2029"]) {
+				text = text.split(lineBreak).join(" ");
+			}
+		}
+
+		__replaceTextInternal(text, __getSelectionStartIndex(), __getSelectionEndIndex(), true);
 	}
 
 	private inline function __supportsDesktopTextContextMenu():Bool {
