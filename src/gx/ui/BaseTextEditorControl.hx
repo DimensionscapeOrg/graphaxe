@@ -33,6 +33,11 @@ class BaseTextEditorControl extends Control
 	public var text(get, set):String;
 	public var textAlign(get, set):Align;
 	public var textDisplay(default, null):RichTextField;
+	/**
+		The control's text format: what new and typed text starts with. Setting it, changing it or the alignment, or
+		replacing the whole `text`, applies it over all the text; drawing doesn't, so runs formatted through
+		`textDisplay.setTextFormat` (a chat log's coloured lines) keep their own format.
+	**/
 	public var textFormat(get, set):RichTextFormat;
 
 	private var alphaWhenDisabledValue:Float = 0.6;
@@ -46,6 +51,8 @@ class BaseTextEditorControl extends Control
 	private var textAlignValue:Align = Align.LEFT;
 	private var textClipHost:Sprite;
 	private var textFormatValue:RichTextFormat = new RichTextFormat("_sans", 15, 0x202124);
+	/** Whether the control's format still has to be applied over all its text: its format, alignment or text changed. */
+	private var textFormatPending:Bool = true;
 	private var textValue:String = "";
 
 	public function new(text:String = "", applyThemeNow:Bool = true, ?controlPadding:Padding, multiline:Bool = false, wordWrap:Bool = false,
@@ -226,11 +233,17 @@ class BaseTextEditorControl extends Control
 		if (dispatchChange) dispatchEventWith(Event.CHANGE);
 	}
 
+	/**
+		Keeps the control's format as the display's default, for new and typed text, and applies it over all the text only
+		when it is pending (`textFormatPending`): drawing must not undo formats set on runs of the text.
+	**/
 	private function applyTextFormatToDisplay():Void
 	{
 		if (textDisplay == null || textFormatValue == null) return;
 		textFormatValue.horizontalAlign = textAlignValue;
 		textDisplay.defaultTextFormat = textFormatValue;
+		if (!textFormatPending) return;
+		textFormatPending = false;
 		textDisplay.textColor = textFormatValue.color == null ? 0x202124 : textFormatValue.color;
 		if (textDisplay.length > 0)
 		{
@@ -245,6 +258,7 @@ class BaseTextEditorControl extends Control
 
 	private function onTextFormatChanged(_):Void
 	{
+		textFormatPending = true;
 		applyTextFormatToDisplay();
 		invalidate();
 	}
@@ -409,6 +423,7 @@ class BaseTextEditorControl extends Control
 		if (textDisplay != null)
 		{
 			textDisplay.text = textValue;
+			textFormatPending = true;
 			applyTextFormatToDisplay();
 			afterTextSynchronized();
 		}
@@ -427,6 +442,7 @@ class BaseTextEditorControl extends Control
 		if (!Align.isValidHorizontal(value)) value = Align.LEFT;
 		if (textAlignValue == value) return textAlignValue;
 		textAlignValue = value;
+		textFormatPending = true;
 		invalidate();
 		return textAlignValue;
 	}
@@ -453,6 +469,7 @@ class BaseTextEditorControl extends Control
 		if (textFormatValue != null) textFormatValue.removeEventListener(Event.CHANGE, onTextFormatChanged);
 		textFormatValue = value.clone();
 		textFormatValue.addEventListener(Event.CHANGE, onTextFormatChanged);
+		textFormatPending = true;
 		applyTextFormatToDisplay();
 		invalidate();
 		return value;
