@@ -47,6 +47,12 @@ class GraphaxeApplication extends Application
 	private var projectAssetCatalog:AssetCatalog;
 	private var activeMouseButton:Int = 0;
 	private var mouseIsDown:Bool = false;
+	/**
+		Pointer input arrived since the cursor was last shown. The mouse handlers only queue the pointer, so the cursor
+		is resolved once the runtime has handled it, when the frame advances, not in the handler, where the display
+		list still reflects the previous event (a click showed the arrow over a text field until the next move).
+	**/
+	private var cursorStale:Bool = false;
 	private var framePacer:IdleFramePacer;
 	private var mainLoopDriver:MainLoopDriver;
 	private var managedWindowCloseHandlers:IntMap<Void->Void> = new IntMap();
@@ -291,6 +297,7 @@ class GraphaxeApplication extends Application
 					if (runtimeWindow != null) runtimeWindow.activate(true);
 					if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 					mainLoopDriver.advanceFromHostUpdate(runtime, TimeTools.millisecondsToSeconds(deltaTime));
+					if (cursorStale) refreshCursor();
 				}
 				catch (error:Dynamic)
 				{
@@ -311,6 +318,7 @@ class GraphaxeApplication extends Application
 				updateViewport();
 				if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 				mainLoopDriver.advanceFromPresentationTick(runtime);
+				if (cursorStale) refreshCursor();
 				// An unchanged frame is neither drawn nor presented when the app opts in (GraphaxeRuntime.skipUnchangedFrames).
 				if (!runtime.needsFrame())
 				{
@@ -337,7 +345,7 @@ class GraphaxeApplication extends Application
 			{
 				if (runtimeWindow != null) runtimeWindow.activate(true);
 				handlePointer(x, y, PointerPhase.BEGAN, activeMouseButton);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -354,7 +362,7 @@ class GraphaxeApplication extends Application
 			{
 				if (runtimeWindow != null) runtimeWindow.activate(true);
 				handlePointer(x, y, mouseIsDown ? PointerPhase.MOVED : PointerPhase.HOVER, mouseIsDown ? activeMouseButton : 0);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -375,7 +383,7 @@ class GraphaxeApplication extends Application
 				handlePointer(x, y, PointerPhase.ENDED, resolvedButton);
 				activeMouseButton = 0;
 				handlePointer(x, y, PointerPhase.HOVER, 0);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -753,8 +761,11 @@ class GraphaxeApplication extends Application
 			cancelled);
 	}
 
+	// Set on every refresh, not only on a change: the cursor is one for the process, which another window may have
+	// changed since (lime NativeWindow.setCursor).
 	private inline function refreshCursor():Void
 	{
+		cursorStale = false;
 		if (window == null || runtime == null) return;
 		window.cursor = Mouse.toLimeCursor(Mouse.resolveWindowCursor(runtime));
 	}

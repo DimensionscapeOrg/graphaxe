@@ -175,6 +175,12 @@ class Window extends EventDispatcher
 	private var mainLoopDriver:MainLoopDriver;
 	private var managedExternally:Bool = false;
 	private var mouseIsDown:Bool = false;
+	/**
+		Pointer input arrived since the cursor was last shown. The mouse handlers only queue the pointer, so the cursor
+		is resolved once the runtime has handled it, when the frame advances, not in the handler, where the display
+		list still reflects the previous event (a click showed the arrow over a text field until the next move).
+	**/
+	private var cursorStale:Bool = false;
 	private var renderScaleX:Float = 1.0;
 	private var renderScaleY:Float = 1.0;
 	private var renderX:Float = 0.0;
@@ -1025,6 +1031,7 @@ class Window extends EventDispatcher
 				{
 					if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 					mainLoopDriver.advanceFromHostUpdate(runtime, TimeTools.millisecondsToSeconds(deltaTime));
+					if (cursorStale) refreshCursor();
 				}
 			}
 			catch (error:Dynamic)
@@ -1286,7 +1293,7 @@ class Window extends EventDispatcher
 				activate(true);
 				ensureInitialized();
 				handlePointer(x, y, PointerPhase.BEGAN, activeMouseButton);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -1304,7 +1311,7 @@ class Window extends EventDispatcher
 				activate(true);
 				ensureInitialized();
 				handlePointer(x, y, mouseIsDown ? PointerPhase.MOVED : PointerPhase.HOVER, mouseIsDown ? activeMouseButton : 0);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -1326,7 +1333,7 @@ class Window extends EventDispatcher
 				handlePointer(x, y, PointerPhase.ENDED, resolvedButton);
 				activeMouseButton = 0;
 				handlePointer(x, y, PointerPhase.HOVER, 0);
-				refreshCursor();
+				cursorStale = true;
 			}
 			catch (error:Dynamic)
 			{
@@ -1407,6 +1414,7 @@ class Window extends EventDispatcher
 				if (runtime == null || runtime.faulted) return;
 				if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 				mainLoopDriver.advanceFromPresentationTick(runtime);
+				if (cursorStale) refreshCursor();
 				// An unchanged frame is neither drawn nor presented when the app opts in (GraphaxeRuntime.skipUnchangedFrames).
 				if (!runtime.needsFrame())
 				{
@@ -1660,6 +1668,7 @@ class Window extends EventDispatcher
 
 	private inline function refreshCursor():Void
 	{
+		cursorStale = false;
 		__refreshMouseCursor();
 	}
 

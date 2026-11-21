@@ -44,6 +44,12 @@ class GraphaxeView extends Sprite
 	private var activeMouseButton:Int = 0;
 	private var mainLoopDriver:MainLoopDriver;
 	private var mouseIsDown:Bool = false;
+	/**
+		Pointer input arrived since the cursor was last shown. The mouse handlers only queue the pointer, so the cursor
+		is resolved once the runtime has handled it, when the frame advances, not in the handler, where the display
+		list still reflects the previous event (a click showed the arrow over a text field until the next move).
+	**/
+	private var cursorStale:Bool = false;
 	private var graphaxeRoot:DisplayObject;
 
 	/**
@@ -177,6 +183,7 @@ class GraphaxeView extends Sprite
 		{
 			if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 			mainLoopDriver.advanceFromHostUpdate(runtime, consumeUpdateDeltaSeconds());
+			if (cursorStale) refreshCursor();
 
 			invalidate();
 			if (stage != null)
@@ -212,6 +219,7 @@ class GraphaxeView extends Sprite
 			runtime.primeGraphicsCapabilities();
 			if (mainLoopDriver == null) mainLoopDriver = new MainLoopDriver();
 			mainLoopDriver.advanceFromPresentationTick(runtime);
+			if (cursorStale) refreshCursor();
 		}
 		catch (error:Dynamic)
 		{
@@ -253,7 +261,7 @@ class GraphaxeView extends Sprite
 		{
 			runtime.enqueuePointer(0, PointerPhase.BEGAN, event.localX, event.localY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, activeMouseButton, event.shiftKey, event.ctrlKey, event.altKey,
 				event.commandKey);
-			refreshCursor();
+			cursorStale = true;
 		}
 		catch (error:Dynamic)
 		{
@@ -279,7 +287,7 @@ class GraphaxeView extends Sprite
 			runtime.enqueuePointer(0, mouseIsDown ? PointerPhase.MOVED : PointerPhase.HOVER, event.localX, event.localY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0,
 				mouseIsDown ? activeMouseButton : 0,
 				event.shiftKey, event.ctrlKey, event.altKey, event.commandKey);
-			refreshCursor();
+			cursorStale = true;
 		}
 		catch (error:Dynamic)
 		{
@@ -298,7 +306,7 @@ class GraphaxeView extends Sprite
 			activeMouseButton = 0;
 			runtime.enqueuePointer(0, PointerPhase.HOVER, event.localX, event.localY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0, event.shiftKey, event.ctrlKey,
 				event.altKey, event.commandKey);
-			refreshCursor();
+			cursorStale = true;
 		}
 		catch (error:Dynamic)
 		{
@@ -434,7 +442,7 @@ class GraphaxeView extends Sprite
 		{
 			runtime.enqueuePointer(0, PointerPhase.BEGAN, event.localX, event.localY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, button, event.shiftKey, event.ctrlKey, event.altKey,
 				event.commandKey);
-			refreshCursor();
+			cursorStale = true;
 		}
 		catch (error:Dynamic)
 		{
@@ -453,7 +461,7 @@ class GraphaxeView extends Sprite
 			activeMouseButton = 0;
 			runtime.enqueuePointer(0, PointerPhase.HOVER, event.localX, event.localY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0, event.shiftKey, event.ctrlKey,
 				event.altKey, event.commandKey);
-			refreshCursor();
+			cursorStale = true;
 		}
 		catch (error:Dynamic)
 		{
@@ -463,6 +471,7 @@ class GraphaxeView extends Sprite
 
 	private inline function refreshCursor():Void
 	{
+		cursorStale = false;
 		#if lime
 		if (stage != null && stage.window != null && runtime != null)
 		{
