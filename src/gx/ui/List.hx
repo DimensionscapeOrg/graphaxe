@@ -45,8 +45,10 @@ class List<T> extends ScrollContainer
 	 * Creates a new list.
 	 *
 	 * @param dataProvider Optional initial collection to display.
+	 * @param applyThemeNow Set to `false` to set the list's theme and properties first, and apply it yourself
+	 *                      (`applyCurrentTheme`): the runtime's theme is then not applied over them.
 	 */
-	public function new(?dataProvider:DataProvider<T>)
+	public function new(?dataProvider:DataProvider<T>, applyThemeNow:Bool = true)
 	{
 		super(false);
 		dragScrollEnabled = false;
@@ -57,7 +59,11 @@ class List<T> extends ScrollContainer
 		{
 			return new ListItemRenderer<T>();
 		};
-		applyCurrentTheme();
+		if (applyThemeNow)
+		{
+			__setAutomaticTheme(true);
+			applyCurrentTheme();
+		}
 		invalidate();
 	}
 

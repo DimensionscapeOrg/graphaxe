@@ -117,7 +117,7 @@ class ScrollContainer extends Control
 		verticalScrollBar = null;
 		if (backgroundSkin != null)
 		{
-			backgroundSkin.removeFromParent();
+			removeInternalChild(backgroundSkin);
 			backgroundSkin.dispose();
 			backgroundSkin = null;
 		}
@@ -449,6 +449,16 @@ class ScrollContainer extends Control
 		return result;
 	}
 
+	/** Removes one of the container's own parts (a scroll bar or the background skin): `removeChild` here means the
+		content's, so `removeFromParent` would look for it there and leave it on screen. */
+	private function removeInternalChild(child:DisplayObject):Void
+	{
+		if (child == null || child.parent != this) return;
+		internalChildOpDepth++;
+		super.removeChild(child);
+		internalChildOpDepth--;
+	}
+
 	private function onVerticalScroll(_):Void
 	{
 		if (verticalScrollBarValue == null) return;
@@ -625,7 +635,7 @@ class ScrollContainer extends Control
 		backgroundSkinFactoryValue = value;
 		if (backgroundSkin != null)
 		{
-			backgroundSkin.removeFromParent();
+			removeInternalChild(backgroundSkin);
 			backgroundSkin.dispose();
 			backgroundSkin = null;
 		}
@@ -666,7 +676,7 @@ class ScrollContainer extends Control
 		if (horizontalScrollBarValue != null)
 		{
 			horizontalScrollBarValue.removeEventListener(Event.SCROLL, onHorizontalScroll);
-			horizontalScrollBarValue.removeFromParent();
+			removeInternalChild(horizontalScrollBarValue);
 		}
 		horizontalScrollBarValue = value;
 		if (horizontalScrollBarValue != null)
@@ -690,7 +700,7 @@ class ScrollContainer extends Control
 		if (verticalScrollBarValue != null)
 		{
 			verticalScrollBarValue.removeEventListener(Event.SCROLL, onVerticalScroll);
-			verticalScrollBarValue.removeFromParent();
+			removeInternalChild(verticalScrollBarValue);
 		}
 		verticalScrollBarValue = value;
 		if (verticalScrollBarValue != null)
