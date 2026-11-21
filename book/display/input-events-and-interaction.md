@@ -130,6 +130,12 @@ And each `Pointer` tracks the information you normally end up needing:
 - `phase`
 - `button`
 - `deviceType`
+- `pressure`, `tiltX`, and `tiltY` for pen input
+
+When a host supplies pen tilt to `GraphaxeRuntime.enqueuePointer`, each axis
+records the signed angle in degrees from upright. A missing axis is `null`,
+so a reported zero stays distinguishable from an unavailable reading. The
+values are available on the event's pointer and its detached `clone()`.
 
 ```haxe
 surface.addEventListener(PointerEvent.POINTER, onSurfacePointer);

@@ -42,6 +42,10 @@ class Pointer
 	public var timestamp(get, set):Float;
 	/** Consecutive presses within the pointer processor's multi-tap time and distance. Available on BEGAN. */
 	public var tapCount(get, never):Int;
+	/** Pen tilt along the stage x-axis in degrees from upright. Null when unavailable. */
+	public var tiltX(default, null):Null<Float>;
+	/** Pen tilt along the stage y-axis in degrees from upright. Null when unavailable. */
+	public var tiltY(default, null):Null<Float>;
 	/** Reported contact width, when available. */
 	public var width(default, null):Float;
 
@@ -99,6 +103,8 @@ class Pointer
 		clone.startX = startX;
 		clone.startY = startY;
 		clone.tapCountValue = tapCountValue;
+		clone.tiltX = tiltX;
+		clone.tiltY = tiltY;
 		clone.target = currentTarget;
 		clone.width = width;
 		return clone;
@@ -193,12 +199,14 @@ class Pointer
 
 	@:allow(gx.events.PointerProcessor)
 	private function update(timestamp:Float, phase:PointerPhase, globalX:Float, globalY:Float, pressure:Float = 1.0, width:Float = 1.0, height:Float = 1.0,
-			button:Int = -1, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN):Void
+			button:Int = -1, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, ?tiltX:Float, ?tiltY:Float):Void
 	{
 		this.pressure = pressure;
 		this.width = width;
 		this.height = height;
 		this.button = button;
+		this.tiltX = tiltX;
+		this.tiltY = tiltY;
 		if (deviceType != PointerDeviceType.UNKNOWN) this.deviceType = deviceType;
 		this.timestamp = timestamp;
 		this.globalX = globalX;

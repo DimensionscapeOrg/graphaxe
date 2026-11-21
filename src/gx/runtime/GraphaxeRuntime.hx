@@ -1574,10 +1574,12 @@ class GraphaxeRuntime extends EventDispatcher
 	 * @param altKey Optional Alt state. `null` reuses the cached state.
 	 * @param commandKey Optional Command or Meta state. `null` reuses the cached state.
 	 * @param cancelled Whether this pointer event represents a cancellation.
+	 * @param tiltX Pen tilt along x in degrees, or null when unavailable.
+	 * @param tiltY Pen tilt along y in degrees, or null when unavailable.
 	 */
 	public function enqueuePointer(id:Int, phase:PointerPhase, x:Float, y:Float, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, pressure:Float = 1.0,
 			width:Float = 1.0, height:Float = 1.0, button:Int = -1, ?shiftKey:Bool, ?ctrlKey:Bool, ?altKey:Bool, ?commandKey:Bool,
-			cancelled:Bool = false):Void
+			cancelled:Bool = false, ?tiltX:Float, ?tiltY:Float):Void
 	{
 		if (disposed || faulted) return;
 		noteInput();
@@ -1592,7 +1594,8 @@ class GraphaxeRuntime extends EventDispatcher
 			mouseGlobalY = y;
 			mouseInStage = stage != null && x >= 0.0 && y >= 0.0 && x <= stage.stageWidth && y <= stage.stageHeight;
 		}
-		pointerProcessor.enqueue(id, phase, x, y, deviceType, pressure, width, height, button, resolvedShift, resolvedCtrl, resolvedAlt, resolvedCommand, cancelled);
+		pointerProcessor.enqueue(id, phase, x, y, deviceType, pressure, width, height, button, resolvedShift, resolvedCtrl, resolvedAlt, resolvedCommand,
+			cancelled, tiltX, tiltY);
 		if (!cancelled && phase == PointerPhase.BEGAN && (deviceType != PointerDeviceType.MOUSE || button == 0))
 		{
 			focusNearestControlAt(x, y);

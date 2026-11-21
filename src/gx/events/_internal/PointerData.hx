@@ -22,13 +22,15 @@ class PointerData
 	public var phase:PointerPhase;
 	public var pressure:Float;
 	public var shiftKey:Bool;
+	public var tiltX:Null<Float>;
+	public var tiltY:Null<Float>;
 	public var width:Float;
 
 	public function new() {}
 
 	public static function fromPool(id:Int, phase:PointerPhase, globalX:Float, globalY:Float, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, pressure:Float = 1.0,
 			width:Float = 1.0, height:Float = 1.0, button:Int = -1, shiftKey:Bool = false, ctrlKey:Bool = false, altKey:Bool = false, commandKey:Bool = false,
-			cancelled:Bool = false):PointerData
+			cancelled:Bool = false, ?tiltX:Float, ?tiltY:Float):PointerData
 	{
 		var value = pool.get();
 		value.id = id;
@@ -45,6 +47,8 @@ class PointerData
 		value.altKey = altKey;
 		value.commandKey = commandKey;
 		value.cancelled = cancelled;
+		value.tiltX = tiltX;
+		value.tiltY = tiltY;
 		return value;
 	}
 
@@ -74,5 +78,7 @@ class PointerData
 		value.altKey = false;
 		value.commandKey = false;
 		value.cancelled = false;
+		value.tiltX = null;
+		value.tiltY = null;
 	}
 }

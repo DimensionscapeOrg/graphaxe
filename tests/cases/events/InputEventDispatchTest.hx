@@ -85,6 +85,31 @@ class InputEventDispatchTest extends Test
 		Assert.equals(PointerDeviceType.MOUSE, found.deviceType);
 	}
 
+	public function testPenTiltSurvivesDispatchAndSnapshot():Void
+	{
+		var snapshots:Array<Pointer> = [];
+		quad.addEventListener(PointerEvent.POINTER, function(event:PointerEvent):Void
+		{
+			var pen = event.getPointer(quad, null, 17, PointerDeviceType.PEN);
+			if (pen != null) snapshots.push(pen.clone());
+		});
+		processor.enqueue(17, PointerPhase.BEGAN, 20, 20, PointerDeviceType.PEN, 0.5, 1, 1, -1,
+			null, null, null, null, false, 0, -35);
+		processor.advanceTime(0.016);
+		processor.enqueue(17, PointerPhase.MOVED, 30, 30, PointerDeviceType.PEN, 0.5, 1, 1, -1,
+			null, null, null, null, false, 63);
+		processor.advanceTime(0.016);
+		processor.enqueue(17, PointerPhase.ENDED, 30, 30, PointerDeviceType.PEN);
+		processor.advanceTime(0.016);
+		Assert.equals(3, snapshots.length);
+		Assert.equals(0.0, snapshots[0].tiltX);
+		Assert.equals(-35.0, snapshots[0].tiltY);
+		Assert.equals(63.0, snapshots[1].tiltX);
+		Assert.isNull(snapshots[1].tiltY);
+		Assert.isNull(snapshots[2].tiltX);
+		Assert.isNull(snapshots[2].tiltY);
+	}
+
 	public function testEachObjectHearsAPassOnce():Void
 	{
 		var quadPointer = 0;

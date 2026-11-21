@@ -229,10 +229,12 @@ class PointerProcessor
 	 * @param altKey Optional Alt override for this sample.
 	 * @param commandKey Optional Command or Meta override for this sample.
 	 * @param cancelled Whether the pointer ended through cancellation.
+	 * @param tiltX Pen tilt along x in degrees, or null when unavailable.
+	 * @param tiltY Pen tilt along y in degrees, or null when unavailable.
 	 */
 	public function enqueue(id:Int, phase:PointerPhase, globalX:Float, globalY:Float, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, pressure:Float = 1.0,
 			width:Float = 1.0, height:Float = 1.0, button:Int = -1, ?shiftKey:Null<Bool>, ?ctrlKey:Null<Bool>, ?altKey:Null<Bool>, ?commandKey:Null<Bool>,
-			cancelled:Bool = false):Void
+			cancelled:Bool = false, ?tiltX:Float, ?tiltY:Float):Void
 	{
 		applyModifierOverrides(shiftKey, ctrlKey, altKey, commandKey);
 
@@ -241,7 +243,7 @@ class PointerProcessor
 			return;
 		}
 
-		queuePush(id, phase, globalX, globalY, deviceType, pressure, width, height, button, cancelled);
+		queuePush(id, phase, globalX, globalY, deviceType, pressure, width, height, button, cancelled, tiltX, tiltY);
 
 		if (ctrlDown && touchMarker != null && deviceType == PointerDeviceType.MOUSE && id == 0)
 		{
@@ -746,9 +748,10 @@ class PointerProcessor
 	}
 
 	private function queuePush(id:Int, phase:PointerPhase, globalX:Float, globalY:Float, deviceType:PointerDeviceType = PointerDeviceType.UNKNOWN, pressure:Float = 1.0,
-			width:Float = 1.0, height:Float = 1.0, button:Int = -1, cancelled:Bool = false):Void
+			width:Float = 1.0, height:Float = 1.0, button:Int = -1, cancelled:Bool = false, ?tiltX:Float, ?tiltY:Float):Void
 	{
-		queue.push(PointerData.fromPool(id, phase, globalX, globalY, deviceType, pressure, width, height, button, shiftDown, ctrlDown, altDown, commandDown, cancelled));
+		queue.push(PointerData.fromPool(id, phase, globalX, globalY, deviceType, pressure, width, height, button, shiftDown, ctrlDown, altDown, commandDown,
+			cancelled, tiltX, tiltY));
 	}
 
 	private function createOrUpdatePointer(pointerData:PointerData):Pointer
@@ -761,7 +764,7 @@ class PointerProcessor
 		}
 
 		pointer.update(elapsedTime, pointerData.phase, pointerData.globalX, pointerData.globalY, pointerData.pressure, pointerData.width, pointerData.height,
-			pointerData.button, pointerData.deviceType);
+			pointerData.button, pointerData.deviceType, pointerData.tiltX, pointerData.tiltY);
 		pointer.cancelled = pointerData.cancelled;
 		if (pointerData.phase == PointerPhase.BEGAN)
 		{
