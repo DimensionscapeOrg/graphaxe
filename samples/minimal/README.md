@@ -17,6 +17,7 @@ From this sample folder:
 ```bash
 graphaxe build html5
 graphaxe build windows
+graphaxe build android -emulator
 ```
 
 Without the global CLI:

@@ -206,7 +206,11 @@ Build it:
 ```bash
 graphaxe build windows
 graphaxe test html5
+graphaxe build android -emulator
 ```
+
+For Android, see [docs/android.md](docs/android.md): the application id a project needs, the emulator, and what is
+proven there.
 
 Graphaxe will:
 
