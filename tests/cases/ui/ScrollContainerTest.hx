@@ -1,7 +1,10 @@
 package cases.ui;
 
 import gx.display.Quad;
+import gx.display.DisplayObject;
 import gx.ui.List;
+import gx.ui.ListItemRenderer;
+import gx.ui.DataProvider;
 import gx.ui.ScrollBar;
 import gx.ui.ScrollContainer;
 import gx.ui.Orientation;
@@ -48,5 +51,25 @@ class ScrollContainerTest extends Test
 		list.applyCurrentTheme();
 		Assert.equals(0.0, list.gap);
 		Assert.equals(14.0, list.itemHeight);
+	}
+
+	public function testShortRowsTakeTheirOwnClicks():Void
+	{
+		// Rows shorter than a button's minimum hit area: a click in a row picks that row, not the one drawn after it.
+		var list = new List<String>(new DataProvider<String>(["a", "b", "c"]), false);
+		list.theme = new Theme();
+		list.applyCurrentTheme();
+		list.verticalScrollBar = null;
+		list.itemHeight = 13.0;
+		list.setSize(80.0, 39.0);
+		list.validate();
+		for (row in 0...3)
+		{
+			var hit:DisplayObject = list.hitTest(40.0, row * 13.0 + 6.5);
+			while (hit != null && !Std.isOfType(hit, ListItemRenderer)) hit = hit.parent;
+			var renderer:ListItemRenderer<String> = cast hit;
+			Assert.notNull(renderer);
+			if (renderer != null) Assert.equals(["a", "b", "c"][row], renderer.data);
+		}
 	}
 }

@@ -180,6 +180,9 @@ class List<T> extends ScrollContainer
 			renderer.focusable = false;
 			renderer.selected = index == selectedIndexValue;
 			renderer.setSize(viewPortWidth, itemHeightValue);
+			// Rows tile the list, so each takes the pointer over its own row only: a button's touch-sized minimum hit
+			// area would reach over the rows next to it, and the row drawn after would take their clicks.
+			renderer.minHitAreaSize = 0.0;
 			renderer.x = 0.0;
 			renderer.y = index * stride;
 		}
