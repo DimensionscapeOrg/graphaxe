@@ -372,6 +372,10 @@ Notable areas:
 - `gx.ui.DropDown`
 - `gx.ui.TabBar`
 - `gx.ui.Theme`
+- `gx.ui.VirtualDPad`, `gx.ui.VirtualButton` and `gx.ui.VirtualStick`: on-screen game controls for phones. Each
+  follows the touches that began on it, by id, until they lift, so a D-pad and an attack button work at once; the
+  mouse's left button drives them too. They dispatch `Event.CHANGE`; Graphaxe Engine's `InputManager` connects them
+  to game actions.
 
 ## Windows and Runtime
 
