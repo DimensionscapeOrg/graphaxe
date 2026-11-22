@@ -308,6 +308,7 @@ class ProjectScaffolder
 			+ '\t\t.named("Main")\n'
 			+ '\t\t.source("src")\n'
 			+ '\t\t.identity("' + model.appID + '", "' + model.title + '")\n'
+			+ '\t\t.packageName("com.example.' + model.packageName + '")\n'
 			+ '\t\t.window(function(window)\n'
 			+ '\t\t{\n'
 			+ '\t\t\twindow.size(1280, 720);\n'

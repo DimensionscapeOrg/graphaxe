@@ -11,6 +11,7 @@ class Graphaxe
 		.named("Main")
 		.source("src")
 		.identity("gradcheck", "Gradient Check")
+		.packageName("org.graphaxe.samples.canvasfills")
 		.window(function(window)
 		{
 			window.size(900, 520);

@@ -20,6 +20,7 @@ class Graphaxe {
 	public static final project:ProjectSpec = Project.named("Main")
 		.source("src")
 		.identity("graphaxe-showcase", "Graphaxe Showcase")
+		.packageName("org.graphaxe.samples.showcase")
 		.version("2.0.0")
 		.window(function(window) {
 			window.size(1600, 960);

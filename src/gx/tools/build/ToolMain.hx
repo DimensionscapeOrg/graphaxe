@@ -12,6 +12,7 @@ import gx.build.BuildCommand.BuildHookPhase;
 import gx.build.ProjectSpec;
 import gx.build.ProjectSpec.LibrarySpec;
 import gx.telemetry._internal.link.ProfilerWire;
+import gx.tools.build.internal.ApplicationId;
 import gx.tools.build.internal.BuildError;
 import gx.tools.build.internal.FontPipelineBuilder;
 import gx.tools.build.internal.FontToolProvisioner;
@@ -1273,6 +1274,7 @@ class ToolMain
 	private static function executeLimeCommand(command:String, resolved:ResolvedProject, target:String, passthrough:Array<String>, outputPath:String,
 			runBuildHooks:Bool, ?prepareAssets:Bool = true, ?includePackedVariants:Bool = true, ?verbose:Bool = true, ?textureJobCount:Int = 1):Int
 	{
+		if (command != "clean") ApplicationId.require(resolved.app.packageName, target);
 		if (runBuildHooks) runHooks(resolved, BuildHookPhase.PREBUILD, target, passthrough);
 		var xmlPath = writeGeneratedFiles(resolved, outputPath, false, target, includePackedVariants, verbose, extractCliDefines(passthrough), prepareAssets,
 			textureJobCount);

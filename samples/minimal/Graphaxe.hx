@@ -11,6 +11,7 @@ class Graphaxe
 		.named("Main")
 		.source("src")
 		.identity("graphaxe-minimal", "Graphaxe Minimal")
+		.packageName("org.graphaxe.samples.minimal")
 		.window(function(window)
 		{
 			window.size(1280, 720);
