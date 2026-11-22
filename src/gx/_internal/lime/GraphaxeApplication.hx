@@ -749,11 +749,10 @@ class GraphaxeApplication extends Application
 		var normalized = touch.x >= 0.0 && touch.x <= 1.0 && touch.y >= 0.0 && touch.y <= 1.0;
 		var touchX = normalized ? touch.x * window.width : touch.x;
 		var touchY = normalized ? touch.y * window.height : touch.y;
-		if (touchX < viewX || touchY < viewY || touchX > viewX + stageViewWidth || touchY > viewY + stageViewHeight)
-		{
-			if (cancelled) runtime.touchProcessor.cancel();
-			return;
-		}
+		// Only a touch's start is turned away outside the view. One that began on the stage still moves and ends out there,
+		// in a letterbox bar: without its end, whatever it holds would stay held.
+		var outside = touchX < viewX || touchY < viewY || touchX > viewX + stageViewWidth || touchY > viewY + stageViewHeight;
+		if (outside && phase == TouchPhase.BEGAN) return;
 
 		var stageX = (touchX - viewX) / viewScaleX;
 		var stageY = (touchY - viewY) / viewScaleY;
