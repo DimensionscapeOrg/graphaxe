@@ -223,7 +223,7 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 				return;
 			}
 
-			var bytes = sys.io.File.getBytes(resolvedPath);
+			var bytes = gx._internal.lime.assets.PackagedFiles.getBytes(resolvedPath);
 			buffered = AudioBuffer.fromBytes(bytes);
 			if (buffered != null)
 			{

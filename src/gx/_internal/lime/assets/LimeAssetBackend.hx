@@ -28,7 +28,8 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 		{
 			var resolved = resolveFilePath(path, AssetType.BINARY);
 			requireResolvedFilePath(path, resolved);
-			source = new FileAssetSource(resolved);
+			// A packaged file has no descriptor to seek on: it is read whole.
+			source = PackagedFiles.isPackaged(resolved) ? new BytesAssetSource(PackagedFiles.getBytes(resolved)) : new FileAssetSource(resolved);
 		}
 		catch (error:Dynamic) { onError(error); return; }
 		onComplete(source);
@@ -75,7 +76,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 		#if sys
 		try
 		{
-			onComplete(sys.io.File.getBytes(resolveFilePath(path, AssetType.BINARY)));
+			onComplete(PackagedFiles.getBytes(resolveFilePath(path, AssetType.BINARY)));
 		}
 		catch (error:Dynamic)
 		{
@@ -98,7 +99,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 		#if sys
 		try
 		{
-			onComplete(sys.io.File.getContent(resolveFilePath(path, AssetType.TEXT)));
+			onComplete(PackagedFiles.getContent(resolveFilePath(path, AssetType.TEXT)));
 		}
 		catch (error:Dynamic)
 		{
@@ -181,6 +182,8 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	#if sys
 	private static function requireResolvedFilePath(path:String, resolvedPath:String):Void
 	{
+		// A packaged file is not read twice to be sure of it: its read says when it is missing.
+		if (PackagedFiles.isPackaged(resolvedPath)) return;
 		if (resolvedPath == null || resolvedPath.length == 0 || !sys.FileSystem.exists(resolvedPath))
 		{
 			throw new AssetError("Resolved asset path does not exist for `" + path + "`: `" + resolvedPath + "`.");
