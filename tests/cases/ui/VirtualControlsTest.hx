@@ -222,6 +222,39 @@ class VirtualControlsTest extends Test
 		Assert.equals(VirtualDPadDirection.NONE, dpad.direction);
 	}
 
+	/**
+	 * Lime's HTML5 backend also sends mouse events for the first touch, so that touch reaches the stage as a touch
+	 * pointer and a mouse pointer at once. A control must act on it once.
+	 */
+	public function testTheMouseCopyOfTheFirstTouchActsOnce():Void
+	{
+		var buttonChanges = counter(button);
+		var padChanges = counter(dpad);
+		touch(1, PointerPhase.BEGAN, 332, 232);
+		mouse(PointerPhase.BEGAN, 332, 232);
+		advance();
+		Assert.isTrue(button.isDown);
+		Assert.equals(1, buttonChanges.count, "down once");
+		touch(1, PointerPhase.ENDED, 332, 232);
+		mouse(PointerPhase.ENDED, 332, 232);
+		advance();
+		Assert.isFalse(button.isDown);
+		Assert.equals(2, buttonChanges.count, "up once");
+
+		touch(2, PointerPhase.BEGAN, 72, 120);
+		mouse(PointerPhase.BEGAN, 72, 120);
+		advance();
+		touch(2, PointerPhase.MOVED, 130, 172);
+		mouse(PointerPhase.MOVED, 130, 172);
+		advance();
+		Assert.equals(VirtualDPadDirection.RIGHT, dpad.direction);
+		touch(2, PointerPhase.ENDED, 130, 172);
+		mouse(PointerPhase.ENDED, 130, 172);
+		advance();
+		Assert.equals(VirtualDPadDirection.NONE, dpad.direction);
+		Assert.equals(3, padChanges.count, "up, right, none");
+	}
+
 	public function testDisablingOrRemovingLetsGo():Void
 	{
 		touch(1, PointerPhase.BEGAN, 72, 120);
