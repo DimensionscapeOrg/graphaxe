@@ -69,6 +69,9 @@ class Theme
 		else if (Std.isOfType(control, TextInput)) styleTextInput(cast control);
 		else if (Std.isOfType(control, Label)) styleLabel(cast control);
 		else if (Std.isOfType(control, Button)) styleButton(cast control);
+		else if (Std.isOfType(control, VirtualButton)) styleVirtualButton(cast control);
+		else if (Std.isOfType(control, VirtualDPad)) styleVirtualDPad(cast control);
+		else if (Std.isOfType(control, VirtualStick)) styleVirtualStick(cast control);
 
 		if (control.styleName != null) styleVariant(control, control.styleName);
 	}
@@ -101,6 +104,12 @@ class Theme
 	public function styleDropDown(dropDown:DropDown<Dynamic>):Void {}
 	/** Label styling hook. */
 	public function styleLabel(label:Label):Void {}
+	/** On-screen game button styling hook. */
+	public function styleVirtualButton(button:VirtualButton):Void {}
+	/** On-screen D-pad styling hook. */
+	public function styleVirtualDPad(dpad:VirtualDPad):Void {}
+	/** On-screen stick styling hook. */
+	public function styleVirtualStick(stick:VirtualStick):Void {}
 	/** List-item overlay styling hook. */
 	public function styleListItemOverlay(overlay:Image, state:ControlState):Void
 	{

@@ -9,6 +9,7 @@ import gx.ui._internal.CheckIndicatorSkin;
 import gx.ui._internal.PickerFieldSkin;
 import gx.ui._internal.PickerItemSkin;
 import gx.ui._internal.RadioIndicatorSkin;
+import gx.ui._internal.VirtualControlSkin;
 import gx.utils.Align;
 import gx.utils.Color;
 import gx.utils.Padding;
@@ -368,6 +369,41 @@ class DefaultTheme extends Theme
 				return createThemedTabSkin(state);
 			};
 			return button;
+		};
+	}
+
+	public override function styleVirtualButton(button:VirtualButton):Void
+	{
+		button.alphaWhenDisabled = 0.4;
+		button.skinFactory = function(state)
+		{
+			var down = state == ControlState.DOWN || state == ControlState.SELECTED_DOWN;
+			return VirtualControlSkin.disc(VirtualButton.DEFAULT_SIZE, down ? COLOR_ACCENT : COLOR_TEXT, down ? 0.55 : 0.3, COLOR_SURFACE,
+				down ? 0.9 : 0.55);
+		};
+	}
+
+	public override function styleVirtualDPad(dpad:VirtualDPad):Void
+	{
+		dpad.alphaWhenDisabled = 0.4;
+		dpad.skinFactory = function(direction)
+		{
+			return VirtualControlSkin.dpadSkin(VirtualDPad.DEFAULT_SIZE, direction, COLOR_TEXT, 0.3, COLOR_SURFACE, 0.55, COLOR_SURFACE, COLOR_ACCENT);
+		};
+	}
+
+	public override function styleVirtualStick(stick:VirtualStick):Void
+	{
+		stick.alphaWhenDisabled = 0.4;
+		stick.knobSize = 64.0;
+		stick.baseSkinFactory = function()
+		{
+			return VirtualControlSkin.disc(VirtualStick.DEFAULT_SIZE, COLOR_TEXT, 0.25, COLOR_SURFACE, 0.5);
+		};
+		stick.knobSkinFactory = function(state)
+		{
+			var down = state == ControlState.DOWN || state == ControlState.SELECTED_DOWN;
+			return VirtualControlSkin.disc(64.0, down ? COLOR_ACCENT : COLOR_SURFACE, down ? 0.75 : 0.6, COLOR_SURFACE, 0.9);
 		};
 	}
 
