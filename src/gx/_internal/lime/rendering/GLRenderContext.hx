@@ -5915,7 +5915,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 					depthStencilBuffer = resources.createRenderbuffer();
 					if (depthStencilBuffer == null) throw new RenderError("Failed to allocate render target depth-stencil buffer.");
 					GL.bindRenderbuffer(GL.RENDERBUFFER, depthStencilBuffer);
-					GL.renderbufferStorage(GL.RENDERBUFFER, GL.DEPTH_STENCIL, target.width, target.height);
+					GL.renderbufferStorage(GL.RENDERBUFFER, depthStencilRenderbufferFormat(), target.width, target.height);
 					GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, depthStencilBuffer);
 					GL.bindRenderbuffer(GL.RENDERBUFFER, null);
 				}
@@ -8913,6 +8913,21 @@ void main() {
 		}
 
 		return false;
+	}
+
+	/**
+	 * The renderbuffer format a single-sampled render target's depth and stencil take. WebGL takes
+	 * `DEPTH_STENCIL`, and desktop GL takes it as an unsized format; OpenGL ES refuses it
+	 * (`INVALID_ENUM`, then an incomplete framebuffer) and takes `DEPTH24_STENCIL8`, which ES 2 has
+	 * through `OES_packed_depth_stencil`.
+	 */
+	private function depthStencilRenderbufferFormat():Int
+	{
+		return switch (detectedGLProfile)
+		{
+			case GLProfile.OPENGLES2, GLProfile.OPENGLES3: GL.DEPTH24_STENCIL8;
+			default: GL.DEPTH_STENCIL;
+		}
 	}
 
 	private function hasSupportedExtension(name:String):Bool
