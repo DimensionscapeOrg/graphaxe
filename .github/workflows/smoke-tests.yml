@@ -45,6 +45,7 @@ jobs:
           haxelib --always install native-ipc 1.0.0 --quiet
           haxelib --always install StageWebView 1.0.1 --quiet
           haxelib --always install wsproto 1.0.0 --quiet
+          haxelib --always install crossbyte 1.0.1 --quiet  # Lime's tools; the version its own CI installs
           # Build Lime's tools without CFFI, as Lime's own CI does.
           haxelib run lime rebuild tools -nocolor -nocffi
           haxelib run lime setup -alias -y -nocffi
