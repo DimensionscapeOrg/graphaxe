@@ -214,6 +214,58 @@ The current public surface includes:
 
 That is much closer to a real editor surface than a simple label object.
 
+## Measuring Text
+
+Both field types answer the same measurement questions, and they answer them the way Flash and AIR
+do:
+
+- `textWidth`, `textHeight` describe the laid-out text, not the field it sits in
+- `numLines` counts the laid-out lines
+- `getLineMetrics(index)` describes one line. Its `x` is where the line box starts inside the field,
+  so it carries the padding and the alignment; the rest describe the line itself. Out of range
+  throws `RangeError`, as Flash does.
+- `getTextBounds()` gives the content box
+
+A `TextField` that is selectable, input, password, length-capped or restricted does not lay out
+through the shared path at all; it lays out through a `RichTextField` proxy. Every measurement
+follows the text to wherever it actually is, so these stay true on a field that is a label today
+and an input tomorrow.
+
+### Ink box and content box are different questions
+
+Where the glyphs are and how much room the text occupies are not the same rectangle, and they are
+measured separately for that reason. Answering one with the other is a quiet mistake: the vertical
+offset gets counted twice and the gutter gets added at both ends, so a box that looks plausible is
+wrong by a predictable amount. If you are positioning glyphs, you want the ink. If you are sizing
+something around the text, you want the content box.
+
+### The numbers
+
+Field metrics are a contract, not an impression, so they are worth stating. A field has a two pixel
+gutter on each side, which is where the leading `2` in a glyph's box comes from and why a line at
+the left edge starts at `x = 2` rather than `0`.
+
+For Carlito at 15 points, `"S"` centred in a 40x40 field:
+
+| what | value |
+| --- | --- |
+| `textWidth` | 6.85 |
+| `textHeight` | 15 |
+| `ascent` | 11.25 |
+| `descent` | 3.75 |
+| `leading` | 0 |
+| line `x` | 16.55 |
+| glyph box `y` | 2 |
+
+Ascent and descent are 0.75 and 0.25 of the point size for this face, and `textHeight` is the point
+size exactly. Those ratios belong to the face, not to Graphaxe, so read them from the face you are
+actually using rather than carrying these numbers to another one.
+
+The figures above were taken from `openfl.text.TextField` running under AIR against the same font
+and the same matrix of sizes, alignments and box shapes. Graphaxe's native text agrees with them to
+within 0.06px. If you change anything in this area, measure against an oracle rather than against
+the picture: text that is wrong by a point size still looks like text.
+
 ## Choosing Between Them
 
 Use `TextField` when:
