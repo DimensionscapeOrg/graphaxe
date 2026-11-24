@@ -31,6 +31,10 @@ class Texture
 	public var region(default, null):Rectangle;
 	/** Whether UVs should be interpreted as a rotated atlas region. */
 	public var rotated(default, null):Bool;
+	/** Whether the region is drawn mirrored left to right. The texture's size and frame are those of the picture as drawn. */
+	public var flipX(default, null):Bool;
+	/** Whether the region is drawn mirrored top to bottom. */
+	public var flipY(default, null):Bool;
 	/**
 	 * Bumped each time the texture is moved to other storage (`gx.textures.RegionCache` retargets the textures it
 	 * manages): geometry built from its old UVs is stale. Meshes compare it as they are drawn.
@@ -80,12 +84,17 @@ class Texture
 	 * @param frame Optional untrimmed frame rectangle for atlas-trimmed textures.
 	 * @param ownsData Whether disposing this texture should dispose the shared texture data.
 	 * @param rotated Whether the region is stored rotated in atlas space.
+	 * @param flipX Whether the region is drawn mirrored left to right.
+	 * @param flipY Whether the region is drawn mirrored top to bottom.
 	 */
-	public function new(data:TextureData, ?region:Rectangle, ?frame:Rectangle, ownsData:Bool = true, rotated:Bool = false)
+	public function new(data:TextureData, ?region:Rectangle, ?frame:Rectangle, ownsData:Bool = true, rotated:Bool = false, flipX:Bool = false,
+			flipY:Bool = false)
 	{
 		this.data = data;
 		this.ownsData = ownsData;
 		this.rotated = rotated;
+		this.flipX = flipX;
+		this.flipY = flipY;
 		var resolvedScale = resolveScale(data);
 		this.region = region != null ? region : new Rectangle(0, 0, data.width / resolvedScale, data.height / resolvedScale);
 		this.frame = frame != null ? frame.clone() : null;
@@ -335,18 +344,24 @@ class Texture
 	 * Creates a texture view into another texture.
 	 *
 	 * @param texture Source texture.
-	 * @param region Optional sub-region in the source texture's logical coordinate space.
+	 * @param region Optional sub-region in the source texture's logical coordinate space: as it is drawn, so a view into a
+	 * mirrored texture shows that part of the mirrored picture.
 	 * @param frame Optional untrimmed frame rectangle for the new view.
 	 * @param rotated Whether the subtexture should use rotated atlas coordinates.
+	 * @param flipX Whether the view mirrors the source left to right.
+	 * @param flipY Whether the view mirrors the source top to bottom.
 	 * @return Shared subtexture view, or `null` when the source texture is null.
 	 */
-	public static function fromTexture(texture:Texture, ?region:Rectangle, ?frame:Rectangle, rotated:Bool = false):Texture
+	public static function fromTexture(texture:Texture, ?region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false,
+			flipY:Bool = false):Texture
 	{
 		if (texture == null) return null;
+		var source = texture.region;
 		var resolvedRegion = region != null
-			? new Rectangle(texture.region.x + region.x, texture.region.y + region.y, region.width, region.height)
-			: texture.region.clone();
-		return new SubTexture(texture.data, resolvedRegion, frame, rotated);
+			? new Rectangle(texture.flipX ? source.right - region.right : source.x + region.x,
+				texture.flipY ? source.bottom - region.bottom : source.y + region.y, region.width, region.height)
+			: source.clone();
+		return new SubTexture(texture.data, resolvedRegion, frame, rotated, flipX != texture.flipX, flipY != texture.flipY);
 	}
 
 	/**
@@ -360,13 +375,17 @@ class Texture
 	 * @param region Region in top-left logical page coordinates.
 	 * @param frame Optional untrimmed frame rectangle for the new view.
 	 * @param rotated Whether the subtexture should use rotated atlas coordinates.
+	 * @param flipX Whether the view mirrors the region left to right.
+	 * @param flipY Whether the view mirrors the region top to bottom.
 	 * @return Shared subtexture view, or `null` when the source texture or region is null.
 	 */
-	public static function fromTopLeftPageRegion(texture:Texture, region:Rectangle, ?frame:Rectangle, rotated:Bool = false):Texture
+	public static function fromTopLeftPageRegion(texture:Texture, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false,
+			flipY:Bool = false):Texture
 	{
 		if (texture == null || region == null) return null;
 		var logicalPageHeight = texture.region != null ? texture.region.height : texture.height;
-		return fromTexture(texture, new Rectangle(region.x, logicalPageHeight - region.y - region.height, region.width, region.height), frame, rotated);
+		return fromTexture(texture, new Rectangle(region.x, logicalPageHeight - region.y - region.height, region.width, region.height), frame, rotated,
+			flipX, flipY);
 	}
 
 	/**
@@ -557,42 +576,39 @@ class Texture
 		return frameHeight;
 	}
 
-	private function get_u1():Float
+	// A mirrored texture swaps its coordinates, so whatever draws from them draws it mirrored. A rotated region lies on
+	// its side: its U runs down the picture and its V across, and the flips follow.
+	private inline function get_u1():Float
 	{
-		var scaleFactor = resolveScale(data);
-		var regionX = region.x * scaleFactor;
-		return regionX / data.width;
+		return edgeU(rotated ? flipY : flipX);
 	}
 
-	private function get_v1():Float
+	private inline function get_v1():Float
 	{
-		var scaleFactor = resolveScale(data);
-		var regionY = region.y * scaleFactor;
-		if (data.isStoredBottomUp())
-		{
-			return 1.0 - (regionY / data.height);
-		}
-		return regionY / data.height;
+		return edgeV(rotated ? flipX : flipY);
 	}
 
-	private function get_u2():Float
+	private inline function get_u2():Float
 	{
-		var scaleFactor = resolveScale(data);
-		var regionX = region.x * scaleFactor;
-		var regionWidth = region.width * scaleFactor;
-		return (regionX + regionWidth) / data.width;
+		return edgeU(!(rotated ? flipY : flipX));
 	}
 
-	private function get_v2():Float
+	private inline function get_v2():Float
+	{
+		return edgeV(!(rotated ? flipX : flipY));
+	}
+
+	private function edgeU(far:Bool):Float
 	{
 		var scaleFactor = resolveScale(data);
-		var regionY = region.y * scaleFactor;
-		var regionHeight = region.height * scaleFactor;
-		if (data.isStoredBottomUp())
-		{
-			return 1.0 - ((regionY + regionHeight) / data.height);
-		}
-		return (regionY + regionHeight) / data.height;
+		return (far ? region.x * scaleFactor + region.width * scaleFactor : region.x * scaleFactor) / data.width;
+	}
+
+	private function edgeV(far:Bool):Float
+	{
+		var scaleFactor = resolveScale(data);
+		var v = (far ? region.y * scaleFactor + region.height * scaleFactor : region.y * scaleFactor) / data.height;
+		return data.isStoredBottomUp() ? 1.0 - v : v;
 	}
 
 	private static function resolveOptions(premultipliedAlphaOrOptions:Dynamic, options:TextureOptions):TextureOptions

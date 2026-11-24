@@ -230,6 +230,15 @@ class TextureTree extends EventDispatcher
 		return entry.texture;
 	}
 
+	/**
+	 * Packs a texture's pixels into the tree's managed pages, where they batch with everything else in it. A cropped
+	 * texture takes the space it is cropped to, a view into a sheet takes only its part, and a second id for pixels already
+	 * packed (a mirror image, say) shares their space.
+	 *
+	 * @param id Id of the new entry.
+	 * @param texture Texture to copy. It stays the caller's: the tree doesn't keep or dispose it.
+	 * @return The packed texture.
+	 */
 	public function addTexture(id:String, texture:Texture):Texture
 	{
 		ensureActive();
@@ -246,9 +255,13 @@ class TextureTree extends EventDispatcher
 			return addManagedOverflowTexture(id, texture);
 		}
 
-		if (fitsManagedPage(texture.nativeWidth, texture.nativeHeight))
+		if (texture.data == null || texture.region == null) throw new ArgumentError("TextureTree.addTexture requires a live texture.");
+		var width = Std.int(Math.ceil(texture.region.width * options.scale));
+		var height = Std.int(Math.ceil(texture.region.height * options.scale));
+		if (fitsManagedPage(width, height))
 		{
-			var page = ensureManagedRuntimePage(texture.nativeWidth, texture.nativeHeight);
+			var page = findManagedPageHolding(texture);
+			if (page == null) page = ensureManagedRuntimePage(width, height);
 			var pageWasNew = page.entryCount == 0;
 			var atlas:DynamicTextureAtlas = cast page.atlas;
 			var packed = atlas.addTexture(id, texture);
@@ -1186,6 +1199,17 @@ class TextureTree extends EventDispatcher
 		return createManagedRuntimePage();
 	}
 
+	/** The managed page that already has `texture`'s pixels, or null. */
+	private function findManagedPageHolding(texture:Texture):TextureTreePage
+	{
+		for (page in pages)
+		{
+			if (!page.managed || page.atlas == null || !Std.isOfType(page.atlas, DynamicTextureAtlas)) continue;
+			if ((cast page.atlas : DynamicTextureAtlas).holds(texture)) return page;
+		}
+		return null;
+	}
+
 	private function fitsManagedPage(width:Int, height:Int):Bool
 	{
 		var padding = options.padding * 2;
@@ -1245,7 +1269,7 @@ class TextureTree extends EventDispatcher
 	private function isWholeTextureView(texture:Texture):Bool
 	{
 		if (texture == null || texture.data == null || texture.region == null) return false;
-		if (texture.rotated || texture.frame != null) return false;
+		if (texture.rotated || texture.flipX || texture.flipY || texture.frame != null) return false;
 		var scale = texture.scale > 0.0 ? texture.scale : 1.0;
 		var fullWidth = texture.data.width / scale;
 		var fullHeight = texture.data.height / scale;

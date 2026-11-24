@@ -378,6 +378,7 @@ class BitmapData {
 
 		var bitmapData = fromImage(createImage(outputWidth, outputHeight, true, data.premultipliedAlpha, 0x00000000), false);
 		bitmapData.copyPixels(sourceBitmapData, new Rectangle(sourceX, sourceY, sourceWidth, sourceHeight), new Point(outputX, outputY));
+		if (texture.flipX || texture.flipY) bitmapData.mirrorRegion(outputX, outputY, sourceWidth, sourceHeight, texture.flipX, texture.flipY);
 		bitmapData.image.premultiplied = data.premultipliedAlpha;
 		return bitmapData;
 	}
@@ -396,6 +397,20 @@ class BitmapData {
 
 	private function get_premultipliedAlpha():Bool {
 		return image != null && image.premultiplied;
+	}
+
+	private function mirrorRegion(x:Int, y:Int, width:Int, height:Int, flipX:Bool, flipY:Bool):Void {
+		if (width <= 0 || height <= 0) return;
+		var region = new Rectangle(x, y, width, height);
+		var pixels = getPixels(region);
+		var mirrored = Bytes.alloc(width * height * 4);
+		for (row in 0...height) {
+			var from = (flipY ? height - 1 - row : row) * width * 4;
+			var to = row * width * 4;
+			if (!flipX) mirrored.blit(to, pixels, from, width * 4);
+			else for (column in 0...width) mirrored.blit(to + column * 4, pixels, from + (width - 1 - column) * 4, 4);
+		}
+		setPixels(region, mirrored);
 	}
 
 	private function requireImage():Image {

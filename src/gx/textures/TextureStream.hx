@@ -1090,6 +1090,8 @@ class TextureStream extends EventDispatcher
 			target.region = source.region != null ? source.region.clone() : null;
 			target.frame = source.frame != null ? source.frame.clone() : null;
 			target.rotated = source.rotated;
+			target.flipX = source.flipX;
+			target.flipY = source.flipY;
 		}
 		if (runtime != null) runtime.__invalidateStreamBacking();
 	}

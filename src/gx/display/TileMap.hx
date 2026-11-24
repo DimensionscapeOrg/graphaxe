@@ -1310,7 +1310,8 @@ class TileMap extends DisplayObject
 		var textureScale = texture.scale;
 		var regionX = texture.region.x * textureScale;
 		var regionWidth = texture.region.width * textureScale;
-		return getInsetLeft(regionX, regionWidth, texture.data.width, _subTextureInset) / texture.data.width;
+		return (texture.flipX ? getInsetRight(regionX, regionWidth, texture.data.width, _subTextureInset)
+			: getInsetLeft(regionX, regionWidth, texture.data.width, _subTextureInset)) / texture.data.width;
 	}
 
 	private inline function resolveTextureV1(texture:Texture):Float
@@ -1320,7 +1321,8 @@ class TileMap extends DisplayObject
 		var textureScale = texture.scale;
 		var regionY = texture.region.y * textureScale;
 		var regionHeight = texture.region.height * textureScale;
-		return getInsetTop(regionY, regionHeight, texture.data.height, _subTextureInset) / texture.data.height;
+		return (texture.flipY ? getInsetBottom(regionY, regionHeight, texture.data.height, _subTextureInset)
+			: getInsetTop(regionY, regionHeight, texture.data.height, _subTextureInset)) / texture.data.height;
 	}
 
 	private inline function resolveTextureU2(texture:Texture):Float
@@ -1330,7 +1332,8 @@ class TileMap extends DisplayObject
 		var textureScale = texture.scale;
 		var regionX = texture.region.x * textureScale;
 		var regionWidth = texture.region.width * textureScale;
-		return getInsetRight(regionX, regionWidth, texture.data.width, _subTextureInset) / texture.data.width;
+		return (texture.flipX ? getInsetLeft(regionX, regionWidth, texture.data.width, _subTextureInset)
+			: getInsetRight(regionX, regionWidth, texture.data.width, _subTextureInset)) / texture.data.width;
 	}
 
 	private inline function resolveTextureV2(texture:Texture):Float
@@ -1340,7 +1343,8 @@ class TileMap extends DisplayObject
 		var textureScale = texture.scale;
 		var regionY = texture.region.y * textureScale;
 		var regionHeight = texture.region.height * textureScale;
-		return getInsetBottom(regionY, regionHeight, texture.data.height, _subTextureInset) / texture.data.height;
+		return (texture.flipY ? getInsetTop(regionY, regionHeight, texture.data.height, _subTextureInset)
+			: getInsetBottom(regionY, regionHeight, texture.data.height, _subTextureInset)) / texture.data.height;
 	}
 
 	private static inline function shouldInsetTextureU(texture:Texture):Bool

@@ -14,9 +14,11 @@ class SubTexture extends Texture
 	 * @param region Visible region inside the parent texture.
 	 * @param frame Optional untrimmed frame rectangle.
 	 * @param rotated Whether the region should use rotated atlas coordinates.
+	 * @param flipX Whether the region is drawn mirrored left to right.
+	 * @param flipY Whether the region is drawn mirrored top to bottom.
 	 */
-	public function new(parentData:TextureData, region:Rectangle, ?frame:Rectangle, rotated:Bool = false)
+	public function new(parentData:TextureData, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false, flipY:Bool = false)
 	{
-		super(parentData, region, frame, false, rotated);
+		super(parentData, region, frame, false, rotated, flipX, flipY);
 	}
 }

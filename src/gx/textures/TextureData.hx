@@ -59,6 +59,10 @@ class TextureData
 	public var placement(default, null):TexturePlacement;
 	/** Monotonic pixel revision; publishers use it to avoid stale packed copies. */
 	public var contentRevision(get, never):Int;
+	private static var __nextSerial:Int = 0;
+	/** Tells one payload from another without holding on to it. */
+	@:allow(gx.textures.DynamicTextureAtlas)
+	private final __serial:Int = __nextSerial++;
 	private inline function get_contentRevision():Int return __revision;
 	/** Publish only outside rendering; caller owns placement/page lifetime and scene invalidation. */
 	public function setPlacement(value:TexturePlacement):Void {
@@ -374,6 +378,7 @@ class TextureData
 
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
+	@:allow(gx.textures.DynamicTextureAtlas)
 	private function __pixelRegionBytes(rect:Rectangle):Bytes {
 		var width = Std.int(rect.width), height = Std.int(rect.height), result = Bytes.alloc(width * height * 4);
 		for (row in 0...height) result.blit(row * width * 4, pixels, ((Std.int(rect.y) + row) * this.width + Std.int(rect.x)) * 4, width * 4);

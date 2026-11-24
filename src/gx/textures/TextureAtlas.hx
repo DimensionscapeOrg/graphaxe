@@ -15,6 +15,8 @@ class TextureAtlas
 	private var frames:Map<String, Rectangle> = new Map();
 	private var regions:Map<String, Rectangle> = new Map();
 	private var rotations:Map<String, Bool> = new Map();
+	private var flipsX:Map<String, Bool> = new Map();
+	private var flipsY:Map<String, Bool> = new Map();
 
 	/** Root texture that backs the atlas regions. */
 	public var texture(default, null):Texture;
@@ -50,6 +52,9 @@ class TextureAtlas
 
 	/**
 	 * Parses atlas XML data and appends the discovered regions to this atlas.
+	 *
+	 * This is the Starling format, with `flipX="true"` or `flipY="true"` on a `SubTexture` that is drawn as the mirror image
+	 * of its rectangle.
 	 *
 	 * @param atlasData XML text or an object convertible to XML text.
 	 */
@@ -92,7 +97,7 @@ class TextureAtlas
 				}
 			}
 
-			addRegion(name, new Rectangle(x, y, width, height), frame, rotated);
+			addRegion(name, new Rectangle(x, y, width, height), frame, rotated, node.get("flipX") == "true", node.get("flipY") == "true");
 		}
 	}
 
@@ -103,11 +108,17 @@ class TextureAtlas
 	 * @param region Visible region inside the root texture.
 	 * @param frame Optional untrimmed frame rectangle.
 	 * @param rotated Whether the region is stored rotated in atlas space.
+	 * @param flipX Whether the region is drawn mirrored left to right.
+	 * @param flipY Whether the region is drawn mirrored top to bottom.
 	 */
-	public function addRegion(name:String, region:Rectangle, ?frame:Rectangle, rotated:Bool = false):Void
+	public function addRegion(name:String, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false, flipY:Bool = false):Void
 	{
 		regions.set(name, region);
 		rotations.set(name, rotated);
+		if (flipX) flipsX.set(name, true);
+		else flipsX.remove(name);
+		if (flipY) flipsY.set(name, true);
+		else flipsY.remove(name);
 		if (frame != null) frames.set(name, frame);
 		else frames.remove(name);
 	}
@@ -118,6 +129,8 @@ class TextureAtlas
 		frames = new Map();
 		regions = new Map();
 		rotations = new Map();
+		flipsX = new Map();
+		flipsY = new Map();
 	}
 
 	@:allow(gx.textures.DynamicTextureAtlas)
@@ -136,6 +149,8 @@ class TextureAtlas
 		regions.remove(name);
 		frames.remove(name);
 		rotations.remove(name);
+		flipsX.remove(name);
+		flipsY.remove(name);
 	}
 
 	/** Disposes the atlas and its owned root texture. */
@@ -148,9 +163,7 @@ class TextureAtlas
 		}
 
 		texture = null;
-		frames = new Map();
-		regions = new Map();
-		rotations = new Map();
+		__clearRegions();
 	}
 
 	/**
@@ -182,7 +195,7 @@ class TextureAtlas
 	{
 		if (texture == null) return null;
 		var region = regions.get(name);
-		return region != null ? Texture.fromTexture(texture, region, frames.get(name), rotations.get(name) == true) : null;
+		return region != null ? Texture.fromTexture(texture, region, frames.get(name), rotations.get(name) == true, getFlipX(name), getFlipY(name)) : null;
 	}
 
 	/**
@@ -218,6 +231,28 @@ class TextureAtlas
 	public function getRotation(name:String):Bool
 	{
 		return rotations.get(name) == true;
+	}
+
+	/**
+	 * Returns whether a region is drawn mirrored left to right.
+	 *
+	 * @param name Region name.
+	 * @return `true` when the region is mirrored left to right.
+	 */
+	public function getFlipX(name:String):Bool
+	{
+		return flipsX.exists(name);
+	}
+
+	/**
+	 * Returns whether a region is drawn mirrored top to bottom.
+	 *
+	 * @param name Region name.
+	 * @return `true` when the region is mirrored top to bottom.
+	 */
+	public function getFlipY(name:String):Bool
+	{
+		return flipsY.exists(name);
 	}
 
 	/**
