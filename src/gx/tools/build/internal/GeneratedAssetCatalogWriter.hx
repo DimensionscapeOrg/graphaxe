@@ -12,9 +12,13 @@ import gx.build.ProjectSpec.AssetBundleSpec;
 import gx.build.ProjectSpec.AssetDecoderSpec;
 import gx.build.ProjectSpec.AssetDecoderSource;
 import gx.build.ProjectSpec.AssetRule;
+import gx.tools.build.internal.PicturePipelineBuilder.PictureSet;
+import gx.tools.build.internal.PicturePipelineBuilder.PreparedPicture;
 
 @:dox(hide)
 @:allow(gx.tools.build.internal.AssetPackBuilder)
+@:allow(gx.tools.build.internal.PicturePipelineBuilder)
+@:allow(gx.tools.build.internal.PictureSetBuilder)
 class GeneratedAssetCatalogWriter
 {
 	public static function write(resolved:ResolvedProject):Array<String>
@@ -52,6 +56,12 @@ class GeneratedAssetCatalogWriter
 			if (rule.catalogMode == AssetCatalogMode.MANIFEST)
 			{
 				appendManifestRoot(model, resolved, rule, sourcePath);
+				continue;
+			}
+			var pictureSet = resolved.pictureSets.get(rule);
+			if (pictureSet != null)
+			{
+				appendPictureSet(model, resolved, rule, sourcePath, pictureSet, consumed, packedManifests);
 				continue;
 			}
 			if (FileSystem.isDirectory(sourcePath))
@@ -234,6 +244,82 @@ class GeneratedAssetCatalogWriter
 		consumed.set(normalizedFile, true);
 	}
 
+	/**
+	 * Adds a folder whose pictures were prepared. Each picture has the entry its file would have had, whatever it is drawn from
+	 * now, so a rule can start or stop preparing its pictures without a change to the code that uses them.
+	 */
+	private static function appendPictureSet(model:GeneratedAssetCatalogModel, resolved:ResolvedProject, rule:AssetRule, rootDirectory:String,
+			set:PictureSet, consumed:Map<String, Bool>, packedManifests:haxe.ds.ObjectMap<AssetRule, PackedTextureManifest>):Void
+	{
+		var runtimeBase = resolveRuntimeBase(rule);
+		var logicalRoot = resolveLogicalRoot(rule, runtimeBase, true);
+		var manifest = packedManifests.get(rule);
+		var pages:Array<GeneratedAssetEntry> = [];
+		for (page in set.pages)
+		{
+			var xml = PathTools.join(runtimeBase, page + ".xml");
+			var entry = addEntry(model, joinLogical(logicalRoot, page), AssetKind.ATLAS, PathTools.join(rootDirectory, page + ".xml"), xml, rule, rule.condition);
+			entry.texturePath = PathTools.join(runtimeBase, page + ".png");
+			entry.xmlPath = xml;
+			applyPackedTextureVariants(entry, manifest, page + ".png", runtimeBase, true);
+			pages.push(entry);
+		}
+
+		var files:Map<String, GeneratedAssetEntry> = new Map();
+		var addFile = function(path:String, stored:String, logicalPath:String):GeneratedAssetEntry
+		{
+			var entry = addEntry(model, logicalPath, AssetKind.TEXTURE, PathTools.join(set.sourceRoot, path), PathTools.join(runtimeBase, stored), rule,
+				rule.condition);
+			applyPackedTextureVariants(entry, manifest, stored, runtimeBase, true);
+			files.set(stored, entry);
+			return entry;
+		};
+		var pictures:Map<String, PreparedPicture> = [for (picture in set.pictures) picture.path => picture];
+		var paths = set.others.concat([for (picture in set.pictures) picture.path]);
+		paths.sort(Reflect.compare);
+		for (path in paths)
+		{
+			var picture = pictures.get(path);
+			if (picture == null)
+			{
+				appendRuleFile(model, resolved, rule, rootDirectory, PathTools.join(rootDirectory, path), consumed, packedManifests);
+				continue;
+			}
+
+			var logicalPath = joinLogical(logicalRoot, applyAlias(rule, withoutExtension(path), true));
+			if (hasPreferredFontSourceSibling(PathTools.join(set.sourceRoot, path))) logicalPath = appendExtensionSuffix(logicalPath, extension(path));
+			if (picture.page == null && picture.stored == path && picture.frame == null)
+			{
+				addFile(path, path, logicalPath);
+				continue;
+			}
+
+			var entry = addEntry(model, logicalPath, AssetKind.SUB_TEXTURE, PathTools.join(set.sourceRoot, path), null, rule, rule.condition);
+			if (picture.page != null)
+			{
+				var page = pages[picture.page];
+				entry.residentId = page.id;
+				entry.subTextureName = withoutExtension(path);
+				entry.runtimePath = page.runtimePath;
+				entry.texturePath = page.texturePath;
+				entry.xmlPath = page.xmlPath;
+				continue;
+			}
+			var file = files.get(picture.stored);
+			if (file == null)
+			{
+				// What the file keeps isn't a whole picture, so it has no reference of its own
+				file = addFile(path, picture.stored, joinLogical(logicalRoot, picture.stored));
+				file.hidden = true;
+			}
+			entry.residentId = file.id;
+			entry.runtimePath = file.runtimePath;
+			entry.frame = picture.frame;
+			entry.flipX = picture.flipX == true;
+			entry.flipY = picture.flipY == true;
+		}
+	}
+
 	private static function appendManifestRoot(model:GeneratedAssetCatalogModel, resolved:ResolvedProject, rule:AssetRule, sourcePath:String):Void
 	{
 		if (!FileSystem.isDirectory(sourcePath))
@@ -332,6 +418,7 @@ class GeneratedAssetCatalogWriter
 	{
 		for (entry in model.entries)
 		{
+			if (entry.hidden) continue;
 			var current = model.root;
 			for (segment in entry.logicalPath.split("/"))
 			{
@@ -405,7 +492,7 @@ class GeneratedAssetCatalogWriter
 			}
 			for (entry in model.entries)
 			{
-				if (!matchesInclude(bundle.include, entry.logicalPath)) continue;
+				if (entry.hidden || !matchesInclude(bundle.include, entry.logicalPath)) continue;
 				if (matchesAny(bundle.exclude, entry.logicalPath)) continue;
 				generated.entryIds.push(entry.id);
 			}
@@ -779,6 +866,11 @@ class GeneratedAssetEntry
 	public var decoderMethodPath:String = null;
 	public var decoderSource:AssetKind = null;
 	public var decoderTypeName:String = null;
+	public var flipX:Bool = false;
+	public var flipY:Bool = false;
+	public var frame:Array<Int> = null;
+	/** Whether the entry is only what others are drawn from, with no reference of its own. */
+	public var hidden:Bool = false;
 	public var id:Int = -1;
 	public var kind:AssetKind = AssetKind.BYTES;
 	public var logicalPath:String = "";

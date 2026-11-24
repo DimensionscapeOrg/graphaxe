@@ -183,6 +183,8 @@ class AssetRule
 	public var catalogMode:AssetCatalogMode = AssetCatalogMode.TYPED;
 	public var packaging:AssetPackaging = AssetPackaging.EMBED;
 	public var texturePack:AssetTextureSpec = null;
+	/** How the rule's pictures are cropped and packed, or null to leave them as they are. */
+	public var pictures:AssetPictureSpec = null;
 	/** Optional shipping pack name. Enabled by the asset_packs build define. */
 	public var packName:String = null;
 	public var condition:BuildCondition = null;
@@ -276,6 +278,44 @@ class AssetRule
 		return this;
 	}
 
+	/**
+	 * Crops the clear edges off the folder's PNGs, and keeps one copy of pictures that are the same or mirror images. Each
+	 * picture is drawn as before, at its own size, under its own name.
+	 *
+	 * They stay separate files, which suits art that comes and goes a little at a time. Art that loads together loads faster
+	 * from pages ({@link atlased}).
+	 *
+	 * @param options `trim`, false to keep clear edges (the pictures of a tile map must be whole cells). `mirror`, false to
+	 * keep mirror images as pictures of their own.
+	 * @return This asset rule for fluent chaining.
+	 */
+	public function compacted(?options:{?trim:Bool, ?mirror:Bool}):AssetRule
+	{
+		pictures = new AssetPictureSpec();
+		if (options != null && options.trim == false) pictures.trim = false;
+		if (options != null && options.mirror == false) pictures.mirror = false;
+		return this;
+	}
+
+	/**
+	 * Packs the folder's PNGs on atlas pages, cropped and kept once as {@link compacted} does. Each picture is drawn as
+	 * before, at its own size, under its own name.
+	 *
+	 * @param options `trim` and `mirror` as for {@link compacted}. `pageSize`, the most a page measures each way: a power of
+	 * two, 2048 unless given. `padding`, the pixels around a picture that repeat its edge, 2 unless given. `perFolder`, true
+	 * for each folder inside this one to have pages of its own, so one character's or place's art loads by itself.
+	 * @return This asset rule for fluent chaining.
+	 */
+	public function atlased(?options:{?pageSize:Int, ?padding:Int, ?trim:Bool, ?mirror:Bool, ?perFolder:Bool}):AssetRule
+	{
+		compacted(options != null ? {trim: options.trim, mirror: options.mirror} : null);
+		pictures.pages = true;
+		if (options != null && options.pageSize != null) pictures.pageSize = options.pageSize;
+		if (options != null && options.padding != null) pictures.padding = options.padding;
+		if (options != null && options.perFolder == true) pictures.perFolder = true;
+		return this;
+	}
+
 	/** Places this rule's files in a named shipping pack when asset_packs is enabled. */
 	public function pack(name:String):AssetRule
 	{
@@ -316,6 +356,62 @@ class AssetRule
 		catalogMode = AssetCatalogMode.TYPED;
 		return this;
 	}
+
+	/** A copy of this rule that can be changed without changing this one. */
+	@:dox(hide)
+	public function clone():AssetRule
+	{
+		var result = new AssetRule();
+		result.source = source;
+		result.rename = rename;
+		result.namespace = namespace;
+		result.include = include != null ? include.copy() : [];
+		result.exclude = exclude != null ? exclude.copy() : [];
+		result.cacheHint = cacheHint;
+		result.atlas = atlas;
+		result.alias = alias;
+		result.catalogMode = catalogMode;
+		result.packaging = packaging;
+		result.texturePack = texturePack != null ? texturePack.clone() : null;
+		result.pictures = pictures != null ? pictures.clone() : null;
+		result.packName = packName;
+		result.condition = BuildCondition.clone(condition);
+		return result;
+	}
+}
+
+@:structInit
+/** How an asset rule's pictures are cropped and packed. Set by {@link AssetRule.compacted} and {@link AssetRule.atlased}. */
+class AssetPictureSpec
+{
+	/** Crop clear edges. Off, every picture keeps its whole size, as the cells of a tile map must. */
+	public var trim:Bool = true;
+	/** Keep one copy of pictures that are mirror images. Off, only pictures that are the same share one. */
+	public var mirror:Bool = true;
+	/** Pack the pictures on atlas pages. Off, they stay separate files. */
+	public var pages:Bool = false;
+	/** The most a page measures each way, in pixels. A power of two. */
+	public var pageSize:Int = 2048;
+	/** Pixels around each picture on a page, which repeat its edge. */
+	public var padding:Int = 2;
+	/** Give each folder inside the rule's pages of its own. */
+	public var perFolder:Bool = false;
+
+	/** Creates a spec that crops pictures and leaves them separate files. */
+	public function new() {}
+
+	@:dox(hide)
+	public function clone():AssetPictureSpec
+	{
+		var result = new AssetPictureSpec();
+		result.trim = trim;
+		result.mirror = mirror;
+		result.pages = pages;
+		result.pageSize = pageSize;
+		result.padding = padding;
+		result.perFolder = perFolder;
+		return result;
+	}
 }
 
 @:structInit
@@ -350,6 +446,18 @@ class AssetTextureSpec
 		texture.profile = profile;
 		texture.keepRawFallback = keepRawFallback;
 		return texture;
+	}
+
+	@:dox(hide)
+	public function clone():AssetTextureSpec
+	{
+		var result = new AssetTextureSpec();
+		result.mode = mode;
+		result.profile = profile;
+		result.keepRawFallback = keepRawFallback;
+		result.cook = cook;
+		result.mipmaps = mipmaps;
+		return result;
 	}
 }
 

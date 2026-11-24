@@ -2173,6 +2173,8 @@ class AssetManager
 		if (entry == null) return loaded;
 		if (entry.kind == AssetKind.SUB_TEXTURE)
 		{
+			// Loaded past the cache, the view is the only hold on the texture, so it is the one that disposes it
+			if (Std.isOfType(loaded, Texture)) return createTextureView(entry, cast loaded, true);
 			var atlas:TextureAtlas = cast loaded;
 			return atlas != null ? atlas.getTexture(entry.subTextureName) : null;
 		}
@@ -2209,10 +2211,24 @@ class AssetManager
 			case AssetKind.ATLAS: atlases.get(entry.logicalPath);
 			case AssetKind.SUB_TEXTURE:
 				var resident = getResidentEntry(entry);
-				var atlas = resident != null ? atlases.get(resident.logicalPath) : null;
-				atlas != null ? atlas.getTexture(entry.subTextureName) : null;
+				if (resident != null && resident.kind == AssetKind.TEXTURE)
+				{
+					createTextureView(entry, textures.get(resident.logicalPath), false);
+				}
+				else
+				{
+					var atlas = resident != null ? atlases.get(resident.logicalPath) : null;
+					atlas != null ? atlas.getTexture(entry.subTextureName) : null;
+				}
 			default: null;
 		};
+	}
+
+	/** A picture the build cropped, or keeps as another's mirror image, drawn from the texture of its file. */
+	private static function createTextureView(entry:AssetCatalogEntry, texture:Texture, ownsData:Bool):Texture
+	{
+		if (texture == null || texture.data == null) return null;
+		return new Texture(texture.data, texture.region.clone(), entry.frame, ownsData, false, entry.flipX, entry.flipY);
 	}
 
 	private function getResidentEntry(entry:AssetCatalogEntry):AssetCatalogEntry
@@ -2447,7 +2463,7 @@ class AssetManager
 		if (entry == null) return false;
 		var residentId = entry.residentId >= 0 ? entry.residentId : entry.id;
 		if (getInt(residentPins, residentId) > 0) return false;
-		if (entry.kind == AssetKind.ATLAS)
+		if (entry.kind == AssetKind.ATLAS || entry.kind == AssetKind.TEXTURE)
 			for (record in sharedTextures)
 				if (record.ownerPath == entry.logicalPath && record.leased) return false;
 		var shared = entry.kind == AssetKind.TEXTURE ? sharedTextures.get(entry.logicalPath) : null;

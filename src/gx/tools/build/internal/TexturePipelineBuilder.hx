@@ -16,6 +16,8 @@ import gx.build.ProjectSpec.AssetRule;
 import gx.tools.build.internal.ProcessTools.ProcessResult;
 
 @:dox(hide)
+@:allow(gx.tools.build.internal.PicturePipelineBuilder)
+@:allow(gx.tools.build.internal.PictureSetBuilder)
 class TexturePipelineBuilder
 {
 	private static inline final MANIFEST_VERSION:Int = 4;
@@ -65,7 +67,7 @@ class TexturePipelineBuilder
 	private static function validatePackedAssetSource(resolved:ResolvedProject, asset:AssetRule, sourceAbsolute:String):Void
 	{
 		var reasons:Array<String> = [];
-		if (isInsideGeneratedOutputRoot(resolved.cwd, sourceAbsolute))
+		if (isInsideGeneratedOutputRoot(resolved.cwd, sourceAbsolute) && !resolved.pictureSets.exists(asset))
 		{
 			reasons.push("it points inside GraphAxe-generated output (`.graphaxe` or `graphaxe-build`)");
 		}

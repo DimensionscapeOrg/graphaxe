@@ -15,6 +15,7 @@ import gx.build.ProjectSpec.GraphaxeRuntimeSpec;
 import gx.build.ProjectSpec.WindowSpec;
 import gx.tools.build.internal.ProjectProviderDiscovery.DiscoveredProjectProvider;
 import gx.tools.build.internal.AssetPackBuilder.AssetPackOutput;
+import gx.tools.build.internal.PicturePipelineBuilder.PictureSet;
 
 @:dox(hide)
 class ResolvedProject
@@ -27,6 +28,8 @@ class ResolvedProject
 	public static inline final FONT_CACHE_PATH:String = ".graphaxe/cache/fonts";
 	public static inline final FONT_BUILD_PATH:String = "graphaxe-build/font-build";
 	public static inline final MANIFEST_BUILD_PATH:String = "graphaxe-build/manifest-build";
+	public static inline final PICTURE_CACHE_PATH:String = ".graphaxe/cache/pictures";
+	public static inline final PICTURE_BUILD_PATH:String = "graphaxe-build/picture-build";
 	public static inline final TEXTURE_CACHE_PATH:String = ".graphaxe/cache/textures";
 	public static inline final TEXTURE_BUILD_PATH:String = "graphaxe-build/texture-build";
 
@@ -47,6 +50,8 @@ class ResolvedProject
 	public var mainClass:String;
 	public var processedAssetManifestPaths:ObjectMap<AssetRule, String>;
 	public var processedAssetSources:ObjectMap<AssetRule, String>;
+	/** The rules whose pictures have been prepared, and what became of them. */
+	public var pictureSets:ObjectMap<AssetRule, PictureSet> = new ObjectMap();
 	public var packedAssetRules:ObjectMap<AssetRule, Bool> = new ObjectMap();
 	public var assetPacks:Array<AssetPackOutput> = [];
 	public var packedAssetOutput:Bool = false;

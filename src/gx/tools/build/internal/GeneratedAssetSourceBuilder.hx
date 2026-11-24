@@ -114,6 +114,11 @@ class GeneratedAssetSourceBuilder
 				+ quote(entry.runtimePath) + ", " + quote(entry.manifestPath) + ", " + entry.residentId + ", " + quote(entry.cacheHint) + ", "
 				+ buildTextureVariants(entry.textureVariants) + ", " + quote(entry.subTextureName) + ", " + quote(entry.texturePath) + ", " + quote(entry.xmlPath) + ", " + quote(entry.decoderTypeName) + ", "
 				+ quote(entry.decoderMethodPath) + ", " + quote(entry.decoderSource) + ");");
+			if (entry.frame != null || entry.flipX || entry.flipY)
+			{
+				group.push("\t\tsetView(entries, " + (entry.frame != null ? "new gx.math.Rectangle(" + entry.frame.join(", ") + ")" : "null") + ", " + entry.flipX
+					+ ", " + entry.flipY + ");");
+			}
 			appendConditionClose(group, entry.condition, 2);
 			groups.push(group);
 		}
@@ -191,6 +196,14 @@ class GeneratedAssetSourceBuilder
 		lines.push("\t\tentry.decoderMethodPath = decoderMethodPath;");
 		lines.push("\t\tentry.decoderSource = decoderSource;");
 		lines.push("\t\tentries.push(entry);");
+		lines.push("\t}");
+		lines.push("");
+		lines.push("\tprivate static function setView(entries:Array<AssetCatalogEntry>, frame:gx.math.Rectangle, flipX:Bool, flipY:Bool):Void");
+		lines.push("\t{");
+		lines.push("\t\tvar entry = entries[entries.length - 1];");
+		lines.push("\t\tentry.frame = frame;");
+		lines.push("\t\tentry.flipX = flipX;");
+		lines.push("\t\tentry.flipY = flipY;");
 		lines.push("\t}");
 		lines.push("");
 		lines.push("\tprivate static function addNode(nodes:Array<AssetCatalogNode>, path:String, name:String, entryId:Int, children:Array<String>):Void");

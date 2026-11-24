@@ -20,6 +20,7 @@ import gx.tools.build.internal.GeneratedEntryWriter;
 import gx.tools.build.internal.LimeXmlExporter;
 import gx.tools.build.internal.ManifestPipelineBuilder;
 import gx.tools.build.internal.PathTools;
+import gx.tools.build.internal.PicturePipelineBuilder;
 import gx.tools.build.internal.ProfilerCompanionBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder;
 import gx.tools.build.internal.ProfilerToolBuilder.ProfilerToolBuildReport;
@@ -1209,6 +1210,15 @@ class ToolMain
 	{
 		resolved.processedAssetSources = new haxe.ds.ObjectMap();
 		resolved.processedAssetManifestPaths = new haxe.ds.ObjectMap();
+
+		// First, so the steps after it work on what it makes
+		for (set in PicturePipelineBuilder.prepare(resolved, target, cliDefineNames))
+		{
+			if (!verbose) continue;
+			for (warning in set.warnings) Sys.println("Picture pipeline warning: " + warning);
+			Sys.println("Picture pipeline: " + set.pictures.length + " picture(s) kept as " + set.storedCount()
+				+ (set.pages.length > 0 ? " on " + set.pages.length + " page(s)" : "") + (set.reused ? ", unchanged." : "."));
+		}
 		var packedVariantsEnabled = shouldPreparePackedVariants(resolved, target, includePackedVariants, cliDefineNames);
 
 		var textureOutputs = TexturePipelineBuilder.prepare(resolved, target, packedVariantsEnabled, !verbose, textureJobCount);

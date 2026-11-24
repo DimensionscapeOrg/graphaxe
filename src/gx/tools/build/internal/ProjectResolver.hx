@@ -14,7 +14,6 @@ import gx.build.ProjectSpec.AssetCatalogSpec;
 import gx.build.ProjectSpec.AssetDecoderSpec;
 import gx.build.ProjectSpec.AssetPackaging;
 import gx.build.ProjectSpec.AssetRule;
-import gx.build.ProjectSpec.AssetTextureSpec;
 import gx.build.ProjectSpec.HaxeFlag;
 import gx.build.ProjectSpec.LibrarySpec;
 import gx.build.ProjectSpec.NativeLibrarySpec;
@@ -429,36 +428,9 @@ class ProjectResolver
 		if (values == null) return results;
 		for (asset in values)
 		{
-			if (asset == null) continue;
-			var clone = new AssetRule();
-			clone.source = asset.source;
-			clone.rename = asset.rename;
-			clone.namespace = asset.namespace;
-			clone.include = asset.include != null ? asset.include.copy() : [];
-			clone.exclude = asset.exclude != null ? asset.exclude.copy() : [];
-			clone.cacheHint = asset.cacheHint;
-			clone.atlas = asset.atlas;
-			clone.alias = asset.alias;
-			clone.catalogMode = asset.catalogMode;
-			clone.packaging = asset.packaging;
-			clone.texturePack = cloneAssetTexture(asset.texturePack);
-			clone.packName = asset.packName;
-			clone.condition = BuildCondition.clone(asset.condition);
-			results.push(clone);
+			if (asset != null) results.push(asset.clone());
 		}
 		return results;
-	}
-
-	private static function cloneAssetTexture(value:AssetTextureSpec):AssetTextureSpec
-	{
-		if (value == null) return null;
-		var clone = new AssetTextureSpec();
-		clone.mode = value.mode;
-		clone.profile = value.profile;
-		clone.keepRawFallback = value.keepRawFallback;
-		clone.cook = value.cook;
-		clone.mipmaps = value.mipmaps;
-		return clone;
 	}
 
 	private static function cloneNativeLibraries(values:Array<NativeLibrarySpec>):Array<NativeLibrarySpec>

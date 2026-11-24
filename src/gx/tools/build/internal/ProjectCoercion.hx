@@ -9,6 +9,7 @@ import gx.build.ProjectSpec.AppSpec;
 import gx.build.ProjectSpec.AssetBundleSpec;
 import gx.build.ProjectSpec.AssetCatalogSpec;
 import gx.build.ProjectSpec.AssetDecoderSpec;
+import gx.build.ProjectSpec.AssetPictureSpec;
 import gx.build.ProjectSpec.AssetRule;
 import gx.build.ProjectSpec.AssetTextureSpec;
 import gx.build.ProjectSpec.HaxeFlag;
@@ -149,6 +150,7 @@ class ProjectCoercion
 			asset.packName = field(value, "packName");
 			asset.packaging = field(value, "packaging", asset.packaging);
 			asset.texturePack = coerceAssetTexture(field(value, "texturePack"));
+			asset.pictures = coerceAssetPictures(field(value, "pictures"));
 			asset.condition = coerceCondition(field(value, "condition"));
 			results.push(asset);
 		}
@@ -165,6 +167,19 @@ class ProjectCoercion
 		texture.cook = field(value, "cook", texture.cook);
 		texture.mipmaps = field(value, "mipmaps", texture.mipmaps);
 		return texture;
+	}
+
+	private static function coerceAssetPictures(value:Dynamic):AssetPictureSpec
+	{
+		if (value == null) return null;
+		var pictures = new AssetPictureSpec();
+		pictures.trim = field(value, "trim", pictures.trim);
+		pictures.mirror = field(value, "mirror", pictures.mirror);
+		pictures.pages = field(value, "pages", pictures.pages);
+		pictures.pageSize = field(value, "pageSize", pictures.pageSize);
+		pictures.padding = field(value, "padding", pictures.padding);
+		pictures.perFolder = field(value, "perFolder", pictures.perFolder);
+		return pictures;
 	}
 
 	private static function coerceAssetCatalog(value:Dynamic):AssetCatalogSpec

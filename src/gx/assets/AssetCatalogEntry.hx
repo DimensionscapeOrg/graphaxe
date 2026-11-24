@@ -1,5 +1,7 @@
 package gx.assets;
 
+import gx.math.Rectangle;
+
 /**
  * Entry metadata describing a generated or manually registered asset.
  */
@@ -15,6 +17,12 @@ class AssetCatalogEntry
 	public var decoderMethodPath:String;
 	/** Haxe type name returned by a generated decoder hook. */
 	public var decoderTypeName:String;
+	/** Whether a sub-texture is drawn as its file mirrored left to right. */
+	public var flipX:Bool = false;
+	/** Whether a sub-texture is drawn as its file mirrored top to bottom. */
+	public var flipY:Bool = false;
+	/** The whole picture's rectangle around what its file keeps of it, for a sub-texture the build cropped, or `null`. */
+	public var frame:Rectangle;
 	/** Catalog entry id. */
 	public var id:Int;
 	/** Primary asset kind. */
@@ -29,7 +37,7 @@ class AssetCatalogEntry
 	public var runtimePath:String;
 	/** Original source path in the project. */
 	public var sourcePath:String;
-	/** Sub-texture name when the entry resolves through an atlas. */
+	/** Sub-texture name when the entry resolves through an atlas. A sub-texture with none is a view of its resident texture. */
 	public var subTextureName:String;
 	/** Packed texture variants emitted for this entry. */
 	public var textureVariants:Array<PackedTextureVariant>;
