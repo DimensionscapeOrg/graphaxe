@@ -320,6 +320,13 @@ Less good pattern:
 
 Graphaxe already gives you tools that work at more useful granularity than that.
 
+A page is the wrong size too, though, if its pictures aren't wanted together. Let what arrives together decide: a region's
+tiles, a monster's walk, a set of armour. The build can make each folder of those
+[a sheet of its own](../project/assets-and-typed-accessors.md#cropping-and-packing-pictures).
+
+Loading and drawing don't have to use the same pages. A seamless world loads a sheet for each thing as it comes near, and
+draws them all from a managed `TextureTree`, which is also where they batch with each other.
+
 ## Practical Lifetime Strategy
 
 Here is a strong default strategy for many projects:

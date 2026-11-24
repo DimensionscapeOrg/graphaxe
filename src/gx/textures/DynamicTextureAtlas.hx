@@ -22,6 +22,7 @@ class DynamicTextureAtlas extends TextureAtlas
 	private static final ATLAS_NEAREST_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.NONE);
 
 	private var disposed:Bool = false;
+	/** Where bitmaps are drawn and their edges repeated on the way to the page. The page's own pixels are its texture's. */
 	private var pageBitmapData:BitmapData;
 	private var pagePacker:ShelfAtlasPacker;
 	private var assignedFamily:TextureArrayFamily;
@@ -75,8 +76,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		return new TextureAtlasPixelPreparation(this,getTexture(name),region,bytes);
 	}
 	private function writePreparedRows(x:Int,y:Int,width:Int,height:Int,bytes:haxe.io.Bytes):Void {
-		ensureActive();var pageBytes=pageBitmapData.image.buffer.data.toBytes();
-		for(row in 0...height)pageBytes.blit(((y+row)*options.pageWidth+x)*4,bytes,row*width*4,width*4);
+		ensureActive();
 		texture.data.__updatePixelRegion(x,y,width,height,bytes);
 	}
 	/** Same-sized raw update preserves page/entry placement and extrudes edge texels. */
@@ -96,7 +96,7 @@ class DynamicTextureAtlas extends TextureAtlas
 	private function writePixels(region:Rectangle,bytes:haxe.io.Bytes):Void {
 		var width=Std.int(region.width),height=Std.int(region.height),padding=options.padding;
 		var uploadWidth=width+padding*2,uploadHeight=height+padding*2;
-		var upload=haxe.io.Bytes.alloc(uploadWidth*uploadHeight*4), pageBytes=pageBitmapData.image.buffer.data.toBytes();
+		var upload=haxe.io.Bytes.alloc(uploadWidth*uploadHeight*4);
 		var stride=uploadWidth*4;
 		// Bulk row copies: only the narrow extrusion perimeter needs repeated texels.
 		for(y in 0...height) {
@@ -109,10 +109,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		for(y in 0...padding) {
 			upload.blit(y*stride,upload,padding*stride,stride);
 			upload.blit((padding+height+y)*stride,upload,(padding+height-1)*stride,stride);
-		}
-		for(y in 0...uploadHeight) {
-			var page=((Std.int(region.y)-padding+y)*options.pageWidth+Std.int(region.x)-padding)*4;
-			pageBytes.blit(page,upload,y*stride,stride);
 		}
 		texture.data.__updatePixelRegion(Std.int(region.x)-padding,Std.int(region.y)-padding,uploadWidth,uploadHeight,upload);
 	}
@@ -204,7 +200,9 @@ class DynamicTextureAtlas extends TextureAtlas
 
 	private function findShared(texture:Texture):DynamicTextureAtlasSource
 	{
-		var peers = texture != null && texture.data != null ? sources.get(texture.data.__serial) : null;
+		// What is drawn into a render target can change unannounced, so a copy of one is only ever of that moment
+		if (texture == null || texture.data == null || texture.data.isRenderTarget()) return null;
+		var peers = sources.get(texture.data.__serial);
 		if (peers != null) for (peer in peers) if (peer.matches(texture)) return peer;
 		return null;
 	}

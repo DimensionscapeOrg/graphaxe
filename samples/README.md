@@ -6,6 +6,9 @@ This repo ships a small curated sample set instead of a sprawling demo graveyard
 
 - [`minimal`](./minimal/README.md)
   Smallest clean starting point. No external assets, just display objects, text, input, and UI.
+- [`atlas-pages`](./atlas-pages/README.md)
+  A crowd of creatures from one folder of pictures, which the build keeps four ways. It measures loading, draw calls and
+  texture memory for each.
 - [`showcase`](./showcase/README.md)
   Flagship feature tour with typed assets, tilemaps, animation, rich text, particles, audio, clipboard, and native multiwindow support.
 

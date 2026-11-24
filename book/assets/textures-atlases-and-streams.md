@@ -46,6 +46,13 @@ It gives you:
 
 This is the default choice for sprite sheets, packed UI art, and named prop sets.
 
+The build can make the pages from a folder of loose pictures. See
+[Cropping And Packing Pictures](../project/assets-and-typed-accessors.md#cropping-and-packing-pictures).
+
+Atlas XML is the Starling format. A `SubTexture` can also have `flipX="true"` or `flipY="true"`, for a frame drawn as the
+mirror image of its rectangle: `Texture.flipX` and `flipY` in code. Anything that draws a texture draws it mirrored, and it
+batches with the rest of its page.
+
 ## Tileset
 
 `Tileset` is the tile-id registry used by `TileMap`.
@@ -123,6 +130,29 @@ backdrop pages, and runtime-managed character pages, while the tilemap itself st
 `Tileset`.
 
 That is a textbook Graphaxe workflow.
+
+### A crowd from many sources
+
+A scene may draw a hundred characters in armour from a dozen folders, with monsters, items and effects among them, all
+sorted by depth so that neighbours rarely share a texture. A draw call can use only so many textures at once, from 2 to 32
+by device, so loose pictures or a page for each source soon mean a draw call for every few characters. No page made
+beforehand helps, because nothing knows beforehand who will meet whom.
+
+Pack what is on screen as it arrives instead, in one managed tree:
+
+```haxe
+var world = new TextureTree(runtime.assets, new TextureTreeOptions(1024, 1024, 2), runtime);
+
+function picture(id:String, ref:AssetRef<Texture>):Texture
+	return world.hasTexture(id) ? world.getTexture(id) : world.addTexture(id, runtime.assets.get(ref));
+```
+
+`addTexture(...)` copies a picture's own pixels: a cropped one takes the space it is cropped to, a frame of a sheet takes
+its part of the sheet, and a picture with several ids, such as a mirror image, is packed once. Only its part of the page is
+sent to the GPU. `evict(...)` gives the space back when the last thing that used it leaves.
+
+Hundreds of characters then draw in a call or two, until something else breaks the batch: a blend mode, a
+filter, a mask.
 
 ## TextureTree Policies
 
@@ -322,6 +352,10 @@ The recommended shape is:
 
 That keeps the renderer hot path simple while letting residency stay smart.
 
+It fits a world in separate areas, each with its own pages. In a seamless world, where any tile may be beside any other, a
+page would stay for the sake of the one tile of it in view. There, load tiles in the groups that arrive together and pack
+them in a managed `TextureTree`, whose entries come and go one by one.
+
 ## BC7 Made At Run Time
 
 The build compresses packed pages to BC7 with Compressonator. Textures an app makes on the player's machine, such
@@ -384,6 +418,7 @@ Use `TextureBook` when:
 Use `TextureTree` when:
 
 - you want a higher-level batching structure with one namespace
+- art from many sources is drawn together
 
 Use `TextureStream` when:
 

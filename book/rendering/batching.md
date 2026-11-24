@@ -50,7 +50,8 @@ does not solve every batch split.
 In Graphaxe, the best batching order of operations is usually:
 
 1. keep compatible draws adjacent in the scene when practical
-2. share textures through atlases or compatible texture sets
+2. share textures through atlases or compatible texture sets. For art from many sources on one screen, that is a
+   [managed `TextureTree`](../assets/textures-atlases-and-streams.md#a-crowd-from-many-sources)
 3. keep materials and shader state stable
 4. only then consider caching or flattening
 

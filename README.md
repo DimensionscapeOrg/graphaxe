@@ -12,6 +12,7 @@ It keeps the fast display-list workflow people expect from a 2D framework, but a
 - UI controls, focus management, keyboard navigation, popups, and theming.
 - Multiwindow runtime with scale modes, fullscreen modes, drag/drop, and host integration.
 - Typed asset generation with `Assets` and `Bundles` classes, plus manifest-backed asset roots for large data sets.
+- Loose pictures cropped, kept once and packed on atlas pages by the build, with no change to the code that uses them.
 - Optional OpenFL embedding via `gx.compat.openfl.GraphaxeView`.
 
 ## Requirements

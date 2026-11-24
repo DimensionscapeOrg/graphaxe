@@ -140,6 +140,53 @@ The showcase sample is a good real-world example:
 .asset(AssetRule.texture("baseline_raw", AssetTextureMode.RAW))
 ```
 
+## Cropping And Packing Pictures
+
+Art usually starts as a folder of small pictures, each mostly empty and many of them alike. Two calls on an asset rule
+have the build tidy it:
+
+```haxe
+.asset(AssetRule.texture("assets/world").compacted())
+.asset(AssetRule.texture("assets/ui").atlased())
+```
+
+- `compacted()` crops the clear edges off every PNG, and keeps one copy of pictures that are the same or mirror images of
+  each other. They stay separate files.
+- `atlased()` does the same, then packs the pictures on atlas pages.
+
+Nothing else changes. `assets/world/goblin/walk-1.png` is still `Assets.world.goblin.walk1`, at the size it was drawn, in
+the bundles it was in. A rule can start or stop doing this without a change to the code that uses its art. The exception is
+code that opens a picture by its file path, since that file may no longer ship.
+
+Choose by how the art is loaded:
+
+- Use `atlased()` for art that loads together and stays: the interface, a title screen, a character everyone sees. A page
+  is one file to load instead of hundreds, which the web feels most.
+- Use `atlased({perFolder: true})` where each folder comes and goes by itself, as a monster's or a region's art does. Every
+  folder in the rule's gets pages of its own.
+- Use `compacted()` for pictures that come and go one at a time, or that are changed and downloaded again one at a time.
+
+How art is drawn is another matter. Pictures loaded from many files and pages batch best packed together as they arrive, in
+a managed [`TextureTree`](../assets/textures-atlases-and-streams.md).
+
+The options are:
+
+- `trim` (on): crop clear edges. Turn it off for the pictures of a `TileMap`, which must be whole cells.
+- `mirror` (on): keep one copy of mirror images. Turn it off if a shader tells left from right by its texture coordinates.
+- `pageSize` (2048, `atlased` only): the most a page measures each way. A set that needs less gets the smallest
+  power-of-two page that holds it; one that needs more gets several of this size. A set's pages are all one size, so they
+  can join one `TextureTree` or array family.
+- `padding` (2, `atlased` only): pixels around each picture that repeat its edge, so smoothing never takes in a neighbour.
+- `perFolder` (off, `atlased` only): pages for each folder.
+
+The pages are in the catalog too, as `Assets.ui.atlas0` and so on, for code that wants a whole `TextureAtlas`. A
+picture's reference never names its page, so a set can grow on to another page without breaking anything.
+
+Some files are left as they are: anything but a PNG, a picture that an atlas, bitmap font or particle effect in the folder
+names, and one too big for a page. PNGs that are interlaced or have 16 bits a channel are left too, with a warning.
+
+Pages and cropped pictures go on through the steps below, so they can be compressed, cooked, and put in asset packs.
+
 ## Shipping asset packs
 
 Assign copied asset rules to a named pack, then enable packing for a desktop build.
@@ -231,6 +278,9 @@ arrays, cubemaps, and unsupported transforms are rejected explicitly; the existi
 ASTC/KTX1 build outputs are unchanged.
 
 ### Generated output
+
+Cropped and packed pictures are under `graphaxe-build/picture-build`, with a cache under `.graphaxe/cache/pictures`. A
+folder is prepared again only when a file or an option has changed.
 
 The texture pipeline writes staged output under:
 
@@ -338,4 +388,5 @@ through typed refs everywhere else.
 - Prefer typed refs for any asset your code touches more than once.
 - Prefer manifest roots for bulk data sets that are discovered dynamically at runtime.
 - Use bundles to describe real app phases such as `startup`, `world`, or `ui`, not random folders.
+- Let the build crop and pack pictures. Keep the originals as your artist drew them.
 - Use `graphaxe sync` after changing catalog rules so generated refs stay current while you work.

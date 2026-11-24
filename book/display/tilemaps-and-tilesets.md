@@ -186,6 +186,9 @@ These are good default patterns:
 
 - regular tilesheet:
   `Texture` -> `Tileset.fromTextureGrid(...)` -> `TileMap`
+- a folder of tile pictures, which the build packs for you:
+  `AssetRule.texture("assets/tiles").atlased({trim: false})` -> `TextureAtlas` -> `Tileset.fromTextureAtlas(...)` -> `TileMap`.
+  `trim: false` keeps the clear edges of each picture, so it stays a whole cell
 - named prop atlas:
   `TextureAtlas` -> `Tileset.fromTextureAtlas(...)` -> `TileMap`
 - batching-heavy page set:
