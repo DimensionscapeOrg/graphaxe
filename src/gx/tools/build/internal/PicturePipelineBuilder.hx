@@ -309,6 +309,11 @@ class PictureSetBuilder
 	private final cachePath:String;
 	private final set:PictureSet;
 	private final outputs:Map<String, Bool> = new Map();
+	/** What each file's contents are, to tell one that has changed. */
+	private final hashes:Map<String, String> = new Map();
+	/** What each picture or page written is made of, now and in the build before this. */
+	private final recipes:Map<String, String> = new Map();
+	private final recipesBefore:Map<String, String> = new Map();
 
 	public function new(rule:AssetRule, sourceRoot:String, rootName:String, rootDirectory:String, cachePath:String)
 	{
@@ -332,7 +337,10 @@ class PictureSetBuilder
 
 		var cached = PipelineCacheTools.loadJson(cachePath);
 		var inputs = describeInputs(files, cached);
+		for (input in inputs) hashes.set(input.path, input.hash);
 		if (reuse(cached, inputs)) return set;
+		if (PipelineCacheTools.hasManifestVersion(cached, CACHE_VERSION))
+			for (path in Reflect.fields(cached.recipes)) recipesBefore.set(path, Reflect.field(cached.recipes, path));
 
 		// What is there no longer matches the cache once this starts, so a build that stops halfway is never taken up
 		if (FileSystem.exists(cachePath)) FileSystem.deleteFile(cachePath);
@@ -345,6 +353,7 @@ class PictureSetBuilder
 			settings: settings(),
 			inputs: inputs,
 			outputs: sortedKeys(outputs),
+			recipes: toObject(recipes),
 			pictures: set.pictures,
 			pages: set.pages,
 			others: set.others,
@@ -550,18 +559,26 @@ class PictureSetBuilder
 		{
 			var name = PathTools.join(folder, "atlas-" + index);
 			for (picture in set.pictures) if (Path.withoutExtension(picture.path) == name) refuseName(picture.path);
-			var page = new PngPicture(size.width, size.height);
 			for (picture in pages[index])
 			{
 				picture.describe();
-				place(page, picture.image(), picture.x, picture.y);
 				for (use in picture.uses)
 				{
 					use.picture.page = set.pages.length;
 					use.picture.place = [picture.x, picture.y].join(" ");
 				}
 			}
-			write(name + ".png", page.encode());
+			var recipe = [for (picture in pages[index]) recipe(picture) + "@" + picture.x + "," + picture.y].join(";");
+			writePicture(name + ".png", '${size.width}x${size.height}+${spec.padding}:' + haxe.crypto.Sha1.encode(recipe), () -> {
+				var page = new PngPicture(size.width, size.height);
+				var usePalette = true;
+				for (picture in pages[index])
+				{
+					place(page, picture.image(), picture.x, picture.y);
+					usePalette = usePalette && picture.source.image.hasPalette;
+				}
+				page.encode(usePalette);
+			});
 			write(name + ".xml", Bytes.ofString(describePage(name, pages[index])));
 			set.pages.push(name);
 		}
@@ -635,14 +652,35 @@ class PictureSetBuilder
 	private function keepLoose(picture:StoredPicture):Void
 	{
 		var path = picture.source.path;
-		write(path, picture.isWhole() ? File.getBytes(PathTools.join(sourceRoot, path)) : picture.image().encode());
+		if (picture.isWhole()) write(path, File.getBytes(PathTools.join(sourceRoot, path)));
+		else writePicture(path, recipe(picture), () -> picture.image().encode(picture.source.image.hasPalette));
 		for (use in picture.uses) use.picture.stored = path;
+	}
+
+	/** All that the pixels kept of `picture` depend on. */
+	private function recipe(picture:StoredPicture):String
+	{
+		var source = picture.source;
+		return '${hashes.get(source.path)},${source.cropX - picture.left},${source.cropY - picture.top},${picture.width},${picture.height}';
+	}
+
+	/** Writes a picture, unless an earlier build left the same one there. */
+	private function writePicture(path:String, recipe:String, encode:Void->Bytes):Void
+	{
+		recipes.set(path, recipe);
+		if (recipesBefore.get(path) == recipe && FileSystem.exists(PathTools.join(set.rootDirectory, path))) claim(path);
+		else write(path, encode());
+	}
+
+	private function claim(path:String):Void
+	{
+		if (outputs.exists(path)) refuseName(path);
+		outputs.set(path, true);
 	}
 
 	private function write(path:String, bytes:Bytes):Void
 	{
-		if (outputs.exists(path)) refuseName(path);
-		outputs.set(path, true);
+		claim(path);
 		var destination = PathTools.join(set.rootDirectory, path);
 		PathTools.ensureDirectory(Path.directory(destination));
 		File.saveBytes(destination, bytes);
@@ -658,6 +696,13 @@ class PictureSetBuilder
 		for (path in TexturePipelineBuilder.collectFiles(set.rootDirectory))
 			if (!outputs.exists(PathTools.relative(set.rootDirectory, path))) FileSystem.deleteFile(path);
 		TexturePipelineBuilder.pruneEmptyDirectories(set.rootDirectory, true);
+	}
+
+	private static function toObject(map:Map<String, String>):Dynamic
+	{
+		var result = {};
+		for (key => value in map) Reflect.setField(result, key, value);
+		return result;
 	}
 
 	private static function sortedKeys<T>(map:Map<String, T>):Array<String>

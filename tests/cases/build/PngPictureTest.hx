@@ -80,6 +80,24 @@ class PngPictureTest extends Test
 		}
 	}
 
+	public function testKeepsToAPaletteWhenAsked():Void
+	{
+		var picture = new PngPicture(40, 30);
+		for (i in 0...1200) picture.pixels.setInt32(i * 4, (i % 200) * 0x01020304);
+		var file = picture.encode(true), read = PngPicture.decode(file);
+		Assert.isTrue(read.hasPalette);
+		Assert.equals(0, read.pixels.compare(picture.pixels));
+		Assert.isFalse(PngPicture.decode(picture.encode()).hasPalette);
+		Assert.equals(0, file.compare(read.encode(true)));
+		// It holds 256 colours, and a picture with more doesn't use one
+		for (i in 0...1200) picture.pixels.setInt32(i * 4, i % 256);
+		Assert.isTrue(PngPicture.decode(picture.encode(true)).hasPalette);
+		picture.pixels.setInt32(0, 256);
+		read = PngPicture.decode(picture.encode(true));
+		Assert.isFalse(read.hasPalette);
+		Assert.equals(0, read.pixels.compare(picture.pixels));
+	}
+
 	public function testCutsPastItsEdgesAreClear():Void
 	{
 		var picture = new PngPicture(2, 2);

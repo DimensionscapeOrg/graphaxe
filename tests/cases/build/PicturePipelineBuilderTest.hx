@@ -315,6 +315,49 @@ class PicturePipelineBuilderTest extends Test
 		Assert.same([], files(PathTools.join(root, ResolvedProject.PICTURE_CACHE_PATH)));
 	}
 
+	public function testOnlyWhatChangedIsWrittenAgain():Void
+	{
+		for (i in 0...8) save("art/p" + i + ".png", block(20, 20, 2, 3, 8, 8 + i));
+		var rule = () -> AssetRule.copy("art").compacted(), set = prepare(rule()).set, bytes = contents(set);
+		for (file in files(set.rootDirectory)) File.saveContent(PathTools.join(set.rootDirectory, file), "left alone");
+		save("art/p3.png", block(20, 20, 4, 3, 8, 11));
+		set = prepare(rule()).set;
+		Assert.isFalse(set.reused);
+		var alone = [for (file in files(set.rootDirectory)) if (File.getContent(PathTools.join(set.rootDirectory, file)) == "left alone") file];
+		Assert.same(["p0.png", "p1.png", "p2.png", "p4.png", "p5.png", "p6.png", "p7.png"], alone);
+		Assert.same([-3, -2, 20, 20], set.pictures[3].frame);
+
+		// A page is as it was when its pictures are, whatever else about the folder changed
+		rule = () -> AssetRule.copy("art").atlased({perFolder: true});
+		save("art/hero/a.png", solid(6, 6, 1));
+		save("art/mob/b.png", solid(6, 6, 2));
+		set = prepare(rule()).set;
+		var page = PathTools.join(set.rootDirectory, "hero/atlas-0.png");
+		File.saveContent(page, "left alone");
+		save("art/mob/b.png", solid(6, 6, 3));
+		prepare(rule());
+		Assert.equals("left alone", File.getContent(page));
+		// And written again when one of them isn't, or is elsewhere on it
+		save("art/hero/b.png", solid(5, 5, 4));
+		prepare(rule());
+		Assert.equals(2, frames(prepare(rule()).set, 1).length);
+		Assert.equals(16, load(set, "hero/atlas-0.png").height);
+		File.saveContent(page, "left alone");
+		save("art/hero/b.png", solid(5, 5, 5));
+		prepare(rule());
+		Assert.equals(32, load(set, "hero/atlas-0.png").width);
+	}
+
+	public function testAPaletteIsKept():Void
+	{
+		for (i in 0...2) File.saveBytes(PathTools.join(root, 'art/p$i.png'), block(20, 20, 2 + i, 3, 8, 9 + i).encode(true));
+		Assert.isTrue(load(prepare(AssetRule.copy("art").compacted()).set, "p0.png").hasPalette);
+		Assert.isTrue(load(prepare(AssetRule.copy("art").atlased()).set, "atlas-0.png").hasPalette);
+		// A page has one when all its pictures do
+		save("art/full.png", solid(8, 8, 3));
+		Assert.isFalse(load(prepare(AssetRule.copy("art").atlased()).set, "atlas-0.png").hasPalette);
+	}
+
 	public function testARuleThatIsOffIsLeftForTheBuildsItIsOnIn():Void
 	{
 		save("art/a.png", solid(8, 8, 1));
