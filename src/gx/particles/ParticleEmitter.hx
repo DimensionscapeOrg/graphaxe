@@ -21,7 +21,9 @@ import gx.textures.TextureArrayFamily;
  * optional `fadeIn`), its colour turns from the colour it was born with to `endColor` (`colorOverLife`), and its size
  * goes to `scaleEnd` times its size at birth, on top of its own drift (`scaleVelocityMin`, `scaleVelocityMax`). The
  * defaults are the emitter's older behaviour: a fade to nothing on the square of the life left, one colour, the size
- * drifting. Particles start anywhere in a rectangle, a filled ellipse or on an ellipse's edge (`emissionShape`).
+ * drifting. Particles start anywhere in a rectangle, a filled ellipse or on an ellipse's edge (`emissionShape`),
+ * turned anywhere round unless given a range (`rotationMin`, `rotationMax`), or pointing along their travel
+ * (`alignToVelocity`).
  */
 class ParticleEmitter extends MeshBatch implements IAdvanceable
 {
@@ -66,6 +68,13 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var emissionAreaHeight:Float = 0.0;
 	/** Width of the emission area (its ellipse's width for `ELLIPSE` and `RING`). */
 	public var emissionAreaWidth:Float = 0.0;
+	/**
+	 * Whether particles point along their travel (raindrops, sparks, arrows) instead of starting between `rotationMin`
+	 * and `rotationMax` and spinning. They turn as gravity bends their path, and one that stops keeps its angle.
+	 */
+	public var alignToVelocity:Bool = false;
+	/** With `alignToVelocity`, the way the texture is drawn pointing, in radians: 0 is right, `Math.PI * 0.5` down. */
+	public var textureAngle:Float = 0.0;
 	/** Continuous emission rate in particles per second. */
 	public var emissionRate:Float = 0.0;
 	/** Emitter origin X coordinate. */
@@ -90,6 +99,10 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var scaleMax:Float = 0.42;
 	/** Minimum initial particle scale. */
 	public var scaleMin:Float = 0.12;
+	/** Maximum initial particle rotation, in radians. */
+	public var rotationMax:Float = Math.PI * 2.0;
+	/** Minimum initial particle rotation, in radians. */
+	public var rotationMin:Float = 0.0;
 	/** Maximum initial particle speed. */
 	public var speedMax:Float = 70.0;
 	/** Minimum initial particle speed. */
@@ -204,7 +217,8 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 
 				particle.x += particle.vx * time;
 				particle.y += particle.vy * time;
-				particle.rotation += particle.spin * time;
+				if (!alignToVelocity) particle.rotation += particle.spin * time;
+				else if (particle.vx != 0.0 || particle.vy != 0.0) particle.rotation = Math.atan2(particle.vy, particle.vx) - textureAngle;
 				particle.scale += particle.scaleVelocity * time;
 				if (particle.scale < 0.01) particle.scale = 0.01;
 				changed = true;
@@ -401,10 +415,13 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		var life = lerp(lifeMin, lifeMax, Math.random());
 		var scale = lerp(scaleMin, scaleMax, Math.random());
 		var scaleVelocity = lerp(scaleVelocityMin, scaleVelocityMax, Math.random());
-		var rotation = Math.random() * Math.PI * 2.0;
+		var vx = Math.cos(angle) * speed;
+		var vy = Math.sin(angle) * speed;
+		// One born still points the way it was sent
+		var rotation = alignToVelocity ? (speed != 0.0 ? Math.atan2(vy, vx) : angle) - textureAngle : lerp(rotationMin, rotationMax, Math.random());
 		var spin = lerp(spinMin, spinMax, Math.random());
 		var particle = particles[particleCount];
-		particle.setTo(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, life, scale, scaleVelocity, rotation, spin, color,
+		particle.setTo(x, y, vx, vy, life, scale, scaleVelocity, rotation, spin, color,
 			colorOverLife ? endColor : color, alpha, resolveTextureVariantIndex());
 		particleCount++;
 	}

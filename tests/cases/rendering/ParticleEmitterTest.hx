@@ -173,6 +173,98 @@ class ParticleEmitterTest extends Test
 		Assert.isTrue(corner);
 	}
 
+	public function testParticlesStartAnywhereRoundUnlessGivenARange():Void
+	{
+		var emitter = new ParticleEmitter(texture(), 400);
+		var quarters = [0, 0, 0, 0];
+		for (_ in 0...200) emitter.emitConfiguredParticle();
+		for (i in 0...200) quarters[Std.int(emitter.particles[i].rotation / (Math.PI * 0.5))]++;
+		for (count in quarters) Assert.isTrue(count > 0);
+
+		emitter.clearParticles();
+		emitter.rotationMin = -0.2;
+		emitter.rotationMax = 0.3;
+		for (_ in 0...100) emitter.emitConfiguredParticle();
+		// A burst starts its particles in the same range
+		emitter.emitBurst(0.0, 0.0, 100);
+		var least = 1.0, most = -1.0;
+		for (i in 0...200)
+		{
+			var rotation = emitter.particles[i].rotation;
+			least = Math.min(least, rotation);
+			most = Math.max(most, rotation);
+		}
+		Assert.isTrue(least >= -0.2 && least < 0.0);
+		Assert.isTrue(most <= 0.3 && most > 0.1);
+	}
+
+	public function testAlignedParticlesPointAlongTheirTravel():Void
+	{
+		var emitter = new ParticleEmitter(texture(), 8);
+		emitter.alignToVelocity = true;
+		emitter.speedMin = emitter.speedMax = 100.0;
+		emitter.angle = 0.6;
+		emitter.spread = 0.0;
+		emitter.spinMin = emitter.spinMax = 9.0;
+		emitter.gravityX = 0.0;
+		emitter.gravityY = 400.0;
+		emitter.fadeCurve = 0.0;
+		var particle = born(emitter, 0xFFFFFF, 1.0);
+		// From its first frame, before it has moved
+		Assert.floatEquals(0.6, particle.rotation);
+		particle.scale = 1.0;
+		particle.scaleVelocity = 0.0;
+
+		// Falling turns it, and spin doesn't
+		emitter.advanceTime(0.25);
+		var heading = Math.atan2(Math.sin(0.6) * 100.0 + 100.0, Math.cos(0.6) * 100.0);
+		Assert.floatEquals(heading, particle.rotation);
+		var data = new Float32Array(ParticleEmitter.INSTANCE_FLOATS);
+		emitter.__writeInstanceData(data, 0, new Matrix(), 1.0);
+		Assert.floatEquals(Math.cos(heading), data[0], 1e-5);
+		Assert.floatEquals(Math.sin(heading), data[1], 1e-5);
+
+		// Art drawn pointing down leads with its bottom
+		emitter.textureAngle = Math.PI * 0.5;
+		emitter.advanceTime(0.001);
+		Assert.floatEquals(Math.atan2(particle.vy, particle.vx) - Math.PI * 0.5, particle.rotation);
+
+		// A burst points outwards; a particle thrown backwards faces the way it goes
+		emitter.textureAngle = 0.0;
+		emitter.emitBurst(0.0, 0.0, 4);
+		for (i in 1...5)
+		{
+			var each = emitter.particles[i];
+			Assert.floatEquals(Math.atan2(each.vy, each.vx), each.rotation);
+		}
+		emitter.speedMin = emitter.speedMax = -100.0;
+		var backwards = born(emitter, 0xFFFFFF, 1.0);
+		Assert.floatEquals(Math.atan2(backwards.vy, backwards.vx), backwards.rotation);
+	}
+
+	public function testAnAlignedParticleThatStopsKeepsItsAngle():Void
+	{
+		var emitter = new ParticleEmitter(texture(), 2);
+		emitter.alignToVelocity = true;
+		emitter.speedMin = emitter.speedMax = 0.0;
+		emitter.angle = -1.2;
+		emitter.spread = 0.0;
+		emitter.gravityY = 0.0;
+		// Born still, it points the way it was sent
+		var particle = born(emitter, 0xFFFFFF, 1.0);
+		Assert.floatEquals(-1.2, particle.rotation);
+		emitter.advanceTime(0.1);
+		Assert.floatEquals(-1.2, particle.rotation);
+		particle.vx = -10.0;
+		emitter.advanceTime(0.1);
+		Assert.floatEquals(Math.PI, particle.rotation);
+		// Drag strong enough to stop it outright
+		emitter.drag = 100.0;
+		emitter.advanceTime(0.1);
+		Assert.equals(0.0, particle.vx);
+		Assert.floatEquals(Math.PI, particle.rotation);
+	}
+
 	public function testInstancesCarryTheLifeCurves():Void
 	{
 		var emitter = new ParticleEmitter(texture(), 4);

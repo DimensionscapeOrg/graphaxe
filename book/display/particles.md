@@ -188,7 +188,9 @@ These are the fields you will reach for constantly:
 - `lifeMin`, `lifeMax`
 - `speedMin`, `speedMax`
 - `scaleMin`, `scaleMax`
+- `rotationMin`, `rotationMax`
 - `spinMin`, `spinMax`
+- `alignToVelocity`
 - `gravityX`, `gravityY`
 - `drag`
 - `angle`, `spread`
@@ -206,6 +208,27 @@ Here is a practical way to think about them:
 
 If an effect feels wrong, it is often not because you need a new renderer feature. It is usually one
 of those values fighting the texture choice.
+
+## Which Way Particles Face
+
+A particle starts turned anywhere round, which suits smoke, dust and round sparks. Give it a range to start in, in
+radians, when the art has an upright:
+
+```haxe
+leaves.rotationMin = -0.4;
+leaves.rotationMax = 0.4;
+```
+
+Streaks should point the way they go. With `alignToVelocity`, particles face along their travel, turning as gravity
+bends their path, and the rotation range and spin no longer apply:
+
+```haxe
+rain.alignToVelocity = true;
+rain.textureAngle = Math.PI * 0.5; // the drop is drawn pointing down
+```
+
+`textureAngle` is the way the art is drawn pointing: 0 is right, `Math.PI * 0.5` is down. One that stops moving keeps
+its angle.
 
 ## Blend Mode Changes The Personality Of The Effect
 
