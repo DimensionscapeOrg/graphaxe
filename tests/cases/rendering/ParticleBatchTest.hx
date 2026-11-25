@@ -25,7 +25,6 @@ import utest.Test;
  */
 @:access(gx.particles.ParticleBatch)
 @:access(gx.particles.ParticleEmitter)
-@:access(gx.particles._internal.Particle)
 @:access(gx.particles._internal.ParticleVariantLayout)
 @:access(gx.display.MeshBatch)
 class ParticleBatchTest extends Test
@@ -192,6 +191,37 @@ class ParticleBatchTest extends Test
 		Assert.floatEquals(10.0, batch.getLocalBounds().height, 1e-5);
 	}
 
+	public function testAnEmittersDeadLeaveTheRestWhole():Void
+	{
+		var emitter = new ParticleEmitter(page(8, 8), 60);
+		emitter.gravityX = emitter.gravityY = 0.0;
+		emitter.speedMin = 10.0;
+		emitter.speedMax = 100.0;
+		emitter.lifeMin = 0.1;
+		emitter.lifeMax = 1.0;
+		emitter.spinMin = emitter.spinMax = 0.0;
+		emitter.alignToVelocity = true;
+		for (_ in 0...60) emitter.emitConfiguredParticle();
+		// Each particle's alpha at birth, kept to tell it by
+		for (index in 0...60) emitter.bornAlpha[index] = emitter.maxLife[index];
+		var left = 60;
+		for (_ in 0...70)
+		{
+			emitter.advanceTime(1 / 60);
+			Assert.isTrue(emitter.numParticles <= left);
+			left = emitter.numParticles;
+			for (index in 0...left)
+			{
+				var age = emitter.maxLife[index] - emitter.life[index];
+				Assert.equals(emitter.maxLife[index], emitter.bornAlpha[index]);
+				Assert.floatEquals(emitter.velocityX[index] * age, emitter.quads.x[index], 1e-6);
+				Assert.floatEquals(emitter.velocityY[index] * age, emitter.quads.y[index], 1e-6);
+				Assert.floatEquals(Math.atan2(emitter.velocityY[index], emitter.velocityX[index]), emitter.quads.rotation[index]);
+			}
+		}
+		Assert.equals(0, emitter.numParticles);
+	}
+
 	public function testPrewarmingLooksAlreadyRunning():Void
 	{
 		var emitter = new ParticleEmitter(page(8, 8), 200);
@@ -209,10 +239,10 @@ class ParticleBatchTest extends Test
 		var nearest = 1000.0, furthest = 0.0;
 		for (index in 0...emitter.numParticles)
 		{
-			var particle = emitter.particles[index];
-			Assert.floatEquals(particle.x, (1.0 - particle.life) * 100.0, 1e-6);
-			nearest = Math.min(nearest, particle.x);
-			furthest = Math.max(furthest, particle.x);
+			var x = emitter.quads.x[index];
+			Assert.floatEquals(x, (1.0 - emitter.life[index]) * 100.0, 1e-6);
+			nearest = Math.min(nearest, x);
+			furthest = Math.max(furthest, x);
 		}
 		Assert.isTrue(nearest < 10.0);
 		Assert.isTrue(furthest > 90.0);

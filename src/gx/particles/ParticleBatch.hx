@@ -499,6 +499,12 @@ class ParticleBatch extends MeshBatch
 		var xs = quads.x, ys = quads.y, rotations = quads.rotation, scaleXs = quads.scaleX, scaleYs = quads.scaleY;
 		var reds = quads.red, greens = quads.green, blues = quads.blue, alphas = quads.alpha, frames = quads.frame;
 		var offset = startInstance * INSTANCE_FLOATS;
+		#if cpp
+		// Lime's array finds its bytes again for every number written: a pointer takes two thirds of the time
+		var out:cpp.Pointer<cpp.Float32> = cpp.Pointer.arrayElem(target.buffer.getData(), target.byteOffset).reinterpret();
+		#else
+		var out = target;
+		#end
 		var parentA = transform.a;
 		var parentB = transform.b;
 		var parentC = transform.c;
@@ -507,10 +513,29 @@ class ParticleBatch extends MeshBatch
 		var parentTy = transform.ty;
 		var parentAlpha = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
 		var premultiply = material != null && material.usesPremultipliedVertexColor();
+		// The frame last drawn, kept to hand: most particles show the same one as the particle before
+		var shown = -1;
+		var rotated = false;
+		var selector = 0.0, layer = 0.0, rectX = 0.0, rectY = 0.0, rectWidth = 0.0, rectHeight = 0.0, u = 0.0, v = 0.0, du = 0.0, dv = 0.0;
 
 		for (index in 0...count)
 		{
-			var layout = layoutAt(layouts, frames[index]);
+			if (frames[index] != shown)
+			{
+				shown = frames[index];
+				var layout = layoutAt(layouts, shown);
+				rotated = layout.rotated;
+				selector = layout.source + selectorOffset;
+				layer = layout.arrayLayer >= 0 ? layout.arrayLayer : 0.0;
+				rectX = layout.rectX;
+				rectY = layout.rectY;
+				rectWidth = layout.rectWidth;
+				rectHeight = layout.rectHeight;
+				u = layout.u;
+				v = layout.v;
+				du = layout.du;
+				dv = layout.dv;
+			}
 			var drawAlpha = alphas[index] * parentAlpha;
 			var tint = premultiply ? drawAlpha : 1.0;
 			var rotation = rotations[index], scaleX = scaleXs[index], scaleY = scaleYs[index];
@@ -521,40 +546,30 @@ class ParticleBatch extends MeshBatch
 				sin = Math.sin(rotation);
 			}
 			var a = cos * scaleX, b = sin * scaleX, c = -sin * scaleY, d = cos * scaleY;
-			var worldA = parentA * a + parentC * b, worldB = parentB * a + parentD * b;
-			var worldC = parentA * c + parentC * d, worldD = parentB * c + parentD * d;
+			// A frame on its side is drawn with its basis swapped: see ParticleVariantLayout
+			var across = rotated ? 2 : 0, down = rotated ? 0 : 2;
 			var x = xs[index], y = ys[index];
 
-			if (layout.rotated)
-			{
-				target[offset] = worldC;
-				target[offset + 1] = worldD;
-				target[offset + 2] = worldA;
-				target[offset + 3] = worldB;
-			}
-			else
-			{
-				target[offset] = worldA;
-				target[offset + 1] = worldB;
-				target[offset + 2] = worldC;
-				target[offset + 3] = worldD;
-			}
-			target[offset + 4] = parentA * x + parentC * y + parentTx;
-			target[offset + 5] = parentB * x + parentD * y + parentTy;
-			target[offset + 6] = layout.source + selectorOffset;
-			target[offset + 7] = layout.arrayLayer >= 0 ? layout.arrayLayer : 0.0;
-			target[offset + 8] = layout.rectX;
-			target[offset + 9] = layout.rectY;
-			target[offset + 10] = layout.rectWidth;
-			target[offset + 11] = layout.rectHeight;
-			target[offset + 12] = layout.u;
-			target[offset + 13] = layout.v;
-			target[offset + 14] = layout.du;
-			target[offset + 15] = layout.dv;
-			target[offset + 16] = reds[index] * tint;
-			target[offset + 17] = greens[index] * tint;
-			target[offset + 18] = blues[index] * tint;
-			target[offset + 19] = drawAlpha;
+			out[offset + across] = parentA * a + parentC * b;
+			out[offset + across + 1] = parentB * a + parentD * b;
+			out[offset + down] = parentA * c + parentC * d;
+			out[offset + down + 1] = parentB * c + parentD * d;
+			out[offset + 4] = parentA * x + parentC * y + parentTx;
+			out[offset + 5] = parentB * x + parentD * y + parentTy;
+			out[offset + 6] = selector;
+			out[offset + 7] = layer;
+			out[offset + 8] = rectX;
+			out[offset + 9] = rectY;
+			out[offset + 10] = rectWidth;
+			out[offset + 11] = rectHeight;
+			out[offset + 12] = u;
+			out[offset + 13] = v;
+			out[offset + 14] = du;
+			out[offset + 15] = dv;
+			out[offset + 16] = reds[index] * tint;
+			out[offset + 17] = greens[index] * tint;
+			out[offset + 18] = blues[index] * tint;
+			out[offset + 19] = drawAlpha;
 			offset += INSTANCE_FLOATS;
 		}
 

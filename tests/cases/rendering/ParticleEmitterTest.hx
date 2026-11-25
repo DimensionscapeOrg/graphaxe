@@ -27,7 +27,6 @@ import utest.Test;
  */
 @:access(gx.particles.ParticleEmitter)
 @:access(gx.particles.ParticleBatch)
-@:access(gx.particles._internal.Particle)
 @:access(gx.display.MeshBatch)
 class ParticleEmitterTest extends Test
 {
@@ -70,14 +69,14 @@ class ParticleEmitterTest extends Test
 		Assert.isTrue(emitter.getLocalBounds().contains(100.0, 50.0));
 
 		// What the instanced path does each frame: the particle moves, the CPU geometry is only marked stale.
-		emitter.particles[0].x = 300.0;
+		new OneParticle(emitter, 0).x = 300.0;
 		emitter.markGeometryDirty();
 		var bounds = emitter.getLocalBounds();
 		Assert.isTrue(bounds.contains(300.0, 50.0));
 		Assert.isFalse(bounds.contains(100.0, 50.0));
 
 		// A non-batchable emitter is drawn from the same CPU geometry.
-		emitter.particles[0].x = 500.0;
+		new OneParticle(emitter, 0).x = 500.0;
 		emitter.markGeometryDirty();
 		emitter.__prepareStandaloneDraw();
 		Assert.isFalse(emitter.geometryDirty);
@@ -88,9 +87,9 @@ class ParticleEmitterTest extends Test
 		var emitter = new ParticleEmitter(texture(), 4);
 		var particle = born(emitter, 0x336699, 0.8);
 		particle.life = 0.5;
-		Assert.floatEquals(0.8 * 0.25, emitter.alphaOf(particle));
-		Assert.equals(0x336699, emitter.colorOf(particle));
-		Assert.floatEquals(particle.scale, emitter.scaleOf(particle));
+		Assert.floatEquals(0.8 * 0.25, emitter.alphaOf(particle.index));
+		Assert.equals(0x336699, emitter.colorOf(particle.index));
+		Assert.floatEquals(particle.scale, emitter.scaleOf(particle.index));
 	}
 
 	public function testFadeRunsToItsEndAlongItsCurveAfterFadingIn():Void
@@ -100,13 +99,13 @@ class ParticleEmitterTest extends Test
 		emitter.fadeCurve = 1.0;
 		var particle = born(emitter, 0xFFFFFF, 1.0);
 		particle.life = 0.5;
-		Assert.floatEquals(0.6, emitter.alphaOf(particle));
+		Assert.floatEquals(0.6, emitter.alphaOf(particle.index));
 		particle.life = 0.0;
-		Assert.floatEquals(0.2, emitter.alphaOf(particle));
+		Assert.floatEquals(0.2, emitter.alphaOf(particle.index));
 		// Fading in over the first fifth of its life: a tenth in, half way up
 		emitter.fadeIn = 0.2;
 		particle.life = 0.9;
-		Assert.floatEquals((0.2 + 0.8 * 0.9) * 0.5, emitter.alphaOf(particle));
+		Assert.floatEquals((0.2 + 0.8 * 0.9) * 0.5, emitter.alphaOf(particle.index));
 	}
 
 	public function testColourTurnsToTheEndColourItWasBornWith():Void
@@ -118,9 +117,9 @@ class ParticleEmitterTest extends Test
 		// Changing the emitter's end colour later leaves a live particle's alone
 		emitter.endColor = 0x00FF00;
 		particle.life = 0.5;
-		Assert.equals(0x7F007F, emitter.colorOf(particle));
+		Assert.equals(0x7F007F, emitter.colorOf(particle.index));
 		particle.life = 0.0;
-		Assert.equals(0x0000FF, emitter.colorOf(particle));
+		Assert.equals(0x0000FF, emitter.colorOf(particle.index));
 	}
 
 	public function testSizeGoesToItsEndMultiple():Void
@@ -130,9 +129,9 @@ class ParticleEmitterTest extends Test
 		var particle = born(emitter, 0xFFFFFF, 1.0);
 		particle.scale = 2.0;
 		particle.life = 0.0;
-		Assert.floatEquals(0.5, emitter.scaleOf(particle));
+		Assert.floatEquals(0.5, emitter.scaleOf(particle.index));
 		particle.life = 0.5;
-		Assert.floatEquals(2.0 * (1 - 0.75 * 0.5), emitter.scaleOf(particle));
+		Assert.floatEquals(2.0 * (1 - 0.75 * 0.5), emitter.scaleOf(particle.index));
 	}
 
 	public function testEmissionShapes():Void
@@ -147,7 +146,7 @@ class ParticleEmitterTest extends Test
 		var inside = true, onEdge = true;
 		for (i in 0...200)
 		{
-			var p = emitter.particles[i];
+			var p = new OneParticle(emitter, i);
 			var dx = (p.x - 100) / 40, dy = (p.y - 50) / 20;
 			if (Math.abs(dx * dx + dy * dy - 1) > 1e-6) onEdge = false;
 		}
@@ -156,7 +155,7 @@ class ParticleEmitterTest extends Test
 		for (_ in 0...200) emitter.emitConfiguredParticle();
 		for (i in 200...400)
 		{
-			var p = emitter.particles[i];
+			var p = new OneParticle(emitter, i);
 			var dx = (p.x - 100) / 40, dy = (p.y - 50) / 20;
 			if (dx * dx + dy * dy > 1 + 1e-6) inside = false;
 		}
@@ -166,7 +165,7 @@ class ParticleEmitterTest extends Test
 		var corner = false;
 		for (i in 400...600)
 		{
-			var p = emitter.particles[i];
+			var p = new OneParticle(emitter, i);
 			Assert.isTrue(Math.abs(p.x - 100) <= 40 && Math.abs(p.y - 50) <= 20);
 			var dx = (p.x - 100) / 40, dy = (p.y - 50) / 20;
 			if (dx * dx + dy * dy > 1) corner = true;
@@ -180,7 +179,7 @@ class ParticleEmitterTest extends Test
 		var emitter = new ParticleEmitter(texture(), 400);
 		var quarters = [0, 0, 0, 0];
 		for (_ in 0...200) emitter.emitConfiguredParticle();
-		for (i in 0...200) quarters[Std.int(emitter.particles[i].rotation / (Math.PI * 0.5))]++;
+		for (i in 0...200) quarters[Std.int(new OneParticle(emitter, i).rotation / (Math.PI * 0.5))]++;
 		for (count in quarters) Assert.isTrue(count > 0);
 
 		emitter.clearParticles();
@@ -192,7 +191,7 @@ class ParticleEmitterTest extends Test
 		var least = 1.0, most = -1.0;
 		for (i in 0...200)
 		{
-			var rotation = emitter.particles[i].rotation;
+			var rotation = new OneParticle(emitter, i).rotation;
 			least = Math.min(least, rotation);
 			most = Math.max(most, rotation);
 		}
@@ -236,7 +235,7 @@ class ParticleEmitterTest extends Test
 		emitter.emitBurst(0.0, 0.0, 4);
 		for (i in 1...5)
 		{
-			var each = emitter.particles[i];
+			var each = new OneParticle(emitter, i);
 			Assert.floatEquals(Math.atan2(each.vy, each.vx), each.rotation);
 		}
 		emitter.speedMin = emitter.speedMax = -100.0;
@@ -305,17 +304,54 @@ class ParticleEmitterTest extends Test
 	}
 
 	/** One particle born now with `color` and `alpha`, a life of 1 s. **/
-	static function born(emitter:ParticleEmitter, color:Int, alpha:Float):gx.particles._internal.Particle
+	static function born(emitter:ParticleEmitter, color:Int, alpha:Float):OneParticle
 	{
 		emitter.lifeMin = emitter.lifeMax = 1.0;
 		emitter.emitColor = color;
 		emitter.alphaStart = alpha;
 		emitter.emitConfiguredParticle();
-		return emitter.particles[emitter.particleCount - 1];
+		return new OneParticle(emitter, emitter.numParticles - 1);
 	}
 
 	static function texture():Texture
 	{
 		return new Texture(new TextureData(8, 8, null, false));
 	}
+}
+
+/** One of an emitter's particles: its numbers, from the columns they are kept in. **/
+@:access(gx.particles.ParticleEmitter)
+private class OneParticle
+{
+	public final index:Int;
+	public var x(get, set):Float;
+	public var y(get, never):Float;
+	public var vx(get, set):Float;
+	public var vy(get, never):Float;
+	public var rotation(get, set):Float;
+	public var life(get, set):Float;
+	public var scale(get, set):Float;
+	public var scaleVelocity(never, set):Float;
+
+	final emitter:ParticleEmitter;
+
+	public function new(emitter:ParticleEmitter, index:Int)
+	{
+		this.emitter = emitter;
+		this.index = index;
+	}
+
+	function get_x():Float return emitter.quads.x[index];
+	function set_x(value:Float):Float return emitter.quads.x[index] = value;
+	function get_y():Float return emitter.quads.y[index];
+	function get_vx():Float return emitter.velocityX[index];
+	function set_vx(value:Float):Float return emitter.velocityX[index] = value;
+	function get_vy():Float return emitter.velocityY[index];
+	function get_rotation():Float return emitter.quads.rotation[index];
+	function set_rotation(value:Float):Float return emitter.quads.rotation[index] = value;
+	function get_life():Float return emitter.life[index];
+	function set_life(value:Float):Float return emitter.life[index] = value;
+	function get_scale():Float return emitter.sizes[index];
+	function set_scale(value:Float):Float return emitter.sizes[index] = value;
+	function set_scaleVelocity(value:Float):Float return emitter.scaleVelocity[index] = value;
 }

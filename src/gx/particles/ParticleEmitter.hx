@@ -2,8 +2,8 @@ package gx.particles;
 
 import gx.motion.IAdvanceable;
 import gx.display.BlendMode;
-import gx.particles._internal.Particle;
 import gx.textures.Texture;
+import haxe.ds.Vector;
 
 /**
  * Lightweight particle emitter: a {@link ParticleBatch} that moves its own particles.
@@ -99,8 +99,19 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 
 	private var emissionAccumulator:Float = 0.0;
 	private var nextTextureVariantIndex:Int = 0;
-	private var particleCount:Int = 0;
-	private var particles:Array<Particle>;
+
+	// Each particle's other numbers, beside its place, rotation and texture in `quads`
+	private var velocityX:Vector<Float>;
+	private var velocityY:Vector<Float>;
+	private var spin:Vector<Float>;
+	private var life:Vector<Float>;
+	private var maxLife:Vector<Float>;
+	private var sizes:Vector<Float>;
+	private var scaleVelocity:Vector<Float>;
+	private var bornAlpha:Vector<Float>;
+	private var bornColor:Vector<Int>;
+	/** The colour it turns to by the end of its life (its `bornColor` when it doesn't change). */
+	private var lastColor:Vector<Int>;
 
 	/**
 	 * Creates a new particle emitter.
@@ -111,12 +122,16 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 	public function new(texture:Texture, maxParticles:Int = 256)
 	{
 		super(texture, maxParticles);
-		particles = [];
-		particles.resize(this.maxParticles);
-		for (index in 0...this.maxParticles)
-		{
-			particles[index] = new Particle();
-		}
+		velocityX = column();
+		velocityY = column();
+		spin = column();
+		life = column();
+		maxLife = column();
+		sizes = column();
+		scaleVelocity = column();
+		bornAlpha = column();
+		bornColor = new Vector<Int>(this.maxParticles);
+		lastColor = new Vector<Int>(this.maxParticles);
 		blendMode = BlendMode.ADD;
 	}
 
@@ -129,53 +144,40 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 	/** Emits and moves particles for `time` seconds. Returns whether there were any to move. */
 	private function simulate(time:Float):Bool
 	{
-		if (isEmitting && emissionRate > 0.0 && particleCount < maxParticles)
+		if (isEmitting && emissionRate > 0.0 && quads.count < maxParticles)
 		{
 			emissionAccumulator += time * emissionRate;
-			while (emissionAccumulator >= 1.0 && particleCount < maxParticles)
+			while (emissionAccumulator >= 1.0 && quads.count < maxParticles)
 			{
 				emitConfiguredParticle();
 				emissionAccumulator -= 1.0;
 			}
 		}
 
-		var changed = false;
-		var index = particleCount - 1;
+		var changed = quads.count > 0;
+		var x = quads.x, y = quads.y, rotation = quads.rotation, velocityX = velocityX, velocityY = velocityY, life = life, sizes = sizes;
+		var dragFactor = Math.max(0.0, 1.0 - drag * time);
+		var index = quads.count - 1;
 		while (index >= 0)
 		{
-			var particle = particles[index];
-			particle.life -= time;
+			life[index] -= time;
 
-			if (particle.life <= 0.0)
+			if (life[index] <= 0.0)
 			{
-				var lastIndex = particleCount - 1;
-				if (index != lastIndex)
-				{
-					var swap = particles[lastIndex];
-					particles[lastIndex] = particle;
-					particles[index] = swap;
-				}
-				particleCount--;
-				changed = true;
+				removeParticle(index);
 			}
 			else
 			{
-				particle.vx += gravityX * time;
-				particle.vy += gravityY * time;
-				if (drag != 0.0)
-				{
-					var dragFactor = Math.max(0.0, 1.0 - drag * time);
-					particle.vx *= dragFactor;
-					particle.vy *= dragFactor;
-				}
-
-				particle.x += particle.vx * time;
-				particle.y += particle.vy * time;
-				if (!alignToVelocity) particle.rotation += particle.spin * time;
-				else if (particle.vx != 0.0 || particle.vy != 0.0) particle.rotation = Math.atan2(particle.vy, particle.vx) - textureAngle;
-				particle.scale += particle.scaleVelocity * time;
-				if (particle.scale < 0.01) particle.scale = 0.01;
-				changed = true;
+				var vx = (velocityX[index] + gravityX * time) * dragFactor;
+				var vy = (velocityY[index] + gravityY * time) * dragFactor;
+				velocityX[index] = vx;
+				velocityY[index] = vy;
+				x[index] += vx * time;
+				y[index] += vy * time;
+				if (!alignToVelocity) rotation[index] += spin[index] * time;
+				else if (vx != 0.0 || vy != 0.0) rotation[index] = Math.atan2(vy, vx) - textureAngle;
+				var size = sizes[index] + scaleVelocity[index] * time;
+				sizes[index] = size < 0.01 ? 0.01 : size;
 			}
 
 			index--;
@@ -184,16 +186,34 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 		return changed;
 	}
 
+	/** Closes the gap a dead particle leaves with the last live one. */
+	private function removeParticle(index:Int):Void
+	{
+		var last = --quads.count;
+		if (index == last) return;
+		quads.copy(last, index);
+		velocityX[index] = velocityX[last];
+		velocityY[index] = velocityY[last];
+		spin[index] = spin[last];
+		life[index] = life[last];
+		maxLife[index] = maxLife[last];
+		sizes[index] = sizes[last];
+		scaleVelocity[index] = scaleVelocity[last];
+		bornAlpha[index] = bornAlpha[last];
+		bornColor[index] = bornColor[last];
+		lastColor[index] = lastColor[last];
+	}
+
 	/** Removes all live particles immediately. */
 	public function clearParticles():Void
 	{
-		if (particleCount == 0)
+		if (quads.count == 0)
 		{
 			if (vertexData.numVertices > 0) clearGeometry();
 			return;
 		}
 
-		particleCount = 0;
+		quads.count = 0;
 		emissionAccumulator = 0.0;
 		clearGeometry();
 	}
@@ -250,12 +270,12 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 	public function emitBurst(x:Float, y:Float, count:Int, color:Int = 0xFFFFFF, speedMin:Float = 20.0, speedMax:Float = 70.0, lifeMin:Float = 0.3,
 			lifeMax:Float = 0.8, scaleMin:Float = 0.12, scaleMax:Float = 0.42, alpha:Float = 1.0):Void
 	{
-		if (count <= 0 || particleCount >= maxParticles)
+		if (count <= 0 || quads.count >= maxParticles)
 		{
 			return;
 		}
 
-		var available = maxParticles - particleCount;
+		var available = maxParticles - quads.count;
 		if (count > available) count = available;
 
 		for (index in 0...count)
@@ -272,32 +292,39 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 		return min + (max - min) * ratio;
 	}
 
-	/** `particle`'s alpha now: its fade (`alphaEnd`, `fadeCurve`) and any fade-in. */
-	private inline function alphaOf(particle:Particle):Float
+	/** A particle's alpha now: its fade (`alphaEnd`, `fadeCurve`) and any fade-in. */
+	private inline function alphaOf(index:Int):Float
 	{
-		var left = particle.life / particle.maxLife;
+		var left = life[index] / maxLife[index];
 		var along = fadeCurve == 2.0 ? left * left : (fadeCurve == 1.0 ? left : Math.pow(left, fadeCurve));
-		var alpha = alphaEnd + (particle.alpha - alphaEnd) * along;
+		var alpha = alphaEnd + (bornAlpha[index] - alphaEnd) * along;
 		if (fadeIn > 0.0 && 1.0 - left < fadeIn) alpha *= (1.0 - left) / fadeIn;
 		return alpha;
 	}
 
-	/** `particle`'s colour now: the colour it was born with, turning to its end colour as it ages. */
-	private inline function colorOf(particle:Particle):Int
+	/** A particle's colour now: the colour it was born with, turning to its end colour as it ages. */
+	private inline function colorOf(index:Int):Int
 	{
-		var from = particle.color, to = particle.endColor;
+		var from = bornColor[index], to = lastColor[index];
 		if (from == to) return from;
-		var age = 1.0 - particle.life / particle.maxLife;
+		var age = 1.0 - life[index] / maxLife[index];
 		var r = Std.int(((from >> 16) & 0xFF) + ((((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * age));
 		var g = Std.int(((from >> 8) & 0xFF) + ((((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * age));
 		var b = Std.int((from & 0xFF) + (((to & 0xFF) - (from & 0xFF)) * age));
 		return (r << 16) | (g << 8) | b;
 	}
 
-	/** `particle`'s size now: its own (with its drift), going to `scaleEnd` times that by the end of its life. */
-	private inline function scaleOf(particle:Particle):Float
+	/** A particle's size now: its own (with its drift), going to `scaleEnd` times that by the end of its life. */
+	private inline function scaleOf(index:Int):Float
 	{
-		return scaleEnd == 1.0 ? particle.scale : particle.scale * (1.0 + (scaleEnd - 1.0) * (1.0 - particle.life / particle.maxLife));
+		return scaleEnd == 1.0 ? sizes[index] : sizes[index] * (1.0 + (scaleEnd - 1.0) * (1.0 - life[index] / maxLife[index]));
+	}
+
+	private inline function setColor(index:Int, color:Int):Void
+	{
+		quads.red[index] = ((color >> 16) & 0xFF) / 255.0;
+		quads.green[index] = ((color >> 8) & 0xFF) / 255.0;
+		quads.blue[index] = (color & 0xFF) / 255.0;
 	}
 
 	private inline function emitConfiguredParticle():Void
@@ -323,47 +350,49 @@ class ParticleEmitter extends ParticleBatch implements IAdvanceable
 	private inline function emitParticle(x:Float, y:Float, angle:Float, color:Int, speedMin:Float, speedMax:Float, lifeMin:Float, lifeMax:Float, scaleMin:Float,
 			scaleMax:Float, alpha:Float, spinMin:Float, spinMax:Float):Void
 	{
-		if (particleCount >= maxParticles) return;
+		if (quads.count >= maxParticles) return;
 
+		var index = quads.count++;
 		var speed = lerp(speedMin, speedMax, Math.random());
-		var life = lerp(lifeMin, lifeMax, Math.random());
-		var scale = lerp(scaleMin, scaleMax, Math.random());
-		var scaleVelocity = lerp(scaleVelocityMin, scaleVelocityMax, Math.random());
+		maxLife[index] = life[index] = lerp(lifeMin, lifeMax, Math.random());
+		sizes[index] = lerp(scaleMin, scaleMax, Math.random());
+		scaleVelocity[index] = lerp(scaleVelocityMin, scaleVelocityMax, Math.random());
 		var vx = Math.cos(angle) * speed;
 		var vy = Math.sin(angle) * speed;
+		velocityX[index] = vx;
+		velocityY[index] = vy;
+		quads.x[index] = x;
+		quads.y[index] = y;
 		// One born still points the way it was sent
-		var rotation = alignToVelocity ? (speed != 0.0 ? Math.atan2(vy, vx) : angle) - textureAngle : lerp(rotationMin, rotationMax, Math.random());
-		var spin = lerp(spinMin, spinMax, Math.random());
-		var particle = particles[particleCount];
-		particle.setTo(x, y, vx, vy, life, scale, scaleVelocity, rotation, spin, color,
-			colorOverLife ? endColor : color, alpha, resolveTextureVariantIndex());
-		particleCount++;
+		quads.rotation[index] = alignToVelocity ? (speed != 0.0 ? Math.atan2(vy, vx) : angle) - textureAngle : lerp(rotationMin, rotationMax,
+			Math.random());
+		spin[index] = lerp(spinMin, spinMax, Math.random());
+		bornAlpha[index] = alpha;
+		bornColor[index] = color;
+		lastColor[index] = colorOverLife ? endColor : color;
+		setColor(index, color);
+		quads.frame[index] = resolveTextureVariantIndex();
 	}
 
-	/** What the batch draws is worked out as it is drawn: a particle's fade, colour and size follow from its age. */
+	/** A particle's fade, colour and size follow from its age, and are worked out as it is drawn. */
 	override private function updateQuads():Void
 	{
-		var quads = quads;
-		quads.count = particleCount;
-		for (index in 0...particleCount)
+		var scaleX = quads.scaleX, scaleY = quads.scaleY, alpha = quads.alpha;
+		for (index in 0...quads.count)
 		{
-			var particle = particles[index];
-			var color = colorOf(particle);
-			quads.x[index] = particle.x;
-			quads.y[index] = particle.y;
-			quads.rotation[index] = particle.rotation;
-			quads.scaleX[index] = quads.scaleY[index] = scaleOf(particle);
-			quads.red[index] = ((color >> 16) & 0xFF) / 255.0;
-			quads.green[index] = ((color >> 8) & 0xFF) / 255.0;
-			quads.blue[index] = (color & 0xFF) / 255.0;
-			quads.alpha[index] = alphaOf(particle);
-			quads.frame[index] = particle.textureIndex;
+			var size = scaleOf(index);
+			scaleX[index] = size;
+			scaleY[index] = size;
+			alpha[index] = alphaOf(index);
+			if (bornColor[index] != lastColor[index]) setColor(index, colorOf(index));
 		}
 	}
 
-	override private function get_numParticles():Int
+	private function column():Vector<Float>
 	{
-		return particleCount;
+		var column = new Vector<Float>(maxParticles);
+		for (index in 0...maxParticles) column[index] = 0.0;
+		return column;
 	}
 
 	private inline function resolveTextureVariantIndex():Int
