@@ -30,7 +30,7 @@ import gx.errors.ArgumentError;
 import gx.errors.NotSupportedError;
 import gx.errors.RenderError;
 import gx.errors.StateError;
-import gx.particles.ParticleEmitter;
+import gx.particles.ParticleBatch;
 import gx.filters.FilterUniform;
 import gx.filters.FilterTextureInput;
 import gx.filters.FilterUniformType;
@@ -5450,7 +5450,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		glVertexAttribDivisorCompat(programHandle.texCoordLocation, 0);
 
 		bindParticleInstanceBuffer(particleInstanceBuffer);
-		var stride = ParticleEmitter.INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
+		var stride = ParticleBatch.INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 		configureParticleInstanceAttribute(programHandle.instanceBasisLocation, 4, stride, 0);
 		configureParticleInstanceAttribute(programHandle.instanceTranslateSelectorLocation, 4, stride, 4 * Float32Array.BYTES_PER_ELEMENT);
 		configureParticleInstanceAttribute(programHandle.instanceLocalRectLocation, 4, stride, 8 * Float32Array.BYTES_PER_ELEMENT);
@@ -5810,7 +5810,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (requiredInstances <= currentParticleInstanceCapacity) return;
 
 		var capacity = expandCapacity(currentParticleInstanceCapacity, requiredInstances);
-		var capacityData = new Float32Array(capacity * ParticleEmitter.INSTANCE_FLOATS);
+		var capacityData = new Float32Array(capacity * ParticleBatch.INSTANCE_FLOATS);
 		bindParticleInstanceBuffer(particleInstanceBuffer);
 		glBufferDataCompat(GL.ARRAY_BUFFER, capacityData, GL.STREAM_DRAW);
 		currentParticleInstanceCapacity = capacity;
@@ -9993,7 +9993,7 @@ void main() {
 		ensureParticleInstanceCapacity(instanceCount);
 		bindParticleInstanceBuffer(particleInstanceBuffer);
 
-		var instanceFloatCount = instanceCount * ParticleEmitter.INSTANCE_FLOATS;
+		var instanceFloatCount = instanceCount * ParticleBatch.INSTANCE_FLOATS;
 		if (profilingEnabled)
 		{
 			frameMetrics.vertexUploadBytes += instanceFloatCount * Float32Array.BYTES_PER_ELEMENT;
@@ -10006,7 +10006,7 @@ void main() {
 		#else
 		if (!dynamicParticleInstanceBufferOrphaned)
 		{
-			GL.bufferData(GL.ARRAY_BUFFER, currentParticleInstanceCapacity * ParticleEmitter.INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STREAM_DRAW);
+			GL.bufferData(GL.ARRAY_BUFFER, currentParticleInstanceCapacity * ParticleBatch.INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT, cast null, GL.STREAM_DRAW);
 			dynamicParticleInstanceBufferOrphaned = true;
 		}
 		var uploadData = resolveNativeFloatUploadData(instanceData, instanceFloatCount);

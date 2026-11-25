@@ -6,7 +6,7 @@ import gx.display.BlendMode;
 import gx.display.Image;
 import gx.math.Matrix;
 import gx.math.Rectangle;
-import gx.particles.ParticleEmitter;
+import gx.particles.ParticleBatch;
 import gx.rendering.BatchTextureInfo;
 import gx.runtime.Viewport;
 import gx.textures.RenderTexture;
@@ -17,7 +17,7 @@ import lime.utils.Float32Array;
 
 /** Read the actual uploaded storage through the normal shader's colour attribute. */
 @:access(gx._internal.lime.rendering.GLRenderContext)
-@:access(gx.particles.ParticleEmitter)
+@:access(gx.particles.ParticleBatch)
 class AuxiliaryUploadFailureOracle
 {
 	public static function run(context:GLRenderContext):Dynamic
@@ -31,7 +31,7 @@ class AuxiliaryUploadFailureOracle
 			context.pushClipRect(new Rectangle(2,2,4,4));
 		}
 		for(kind in ["selector","secondary","particle","sampling"]) {
-			var factor=kind=="particle"?ParticleEmitter.INSTANCE_FLOATS:kind=="sampling"?6:1;
+			var factor=kind=="particle"?ParticleBatch.INSTANCE_FLOATS:kind=="sampling"?6:1;
 			var samplingHandle=new DistanceFieldProgramHandle(context.program);samplingHandle.sourceSampling=true;
 			function buffer():GLBuffer return switch(kind) {case "selector":context.selectorBuffer;case "secondary":context.secondarySelectorBuffer;case "sampling":context.samplingBuffer;default:context.particleInstanceBuffer;};
 			function capacity():Int return switch(kind) {case "selector":context.currentSelectorCapacity;case "secondary":context.currentSecondarySelectorCapacity;case "sampling":context.samplingCapacity;default:context.currentParticleInstanceCapacity;};

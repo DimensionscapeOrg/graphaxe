@@ -2,6 +2,7 @@ package cases.rendering;
 
 import gx.display.BlendMode;
 import gx.math.Matrix;
+import gx.particles.ParticleBatch;
 import gx.particles.ParticleEmissionShape;
 import gx.particles.ParticleEmitter;
 import gx.rendering.BatchTextureInfo;
@@ -25,6 +26,7 @@ import utest.Test;
  *   clipped emitter was drawn from empty or old bounds.
  */
 @:access(gx.particles.ParticleEmitter)
+@:access(gx.particles.ParticleBatch)
 @:access(gx.particles._internal.Particle)
 @:access(gx.display.MeshBatch)
 class ParticleEmitterTest extends Test
@@ -219,7 +221,7 @@ class ParticleEmitterTest extends Test
 		emitter.advanceTime(0.25);
 		var heading = Math.atan2(Math.sin(0.6) * 100.0 + 100.0, Math.cos(0.6) * 100.0);
 		Assert.floatEquals(heading, particle.rotation);
-		var data = new Float32Array(ParticleEmitter.INSTANCE_FLOATS);
+		var data = new Float32Array(ParticleBatch.INSTANCE_FLOATS);
 		emitter.__writeInstanceData(data, 0, new Matrix(), 1.0);
 		Assert.floatEquals(Math.cos(heading), data[0], 1e-5);
 		Assert.floatEquals(Math.sin(heading), data[1], 1e-5);
@@ -276,7 +278,7 @@ class ParticleEmitterTest extends Test
 		particle.rotation = 0.0;
 		particle.scale = 1.0;
 		emitter.scaleEnd = 3.0;
-		var data = new Float32Array(ParticleEmitter.INSTANCE_FLOATS);
+		var data = new Float32Array(ParticleBatch.INSTANCE_FLOATS);
 		Assert.equals(1, emitter.__writeInstanceData(data, 0, new Matrix(), 1.0));
 		// Scale 1 going to 3: 2 half way; alpha half way; colour half way to black (premultiplied or not)
 		Assert.floatEquals(2.0, data[0]);

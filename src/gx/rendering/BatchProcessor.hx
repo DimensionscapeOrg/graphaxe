@@ -5,7 +5,7 @@ import lime.utils.UInt16Array;
 import gx.display.BlendMode;
 import gx.display.Mesh;
 import gx.errors.RenderError;
-import gx.particles.ParticleEmitter;
+import gx.particles.ParticleBatch;
 import gx.math.Matrix;
 #if telemetry
 import gx.rendering._internal.BatchProcessorTelemetryHooks;
@@ -174,7 +174,7 @@ class BatchProcessor
 		batchIndices = new UInt16Array(maxIndices);
 		batchSelectorData = new Float32Array(maxVertices);
 		batchSecondarySelectorData = new Float32Array(maxVertices);
-		particleInstances = new Float32Array(ParticleEmitter.INSTANCE_FLOATS * 256);
+		particleInstances = new Float32Array(ParticleBatch.INSTANCE_FLOATS * 256);
 		pendingSingleTransform = new Matrix();
 		#if telemetry
 		telemetryHooks = new BatchProcessorTelemetryHooks();
@@ -259,23 +259,23 @@ class BatchProcessor
 		observeTexture(mesh.material != null ? mesh.material.texture : null);
 		if (!hasRenderableTexture(mesh.material != null ? mesh.material.texture : null)) return;
 
-		var particleEmitter:ParticleEmitter = Std.downcast(mesh, ParticleEmitter);
-		if (particleEmitter != null)
+		var particleBatch:ParticleBatch = Std.downcast(mesh, ParticleBatch);
+		if (particleBatch != null)
 		{
-			if (particleEmitter.__usesInstancedDrawPath(context))
+			if (particleBatch.__usesInstancedDrawPath(context))
 			{
 				if (pendingSingleMesh != null)
 				{
 					flushPendingSingle(context);
 				}
 
-				if (tryAddParticleEmitter(particleEmitter, transform, alpha, context))
+				if (tryAddParticles(particleBatch, transform, alpha, context))
 				{
 					return;
 				}
 			}
 
-			particleEmitter.__ensureCpuGeometry();
+			particleBatch.__ensureCpuGeometry();
 		}
 
 		if (mesh.numVertices == 0 || mesh.numIndices == 0) return;
@@ -1619,11 +1619,11 @@ class BatchProcessor
 		};
 	}
 
-	private function tryAddParticleEmitter(emitter:ParticleEmitter, transform:Matrix, alpha:Float, context:RenderContext):Bool
+	private function tryAddParticles(batch:ParticleBatch, transform:Matrix, alpha:Float, context:RenderContext):Bool
 	{
-		if (emitter == null || context == null || emitter.__getActiveParticleCount() == 0) return false;
+		if (batch == null || context == null || batch.__getActiveParticleCount() == 0) return false;
 
-		var incomingMode = emitter.__getInstancedBatchMode(context);
+		var incomingMode = batch.__getInstancedBatchMode(context);
 		if (incomingMode == null) return false;
 
 		if (batchVertexCount > 0)
@@ -1632,16 +1632,16 @@ class BatchProcessor
 			flush(context);
 		}
 
-		var incomingTexture = emitter.__getInstancedPrimaryTexture();
+		var incomingTexture = batch.__getInstancedPrimaryTexture();
 		if (!hasRenderableTexture(incomingTexture)) return false;
-		var incomingTextures = emitter.__getInstancedTextures();
-		var incomingFamily = emitter.__getInstancedArrayFamily();
-		var incomingPrimaryLayer = emitter.__getInstancedPrimaryArrayLayer();
+		var incomingTextures = batch.__getInstancedTextures();
+		var incomingFamily = batch.__getInstancedArrayFamily();
+		var incomingPrimaryLayer = batch.__getInstancedPrimaryArrayLayer();
 		var incomingSelectorOffset = 0;
 
 		if (particleInstanceCount > 0)
 		{
-			incomingSelectorOffset = resolveParticleBatchSelectorOffset(emitter, incomingMode, incomingTexture, incomingTextures, incomingFamily, incomingPrimaryLayer, context);
+			incomingSelectorOffset = resolveParticleBatchSelectorOffset(batch, incomingMode, incomingTexture, incomingTextures, incomingFamily, incomingPrimaryLayer, context);
 			if (incomingSelectorOffset < 0)
 			{
 				telemetryNoteParticleSplit("texture_compatibility");
@@ -1651,21 +1651,21 @@ class BatchProcessor
 
 		if (particleInstanceCount == 0)
 		{
-			beginParticleBatch(emitter, incomingMode, incomingTexture, incomingTextures, incomingFamily);
+			beginParticleBatch(batch, incomingMode, incomingTexture, incomingTextures, incomingFamily);
 			incomingSelectorOffset = 0;
 		}
 
-		var incomingCount = emitter.__getActiveParticleCount();
+		var incomingCount = batch.__getActiveParticleCount();
 		ensureParticleInstanceCapacity(particleInstanceCount + incomingCount);
-		particleInstanceCount += emitter.__writeInstanceData(particleInstances, particleInstanceCount, transform, alpha, incomingSelectorOffset);
+		particleInstanceCount += batch.__writeInstanceData(particleInstances, particleInstanceCount, transform, alpha, incomingSelectorOffset);
 		telemetryNoteParticleContribution(incomingCount);
 		return true;
 	}
 
-	private function beginParticleBatch(emitter:ParticleEmitter, mode:TextureBatchMode, texture:Texture, textures:Array<Texture>, family:TextureArrayFamily):Void
+	private function beginParticleBatch(batch:ParticleBatch, mode:TextureBatchMode, texture:Texture, textures:Array<Texture>, family:TextureArrayFamily):Void
 	{
-		currentParticleMaterial = emitter.material;
-		currentParticleBlendMode = emitter.__getRenderBlendMode();
+		currentParticleMaterial = batch.material;
+		currentParticleBlendMode = batch.__getRenderBlendMode();
 		currentParticleBatchMode = mode;
 		currentParticleTexture = texture;
 		currentParticleArrayFamily = family != null ? family : resolveParticleArrayFamily(texture, null);
@@ -1684,11 +1684,11 @@ class BatchProcessor
 		telemetryBeginParticleBatch();
 	}
 
-	private function resolveParticleBatchSelectorOffset(emitter:ParticleEmitter, incomingMode:TextureBatchMode, incomingTexture:Texture, incomingTextures:Array<Texture>,
+	private function resolveParticleBatchSelectorOffset(batch:ParticleBatch, incomingMode:TextureBatchMode, incomingTexture:Texture, incomingTextures:Array<Texture>,
 			incomingFamily:TextureArrayFamily, incomingPrimaryLayer:Int, context:RenderContext):Int
 	{
-		if (currentParticleBlendMode != emitter.__getRenderBlendMode()) return -1;
-		if (currentParticleMaterial == null || !currentParticleMaterial.canShareBatchMaterialWith(emitter.material)) return -1;
+		if (currentParticleBlendMode != batch.__getRenderBlendMode()) return -1;
+		if (currentParticleMaterial == null || !currentParticleMaterial.canShareBatchMaterialWith(batch.material)) return -1;
 
 		switch (currentParticleBatchMode)
 		{
@@ -1708,7 +1708,7 @@ class BatchProcessor
 					return 0;
 				}
 
-				if (!supportsAutomaticTextureBatching(currentParticleMaterial, emitter.material))
+				if (!supportsAutomaticTextureBatching(currentParticleMaterial, batch.material))
 				{
 					return -1;
 				}
@@ -1826,11 +1826,11 @@ class BatchProcessor
 
 	private function ensureParticleInstanceCapacity(requiredInstances:Int):Void
 	{
-		var requiredFloats = requiredInstances * ParticleEmitter.INSTANCE_FLOATS;
+		var requiredFloats = requiredInstances * ParticleBatch.INSTANCE_FLOATS;
 		if (requiredFloats <= particleInstances.length) return;
 
 		var expanded = new Float32Array(expandCapacity(particleInstances.length, requiredFloats));
-		for (index in 0...(particleInstanceCount * ParticleEmitter.INSTANCE_FLOATS))
+		for (index in 0...(particleInstanceCount * ParticleBatch.INSTANCE_FLOATS))
 		{
 			expanded[index] = particleInstances[index];
 		}

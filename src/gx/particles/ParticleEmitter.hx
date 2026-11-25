@@ -2,20 +2,11 @@ package gx.particles;
 
 import gx.motion.IAdvanceable;
 import gx.display.BlendMode;
-import gx.display.Image;
-import gx.display.MeshBatch;
-import gx.math.Matrix;
-import gx.math.Rectangle;
 import gx.particles._internal.Particle;
-import gx.particles._internal.ParticleVariantLayout;
-import gx.rendering.RenderContext;
-import gx.rendering.TextureBatchMode;
-import gx.rendering.VertexData;
 import gx.textures.Texture;
-import gx.textures.TextureArrayFamily;
 
 /**
- * Lightweight particle emitter rendered through a {@link MeshBatch}.
+ * Lightweight particle emitter: a {@link ParticleBatch} that moves its own particles.
  *
  * A particle can change over its life: its alpha fades from `alphaStart` to `alphaEnd` along `fadeCurve` (after an
  * optional `fadeIn`), its colour turns from the colour it was born with to `endColor` (`colorOverLife`), and its size
@@ -25,17 +16,13 @@ import gx.textures.TextureArrayFamily;
  * turned anywhere round unless given a range (`rotationMin`, `rotationMax`), or pointing along their travel
  * (`alignToVelocity`).
  */
-class ParticleEmitter extends MeshBatch implements IAdvanceable
+class ParticleEmitter extends ParticleBatch implements IAdvanceable
 {
-	@:allow(gx.rendering.BatchProcessor)
-	@:allow(gx._internal.lime.rendering.GLRenderContext)
-	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
-	private static inline var INSTANCE_FLOATS:Int = 20;
+	/** The longest step of a prewarm, in seconds. */
+	private static inline var PREWARM_STEP:Float = 1.0 / 30.0;
 
 	/** Whether emitted particles randomize across the configured texture variants. */
 	public var randomizeTextureVariants:Bool = true;
-	/** Read-only list of configured texture variants. */
-	public var textureVariants(get, never):Array<Texture>;
 	/** Starting alpha applied to newly emitted particles. */
 	public var alphaStart:Float = 1.0;
 	/** The alpha a particle has faded to when its life ends. */
@@ -58,8 +45,6 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var scaleVelocityMax:Float = 0.4125;
 	/** Where in the emission area particles start: anywhere in the rectangle, in the ellipse it bounds, or on that ellipse's edge. */
 	public var emissionShape:ParticleEmissionShape = ParticleEmissionShape.RECTANGLE;
-	/** Selects whether the emitter uses instanced or ordinary mesh batching. */
-	public var drawMode(get, set):ParticleEmitterDrawMode;
 	/** Emitter direction in radians. */
 	public var angle:Float = -Math.PI * 0.5;
 	/** Per-second drag factor applied to velocity. */
@@ -93,8 +78,6 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var lifeMax:Float = 0.8;
 	/** Minimum particle lifetime in seconds. */
 	public var lifeMin:Float = 0.3;
-	/** Maximum live particles supported by the system. */
-	public var maxParticles(default, null):Int;
 	/** Maximum initial particle scale. */
 	public var scaleMax:Float = 0.42;
 	/** Minimum initial particle scale. */
@@ -115,19 +98,9 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	public var spread:Float = Math.PI * 0.35;
 
 	private var emissionAccumulator:Float = 0.0;
-	private var _drawMode:ParticleEmitterDrawMode = ParticleEmitterDrawMode.AUTO;
-	private var geometryDirty:Bool = false;
-	private var helperImage:Image;
 	private var nextTextureVariantIndex:Int = 0;
 	private var particleCount:Int = 0;
-	private var preparedParticleIndexCount:Int = 0;
 	private var particles:Array<Particle>;
-	private var textureVariantList:Array<Texture>;
-	private var texturePivotX:Float;
-	private var texturePivotY:Float;
-	private var variantArrayCompatible:Bool = false;
-	private var variantArrayFamily:TextureArrayFamily;
-	private var variantLayouts:Array<ParticleVariantLayout>;
 
 	/**
 	 * Creates a new particle emitter.
@@ -137,44 +110,25 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	 */
 	public function new(texture:Texture, maxParticles:Int = 256)
 	{
-		super();
-		this.maxParticles = maxParticles > 0 ? maxParticles : 256;
+		super(texture, maxParticles);
 		particles = [];
 		particles.resize(this.maxParticles);
 		for (index in 0...this.maxParticles)
 		{
 			particles[index] = new Particle();
 		}
-		helperImage = new Image(texture);
-		textureVariantList = [texture];
-		variantLayouts = [];
-		texturePivotX = texture.frameWidth * 0.5;
-		texturePivotY = texture.frameHeight * 0.5;
-		interactive = false;
 		blendMode = BlendMode.ADD;
-		material.texture = texture;
-		rebuildVariantLayouts();
-	}
-
-	/** @inheritDoc */
-	public override function dispose():Void
-	{
-		if (helperImage != null)
-		{
-			helperImage.dispose();
-			helperImage = null;
-		}
-		super.dispose();
 	}
 
 	/** @inheritDoc */
 	public function advanceTime(time:Float):Void
 	{
-		if (time <= 0.0)
-		{
-			return;
-		}
+		if (time > 0.0 && simulate(time)) refreshGeometry();
+	}
 
+	/** Emits and moves particles for `time` seconds. Returns whether there were any to move. */
+	private function simulate(time:Float):Bool
+	{
 		if (isEmitting && emissionRate > 0.0 && particleCount < maxParticles)
 		{
 			emissionAccumulator += time * emissionRate;
@@ -227,10 +181,7 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 			index--;
 		}
 
-		if (changed)
-		{
-			refreshGeometry();
-		}
+		return changed;
 	}
 
 	/** Removes all live particles immediately. */
@@ -238,35 +189,30 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 	{
 		if (particleCount == 0)
 		{
-			if (vertexData.numVertices > 0)
-			{
-				if (shouldUseInstancedPathForCurrentRuntime()) markGeometryDirty();
-				else clear();
-			}
+			if (vertexData.numVertices > 0) clearGeometry();
 			return;
 		}
 
 		particleCount = 0;
 		emissionAccumulator = 0.0;
-		if (shouldUseInstancedPathForCurrentRuntime()) markGeometryDirty();
-		else clear();
+		clearGeometry();
 	}
 
 	/**
 	 * Starts continuous emission.
 	 *
-	 * @param prewarmSeconds Optional amount of simulated time to prewarm immediately.
+	 * @param prewarmSeconds Optional amount of time to simulate immediately, so the effect looks as if it had already been running.
 	 */
 	public function start(prewarmSeconds:Float = 0.0):Void
 	{
 		isEmitting = true;
 		if (prewarmSeconds > 0.0 && emissionRate > 0.0)
 		{
-			emissionAccumulator += prewarmSeconds * emissionRate;
-			while (emissionAccumulator >= 1.0 && particleCount < maxParticles)
+			var left = prewarmSeconds;
+			while (left > 0.0)
 			{
-				emitConfiguredParticle();
-				emissionAccumulator -= 1.0;
+				simulate(left < PREWARM_STEP ? left : PREWARM_STEP);
+				left -= PREWARM_STEP;
 			}
 			refreshGeometry();
 		}
@@ -284,50 +230,18 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		if (clearExistingParticles) clearParticles();
 	}
 
-	/** Adds another texture variant for emitted particles. */
-	public function addTextureVariant(texture:Texture):Void
+	/** @inheritDoc */
+	public override function clearTextureVariants():Void
 	{
-		if (texture == null) return;
-		textureVariantList.push(texture);
-		rebuildVariantLayouts();
-		if (particleCount > 0) refreshGeometry();
+		nextTextureVariantIndex = 0;
+		super.clearTextureVariants();
 	}
 
-	/** Clears all extra texture variants, keeping the primary texture. */
-	public function clearTextureVariants():Void
+	/** @inheritDoc */
+	public override function setTextureVariants(textures:Array<Texture>):Void
 	{
-		var primary = textureVariantList.length > 0 ? textureVariantList[0] : material.texture;
-		textureVariantList.resize(0);
 		nextTextureVariantIndex = 0;
-		if (primary == null) return;
-		// Through the texture setter: a variant rebuild can leave the material with no texture or another variant's,
-		// and the helper image with another variant's size and pivot.
-		this.texture = primary;
-	}
-
-	/** Replaces the full texture variant list. */
-	public function setTextureVariants(textures:Array<Texture>):Void
-	{
-		textureVariantList.resize(0);
-		if (textures != null)
-		{
-			for (texture in textures)
-			{
-				if (texture != null) textureVariantList.push(texture);
-			}
-		}
-
-		if (textureVariantList.length == 0 && material.texture != null)
-		{
-			textureVariantList.push(material.texture);
-		}
-		if (textureVariantList.length == 0)
-		{
-			return;
-		}
-
-		nextTextureVariantIndex = 0;
-		this.texture = textureVariantList[0];
+		super.setTextureVariants(textures);
 	}
 
 	/**
@@ -426,164 +340,30 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		particleCount++;
 	}
 
-	private function rebuildBatch():Void
+	/** What the batch draws is worked out as it is drawn: a particle's fade, colour and size follow from its age. */
+	override private function updateQuads():Void
 	{
-		if (particleCount == 0)
+		var quads = quads;
+		quads.count = particleCount;
+		for (index in 0...particleCount)
 		{
-			clear();
-			geometryDirty = false;
-			return;
-		}
-
-		if (textureVariantList.length > 1)
-		{
-			rebuildVariantBatch();
-			geometryDirty = false;
-			return;
-		}
-
-		var template = helperImage.vertexData.rawData;
-		var targetVertices = vertexData;
-		var rawVertices = ensureParticleVertexCapacity(particleCount);
-		ensureParticleIndexCapacity(particleCount);
-
-		for (particleIndex in 0...particleCount)
-		{
-			var particle = particles[particleIndex];
-			var drawAlpha = alphaOf(particle);
+			var particle = particles[index];
 			var color = colorOf(particle);
-			// Straight colour, as on the variant path: the material premultiplies vertex colour when the batch is
-			// built. (The instanced path writes straight to the GPU, so it premultiplies itself.)
-			var red = ((color >> 16) & 0xFF) / 255.0;
-			var green = ((color >> 8) & 0xFF) / 255.0;
-			var blue = (color & 0xFF) / 255.0;
-			var drawScale = scaleOf(particle);
-			var cos = Math.cos(particle.rotation) * drawScale;
-			var sin = Math.sin(particle.rotation) * drawScale;
-			var a = cos;
-			var b = sin;
-			var c = -sin;
-			var d = cos;
-			var tx = particle.x - texturePivotX * a - texturePivotY * c;
-			var ty = particle.y - texturePivotX * b - texturePivotY * d;
-			var vertexOffset = particleIndex * 4 * VertexData.ELEMENTS_PER_VERTEX;
-
-			writeParticleVertex(rawVertices, vertexOffset, template, 0, a, b, c, d, tx, ty, red, green, blue, drawAlpha);
-			writeParticleVertex(rawVertices, vertexOffset + VertexData.ELEMENTS_PER_VERTEX, template, VertexData.ELEMENTS_PER_VERTEX, a, b, c, d, tx, ty, red, green,
-				blue, drawAlpha);
-			writeParticleVertex(rawVertices, vertexOffset + VertexData.ELEMENTS_PER_VERTEX * 2, template, VertexData.ELEMENTS_PER_VERTEX * 2, a, b, c, d, tx, ty, red,
-				green, blue, drawAlpha);
-			writeParticleVertex(rawVertices, vertexOffset + VertexData.ELEMENTS_PER_VERTEX * 3, template, VertexData.ELEMENTS_PER_VERTEX * 3, a, b, c, d, tx, ty, red,
-				green, blue, drawAlpha);
+			quads.x[index] = particle.x;
+			quads.y[index] = particle.y;
+			quads.rotation[index] = particle.rotation;
+			quads.scaleX[index] = quads.scaleY[index] = scaleOf(particle);
+			quads.red[index] = ((color >> 16) & 0xFF) / 255.0;
+			quads.green[index] = ((color >> 8) & 0xFF) / 255.0;
+			quads.blue[index] = (color & 0xFF) / 255.0;
+			quads.alpha[index] = alphaOf(particle);
+			quads.frame[index] = particle.textureIndex;
 		}
-
-		targetVertices.setNumVertices(particleCount * 4);
-		setVertexDataChanged();
-		geometryDirty = false;
 	}
 
-	private function rebuildVariantBatch():Void
+	override private function get_numParticles():Int
 	{
-		clear();
-		syncHelperMaterial();
-		// The first addMeshAt after clear() adopts the mesh's blend mode; give the helper the emitter's own.
-		helperImage.blendMode = blendMode;
-
-		for (particleIndex in 0...particleCount)
-		{
-			var particle = particles[particleIndex];
-			var drawAlpha = alphaOf(particle);
-			var texture = getTextureVariant(particle.textureIndex);
-			if (texture == null) continue;
-
-			helperImage.texture = texture;
-			texturePivotX = texture.frameWidth * 0.5;
-			texturePivotY = texture.frameHeight * 0.5;
-			helperImage.pivotX = texturePivotX;
-			helperImage.pivotY = texturePivotY;
-			helperImage.x = particle.x;
-			helperImage.y = particle.y;
-			helperImage.rotation = particle.rotation;
-			var drawScale = scaleOf(particle);
-			helperImage.scaleX = drawScale;
-			helperImage.scaleY = drawScale;
-			helperImage.color = colorOf(particle);
-			helperImage.alpha = 1.0;
-			addMeshAt(helperImage, -1, -1, null, drawAlpha);
-		}
-
-		geometryDirty = false;
-	}
-
-	private function ensureParticleVertexCapacity(particleCount:Int):lime.utils.Float32Array
-	{
-		var requiredVertices = particleCount * 4;
-		if (vertexData.numVertices != requiredVertices)
-		{
-			vertexData.setNumVertices(requiredVertices);
-		}
-
-		return vertexData.rawData;
-	}
-
-	private function ensureParticleIndexCapacity(particleCount:Int):lime.utils.UInt16Array
-	{
-		var requiredIndices = particleCount * 6;
-		if (indexData.numIndices != requiredIndices)
-		{
-			indexData.setNumIndices(requiredIndices);
-		}
-
-		if (preparedParticleIndexCount < particleCount)
-		{
-			var rawIndices = indexData.rawData;
-			var vertexID = preparedParticleIndexCount * 4;
-			var indexOffset = preparedParticleIndexCount * 6;
-			for (_ in preparedParticleIndexCount...particleCount)
-			{
-				rawIndices[indexOffset] = vertexID;
-				rawIndices[indexOffset + 1] = vertexID + 1;
-				rawIndices[indexOffset + 2] = vertexID + 2;
-				rawIndices[indexOffset + 3] = vertexID;
-				rawIndices[indexOffset + 4] = vertexID + 2;
-				rawIndices[indexOffset + 5] = vertexID + 3;
-				vertexID += 4;
-				indexOffset += 6;
-			}
-			preparedParticleIndexCount = particleCount;
-		}
-
-		return indexData.rawData;
-	}
-
-	private inline function writeParticleVertex(target:lime.utils.Float32Array, targetOffset:Int, template:lime.utils.Float32Array, templateOffset:Int, a:Float, b:Float,
-			c:Float, d:Float, tx:Float, ty:Float, red:Float, green:Float, blue:Float, alpha:Float):Void
-	{
-		var localX = template[templateOffset];
-		var localY = template[templateOffset + 1];
-
-		target[targetOffset] = a * localX + c * localY + tx;
-		target[targetOffset + 1] = b * localX + d * localY + ty;
-		target[targetOffset + 2] = template[templateOffset + 2];
-		target[targetOffset + 3] = template[templateOffset + 3];
-		target[targetOffset + 4] = red;
-		target[targetOffset + 5] = green;
-		target[targetOffset + 6] = blue;
-		target[targetOffset + 7] = alpha;
-	}
-
-	private inline function getTextureVariant(index:Int):Texture
-	{
-		if (textureVariantList.length == 0) return material.texture;
-		if (index < 0 || index >= textureVariantList.length) return textureVariantList[0];
-		return textureVariantList[index];
-	}
-
-	private inline function getVariantLayout(index:Int):ParticleVariantLayout
-	{
-		if (variantLayouts.length == 0) return null;
-		if (index < 0 || index >= variantLayouts.length) return variantLayouts[0];
-		return variantLayouts[index];
+		return particleCount;
 	}
 
 	private inline function resolveTextureVariantIndex():Int
@@ -594,259 +374,5 @@ class ParticleEmitter extends MeshBatch implements IAdvanceable
 		var index = nextTextureVariantIndex;
 		nextTextureVariantIndex = (nextTextureVariantIndex + 1) % textureVariantList.length;
 		return index;
-	}
-
-	private function syncHelperMaterial():Void
-	{
-		if (material == null) return;
-		if (helperImage.material == null || !helperImage.material.hasSameMaterialType(material))
-		{
-			helperImage.material = material.clone();
-		}
-		else
-		{
-			helperImage.material.copyFrom(material);
-		}
-	}
-
-	private function get_textureVariants():Array<Texture>
-	{
-		return textureVariantList;
-	}
-
-	private inline function get_drawMode():ParticleEmitterDrawMode
-	{
-		return _drawMode;
-	}
-
-	private function set_drawMode(value:ParticleEmitterDrawMode):ParticleEmitterDrawMode
-	{
-		var resolved = ParticleEmitterDrawMode.normalize(value);
-		if (_drawMode == resolved) return resolved;
-		_drawMode = resolved;
-		if (particleCount > 0) refreshGeometry();
-		return resolved;
-	}
-
-	override private function set_texture(value:Texture):Texture
-	{
-		var result = super.set_texture(value);
-		if (textureVariantList.length == 0) textureVariantList.push(value);
-		else textureVariantList[0] = value;
-		helperImage.texture = value;
-		texturePivotX = value.frameWidth * 0.5;
-		texturePivotY = value.frameHeight * 0.5;
-		rebuildVariantLayouts();
-		if (particleCount > 0) refreshGeometry();
-		return result;
-	}
-
-	private inline function refreshGeometry():Void
-	{
-		if (shouldUseInstancedPathForCurrentRuntime()) markGeometryDirty();
-		else rebuildBatch();
-	}
-
-	private inline function shouldUseInstancedPathForCurrentRuntime():Bool
-	{
-		var resolvedDrawMode = ParticleEmitterDrawMode.normalize(_drawMode);
-		if (resolvedDrawMode == ParticleEmitterDrawMode.BATCHED) return false;
-
-		var activeRuntime = runtime;
-		if (activeRuntime == null || !activeRuntime.supportsParticleInstancing()) return false;
-		if (material == null || !material.supportsSingleFastPath()) return false;
-		if (textureVariantList.length <= 1) return true;
-		if (variantArrayCompatible && activeRuntime.supportsTextureArrays()) return true;
-		return textureVariantList.length <= activeRuntime.getMaxBatchTextureSlots();
-	}
-
-	private inline function resolveInstancedBatchMode(context:RenderContext):Null<TextureBatchMode>
-	{
-		var resolvedDrawMode = ParticleEmitterDrawMode.normalize(_drawMode);
-		if (resolvedDrawMode == ParticleEmitterDrawMode.BATCHED) return null;
-		if (context == null || !context.supportsParticleInstancing()) return null;
-		if (material == null || !material.supportsSingleFastPath()) return null;
-		if (textureVariantList.length <= 1) return TextureBatchMode.SINGLE;
-		if (variantArrayCompatible && context.supportsTextureArrays()) return TextureBatchMode.TEXTURE_ARRAY;
-		return textureVariantList.length <= context.getMaxBatchTextureSlots() ? TextureBatchMode.MULTI_SAMPLER : null;
-	}
-
-	private inline function markGeometryDirty():Void
-	{
-		geometryDirty = true;
-		setVertexDataChanged();
-	}
-
-	private function rebuildVariantLayouts():Void
-	{
-		variantLayouts.resize(0);
-		variantArrayCompatible = textureVariantList.length <= 1;
-		variantArrayFamily = null;
-
-		for (texture in textureVariantList)
-		{
-			var layout = new ParticleVariantLayout(texture);
-			variantLayouts.push(layout);
-
-			var family = texture.data != null ? texture.data.arrayFamily : null;
-			if (variantArrayFamily == null && family != null)
-			{
-				variantArrayFamily = family;
-			}
-
-			if (textureVariantList.length > 1)
-			{
-				if (family == null || layout.arrayLayer < 0 || variantArrayFamily != family)
-				{
-					variantArrayCompatible = false;
-				}
-			}
-		}
-
-		if (textureVariantList.length > 1 && !variantArrayCompatible)
-		{
-			variantArrayFamily = null;
-		}
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __getActiveParticleCount():Int
-	{
-		return particleCount;
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __getInstancedPrimaryTexture():Texture
-	{
-		return getTextureVariant(0);
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __getInstancedTextures():Array<Texture>
-	{
-		return textureVariantList;
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __getInstancedArrayFamily():TextureArrayFamily
-	{
-		return textureVariantList.length > 1 ? variantArrayFamily : (__getInstancedPrimaryTexture() != null && __getInstancedPrimaryTexture().data != null
-			? __getInstancedPrimaryTexture().data.arrayFamily
-			: null);
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __getInstancedPrimaryArrayLayer():Int
-	{
-		var texture = __getInstancedPrimaryTexture();
-		return texture != null && texture.data != null ? texture.data.arrayFamilyLayer : -1;
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private function __getInstancedBatchMode(context:RenderContext):Null<TextureBatchMode>
-	{
-		return resolveInstancedBatchMode(context);
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private inline function __usesInstancedDrawPath(context:RenderContext):Bool
-	{
-		return resolveInstancedBatchMode(context) != null;
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private function __ensureCpuGeometry():Void
-	{
-		if (geometryDirty) rebuildBatch();
-	}
-
-	/**
-	 * The instanced path only marks the CPU geometry stale, but bounds (used by filters, clipping and hit tests) are
-	 * measured from it.
-	 */
-	override private function getMeshBounds():Rectangle
-	{
-		__ensureCpuGeometry();
-		return super.getMeshBounds();
-	}
-
-	/** A non-batchable emitter is drawn from its CPU geometry as is. */
-	override private function __prepareStandaloneDraw():Void
-	{
-		__ensureCpuGeometry();
-	}
-
-	@:allow(gx.rendering.BatchProcessor)
-	private function __writeInstanceData(target:lime.utils.Float32Array, startInstance:Int, transform:Matrix, alpha:Float, selectorOffset:Int = 0):Int
-	{
-		if (target == null || particleCount == 0 || transform == null) return 0;
-
-		var targetOffset = startInstance * INSTANCE_FLOATS;
-		var parentA = transform.a;
-		var parentB = transform.b;
-		var parentC = transform.c;
-		var parentD = transform.d;
-		var parentTx = transform.tx;
-		var parentTy = transform.ty;
-		var parentAlpha = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
-		var premultiplyVertexColor = material != null && material.usesPremultipliedVertexColor();
-		var written = 0;
-
-		for (particleIndex in 0...particleCount)
-		{
-			var particle = particles[particleIndex];
-			var layout = getVariantLayout(particle.textureIndex);
-			if (layout == null) continue;
-
-			var drawAlpha = alphaOf(particle) * parentAlpha;
-			var drawScale = scaleOf(particle);
-			var cos = Math.cos(particle.rotation) * drawScale;
-			var sin = Math.sin(particle.rotation) * drawScale;
-			var localA = cos;
-			var localB = sin;
-			var localC = -sin;
-			var localD = cos;
-			var worldA = parentA * localA + parentC * localB;
-			var worldB = parentB * localA + parentD * localB;
-			var worldC = parentA * localC + parentC * localD;
-			var worldD = parentB * localC + parentD * localD;
-			var worldTx = parentA * particle.x + parentC * particle.y + parentTx;
-			var worldTy = parentB * particle.x + parentD * particle.y + parentTy;
-			var color = colorOf(particle);
-			var red = ((color >> 16) & 0xFF) / 255.0;
-			var green = ((color >> 8) & 0xFF) / 255.0;
-			var blue = (color & 0xFF) / 255.0;
-			if (premultiplyVertexColor)
-			{
-				red *= drawAlpha;
-				green *= drawAlpha;
-				blue *= drawAlpha;
-			}
-
-			target[targetOffset] = worldA;
-			target[targetOffset + 1] = worldB;
-			target[targetOffset + 2] = worldC;
-			target[targetOffset + 3] = worldD;
-			target[targetOffset + 4] = worldTx;
-			target[targetOffset + 5] = worldTy;
-			target[targetOffset + 6] = particle.textureIndex + selectorOffset;
-			target[targetOffset + 7] = layout.arrayLayer >= 0 ? layout.arrayLayer : 0.0;
-			target[targetOffset + 8] = layout.localX;
-			target[targetOffset + 9] = layout.localY;
-			target[targetOffset + 10] = layout.localWidth;
-			target[targetOffset + 11] = layout.localHeight;
-			target[targetOffset + 12] = layout.u;
-			target[targetOffset + 13] = layout.v;
-			target[targetOffset + 14] = layout.du;
-			target[targetOffset + 15] = layout.dv;
-			target[targetOffset + 16] = red;
-			target[targetOffset + 17] = green;
-			target[targetOffset + 18] = blue;
-			target[targetOffset + 19] = drawAlpha;
-			targetOffset += INSTANCE_FLOATS;
-			written++;
-		}
-
-		return written;
 	}
 }

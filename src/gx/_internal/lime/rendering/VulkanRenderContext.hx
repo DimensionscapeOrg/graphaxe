@@ -55,7 +55,7 @@ import gx.filters.FXAAFilter;
 import gx.gpu.GPUBackend;
 import gx.math.Matrix;
 import gx.math.Rectangle;
-import gx.particles.ParticleEmitter;
+import gx.particles.ParticleBatch;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.GraphicsProfile;
 import gx.rendering.Material;
@@ -145,7 +145,7 @@ class VulkanRenderContext implements RenderContext
 	private static inline var MAX_PARTICLE_FALLBACK_QUADS:Int = 16384;
 	private static inline var QUAD_VERTEX_STRIDE_BYTES:Int = FLOATS_PER_QUAD_VERTEX * 4;
 	private static inline var MULTI_SAMPLER_VERTEX_STRIDE_BYTES:Int = FLOATS_PER_MULTI_SAMPLER_VERTEX * 4;
-	private static inline var PARTICLE_INSTANCE_STRIDE_BYTES:Int = ParticleEmitter.INSTANCE_FLOATS * 4;
+	private static inline var PARTICLE_INSTANCE_STRIDE_BYTES:Int = ParticleBatch.INSTANCE_FLOATS * 4;
 	private static inline var PARTICLE_PUSH_CONSTANT_BYTES:Int = 96;
 	private static inline var PARTICLE_UNIT_VERTEX_STRIDE_BYTES:Int = 4 * 4;
 	private static inline var PARTICLE_UNIT_VERTEX_BUFFER_BYTES:Int = PARTICLE_UNIT_VERTEX_STRIDE_BYTES * 4;
@@ -2102,7 +2102,7 @@ class VulkanRenderContext implements RenderContext
 		var chunkCount = 0;
 		for (instanceIndex in 0...instanceCount)
 		{
-			var instanceOffset = instanceIndex * ParticleEmitter.INSTANCE_FLOATS;
+			var instanceOffset = instanceIndex * ParticleBatch.INSTANCE_FLOATS;
 			writeParticleFallbackQuad(instanceData, instanceOffset, chunkCount);
 			var layer = resolveTextureArrayLayerSelector(null, 0, 0, family != null ? family.layerCount : 1);
 			layer = Std.int(instanceData[instanceOffset + 7] + 0.5);
@@ -2136,7 +2136,7 @@ class VulkanRenderContext implements RenderContext
 		var chunkCount = 0;
 		for (instanceIndex in 0...instanceCount)
 		{
-			var instanceOffset = instanceIndex * ParticleEmitter.INSTANCE_FLOATS;
+			var instanceOffset = instanceIndex * ParticleBatch.INSTANCE_FLOATS;
 			if (selectorFilter >= 0 && Std.int(instanceData[instanceOffset + 6]) != selectorFilter)
 			{
 				continue;
@@ -8242,7 +8242,7 @@ class VulkanRenderContext implements RenderContext
 
 	private function uploadParticleInstanceData(instanceData:Float32Array, instanceCount:Int):Int
 	{
-		var floatCount = instanceCount * ParticleEmitter.INSTANCE_FLOATS;
+		var floatCount = instanceCount * ParticleBatch.INSTANCE_FLOATS;
 		var byteCount = floatCount * 4;
 		var bytes = Bytes.alloc(byteCount);
 		for (index in 0...floatCount)
