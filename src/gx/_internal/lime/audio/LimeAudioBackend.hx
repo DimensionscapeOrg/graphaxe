@@ -128,7 +128,12 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			#end
 		}
 		var buffer:AudioBuffer = cast data.nativeData;
-		if (buffer != null) buffer.dispose();
+		if (buffer == null) return;
+		buffer.dispose();
+		#if (js && html5)
+		// Lime's cache holds on to a disposed sound until it is loaded again, and on the web with its samples
+		buffer.data = null;
+		#end
 	}
 
 	public function prepareDeviceRecovery():Void

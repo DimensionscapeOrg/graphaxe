@@ -94,6 +94,11 @@ Use `evict(...)` when you want to remove one resident asset manually and it is n
 This is a lower-level tool than bundle release. Most app flow should be designed around bundle
 boundaries first, and only reach for manual eviction when one-off residency control genuinely helps.
 
+Either way, what is evicted is freed, and loading it again reads its file again. On the web that asks the
+browser, which is quick when the server lets it keep a copy. The exception there is an asset packaged with
+`AssetRule.embed(...)`: a web build loads those before the app starts and keeps them. Use `copy(...)` for art that
+should come and go.
+
 ## The Most Useful Mental Model
 
 Think of the calls like this:

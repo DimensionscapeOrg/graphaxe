@@ -6,6 +6,13 @@
 -lib utest
 -D graphaxe_generated_project_runtime
 -D html5
+# What Lime's tools define for a web build. Without `tools`, Lime's `Assets` finds nothing.
+-D tools
+-D web
+-D lime-webgl
+-D lime-canvas
+-D lime-dom
+-D lime-howlerjs
 -main RuntimeTestMain
 -js bin/test/runtime-tests.js
 --cmd node tests/run-browser.js bin/test/runtime-tests.js

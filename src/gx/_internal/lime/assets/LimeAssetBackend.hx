@@ -16,6 +16,13 @@ import gx.display.BitmapData;
 import gx.errors.AssetError;
 import gx.textures.Texture;
 
+/**
+ * Loads assets through Lime.
+ *
+ * Images are loaded past Lime's own cache. It would keep each one it ever loaded, at about three times its size in pixels,
+ * whatever the asset manager evicted: more and more as a player crosses a large world. What is kept is the asset manager's
+ * to say.
+ */
 class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBackend
 {
 	public function new() {}
@@ -59,7 +66,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 
 		if (isLimeAsset(path, AssetType.IMAGE))
 		{
-			Assets.loadImage(path).onComplete(function(image)
+			Assets.loadImage(path, false).onComplete(function(image)
 			{
 				var data = image != null ? BitmapData.fromImage(image, false) : null;
 				if (data != null) onComplete(data);
@@ -145,7 +152,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 
 		if (isLimeAsset(path, AssetType.IMAGE))
 		{
-			Assets.loadImage(path).onComplete(function(image)
+			Assets.loadImage(path, false).onComplete(function(image)
 			{
 				try
 				{
