@@ -8,6 +8,7 @@ import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Point;
 import gx.math.Rectangle;
+import gx.rendering._internal.FloatPointer;
 import gx.rendering.BatchProcessor;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.Projection3D;
@@ -1071,8 +1072,10 @@ class TileMap extends DisplayObject
 
 	private function transformPacket(packet:TileRenderPacket, transform:Matrix, alpha:Float, tintRed:Float, tintGreen:Float, tintBlue:Float):Void
 	{
-		var source = packet.localVertices;
-		var target = packet.transformedVertices;
+		if (packet.vertexCount == 0) return;
+		var source = new FloatPointer(packet.localVertices);
+		var target = new FloatPointer(packet.transformedVertices);
+		var a = transform.a, b = transform.b, c = transform.c, d = transform.d, tx = transform.tx, ty = transform.ty;
 		var floatCount = packet.vertexCount * VertexData.ELEMENTS_PER_VERTEX;
 		var offset = 0;
 
@@ -1082,8 +1085,8 @@ class TileMap extends DisplayObject
 			var localY = source[offset + 1];
 			var vertexAlpha = source[offset + 7] * alpha;
 
-			target[offset] = transform.a * localX + transform.c * localY + transform.tx;
-			target[offset + 1] = transform.b * localX + transform.d * localY + transform.ty;
+			target[offset] = a * localX + c * localY + tx;
+			target[offset + 1] = b * localX + d * localY + ty;
 			target[offset + 2] = source[offset + 2];
 			target[offset + 3] = source[offset + 3];
 			target[offset + 4] = source[offset + 4] * tintRed * vertexAlpha;

@@ -8,6 +8,8 @@ import gx.particles._internal.ParticleVariantLayout;
 import gx.rendering.RenderContext;
 import gx.rendering.TextureBatchMode;
 import gx.rendering.VertexData;
+import gx.rendering._internal.FloatPointer;
+import gx.rendering._internal.IndexPointer;
 import gx.textures.Texture;
 import gx.textures.TextureArrayFamily;
 import lime.utils.Float32Array;
@@ -225,8 +227,9 @@ class ParticleBatch extends MeshBatch
 		preparedParticleIndexCount = count;
 	}
 
-	private static function writeQuadIndices(target:UInt16Array, first:Int, end:Int):Void
+	private static function writeQuadIndices(indices:UInt16Array, first:Int, end:Int):Void
 	{
+		var target = new IndexPointer(indices);
 		var vertexID = first * 4;
 		var offset = first * 6;
 		for (_ in first...end)
@@ -243,8 +246,9 @@ class ParticleBatch extends MeshBatch
 	}
 
 	/** Writes the corners of particles `first` to `end` as vertices, from quad `targetQuad`. */
-	private function writeQuads(target:Float32Array, targetQuad:Int, first:Int, end:Int):Void
+	private function writeQuads(vertices:Float32Array, targetQuad:Int, first:Int, end:Int):Void
 	{
+		var target = new FloatPointer(vertices);
 		var layouts = variantLayouts;
 		var offset = targetQuad * 4 * VertexData.ELEMENTS_PER_VERTEX;
 		var xs = quads.x, ys = quads.y, rotations = quads.rotation, scaleXs = quads.scaleX, scaleYs = quads.scaleY;
@@ -275,7 +279,7 @@ class ParticleBatch extends MeshBatch
 		}
 	}
 
-	private static inline function writeVertex(target:Float32Array, offset:Int, x:Float, y:Float, u:Float, v:Float, red:Float, green:Float, blue:Float,
+	private static inline function writeVertex(target:FloatPointer, offset:Int, x:Float, y:Float, u:Float, v:Float, red:Float, green:Float, blue:Float,
 			alpha:Float):Void
 	{
 		target[offset] = x;
@@ -499,12 +503,7 @@ class ParticleBatch extends MeshBatch
 		var xs = quads.x, ys = quads.y, rotations = quads.rotation, scaleXs = quads.scaleX, scaleYs = quads.scaleY;
 		var reds = quads.red, greens = quads.green, blues = quads.blue, alphas = quads.alpha, frames = quads.frame;
 		var offset = startInstance * INSTANCE_FLOATS;
-		#if cpp
-		// Lime's array finds its bytes again for every number written: a pointer takes two thirds of the time
-		var out:cpp.Pointer<cpp.Float32> = cpp.Pointer.arrayElem(target.buffer.getData(), target.byteOffset).reinterpret();
-		#else
-		var out = target;
-		#end
+		var out = new FloatPointer(target);
 		var parentA = transform.a;
 		var parentB = transform.b;
 		var parentC = transform.c;

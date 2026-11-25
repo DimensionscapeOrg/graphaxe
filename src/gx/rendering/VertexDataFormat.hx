@@ -59,13 +59,13 @@ class VertexDataFormat
 	/** @return Whether this is the standard shared layout. */
 	public function isStandard():Bool
 	{
-		return signature == STANDARD.signature;
+		return this == STANDARD || signature == STANDARD.signature;
 	}
 
 	/** @return `true` when both formats describe the same layout. */
 	public function matches(other:VertexDataFormat):Bool
 	{
-		return other != null && signature == other.signature;
+		return other == this || (other != null && signature == other.signature);
 	}
 
 	/** @return Required attribute descriptor or throws when missing. */

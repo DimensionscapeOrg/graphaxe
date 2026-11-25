@@ -1,5 +1,7 @@
 package gx.rendering;
 
+import gx.rendering._internal.FloatPointer;
+import gx.rendering._internal.IndexPointer;
 import lime.utils.Float32Array;
 import lime.utils.UInt16Array;
 import gx.errors.ArgumentError;
@@ -196,9 +198,12 @@ class Material
 	 */
 	public function copyIndexDataToRaw(source:IndexData, target:UInt16Array, targetIndexID:Int, vertexOffset:Int):Void
 	{
-		for (indexID in 0...source.numIndices)
+		var count = source.numIndices;
+		if (count == 0) return;
+		var from = new IndexPointer(source.rawData), to = new IndexPointer(target);
+		for (indexID in 0...count)
 		{
-			target[targetIndexID + indexID] = source.rawData[indexID] + vertexOffset;
+			to[targetIndexID + indexID] = from[indexID] + vertexOffset;
 		}
 	}
 
@@ -221,28 +226,34 @@ class Material
 		if (texCoords.size < 2) throw new ArgumentError("Material vertex format requires a vec2 texCoords attribute.");
 		if (color.size < 4) throw new ArgumentError("Material vertex format requires a vec4 color attribute.");
 
+		var count = source.numVertices;
+		if (count == 0) return;
 		var stride = format.stride;
-		var targetOffset = targetVertexID * stride;
-		var sourceRaw = source.rawData;
-		var offset = targetOffset;
+		var positionOffset = position.offset, texCoordsOffset = texCoords.offset, colorOffset = color.offset;
+		// The attributes below are all there is in the standard format
+		var copiesRest = !format.isStandard();
 		var premultiplyVertexColor = usesPremultipliedVertexColor();
+		var a = transform.a, b = transform.b, c = transform.c, d = transform.d, tx = transform.tx, ty = transform.ty;
+		var from = new FloatPointer(source.rawData), to = new FloatPointer(target);
+		var sourceOffset = 0;
+		var offset = targetVertexID * stride;
 
-		for (vertexID in 0...source.numVertices)
+		for (_ in 0...count)
 		{
-			var sourceOffset = vertexID * stride;
-			var x = sourceRaw[sourceOffset + position.offset];
-			var y = sourceRaw[sourceOffset + position.offset + 1];
-			var vertexAlpha = sourceRaw[sourceOffset + color.offset + 3] * alpha;
-
-			copyVertexFloats(sourceRaw, sourceOffset, target, offset, stride);
-			target[offset + position.offset] = transform.a * x + transform.c * y + transform.tx;
-			target[offset + position.offset + 1] = transform.b * x + transform.d * y + transform.ty;
-			target[offset + texCoords.offset] = sourceRaw[sourceOffset + texCoords.offset];
-			target[offset + texCoords.offset + 1] = sourceRaw[sourceOffset + texCoords.offset + 1];
-			target[offset + color.offset] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset] * vertexAlpha : sourceRaw[sourceOffset + color.offset];
-			target[offset + color.offset + 1] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 1] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 1];
-			target[offset + color.offset + 2] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 2] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 2];
-			target[offset + color.offset + 3] = vertexAlpha;
+			if (copiesRest) copyVertexFloats(from, sourceOffset, to, offset, stride);
+			var x = from[sourceOffset + positionOffset];
+			var y = from[sourceOffset + positionOffset + 1];
+			var vertexAlpha = from[sourceOffset + colorOffset + 3] * alpha;
+			var tint = premultiplyVertexColor ? vertexAlpha : 1.0;
+			to[offset + positionOffset] = a * x + c * y + tx;
+			to[offset + positionOffset + 1] = b * x + d * y + ty;
+			to[offset + texCoordsOffset] = from[sourceOffset + texCoordsOffset];
+			to[offset + texCoordsOffset + 1] = from[sourceOffset + texCoordsOffset + 1];
+			to[offset + colorOffset] = from[sourceOffset + colorOffset] * tint;
+			to[offset + colorOffset + 1] = from[sourceOffset + colorOffset + 1] * tint;
+			to[offset + colorOffset + 2] = from[sourceOffset + colorOffset + 2] * tint;
+			to[offset + colorOffset + 3] = vertexAlpha;
+			sourceOffset += stride;
 			offset += stride;
 		}
 	}
@@ -265,13 +276,27 @@ class Material
 			return;
 		}
 
-		var sourceRaw = source.rawData;
+		var from = new FloatPointer(source.rawData), to = new FloatPointer(target);
 		var targetOffset = targetVertexID * VertexData.ELEMENTS_PER_VERTEX;
 
-		writeQuadVertex(sourceRaw, 0, target, targetOffset, transform, alpha);
-		writeQuadVertex(sourceRaw, VertexData.ELEMENTS_PER_VERTEX, target, targetOffset + VertexData.ELEMENTS_PER_VERTEX, transform, alpha);
-		writeQuadVertex(sourceRaw, VertexData.ELEMENTS_PER_VERTEX * 2, target, targetOffset + VertexData.ELEMENTS_PER_VERTEX * 2, transform, alpha);
-		writeQuadVertex(sourceRaw, VertexData.ELEMENTS_PER_VERTEX * 3, target, targetOffset + VertexData.ELEMENTS_PER_VERTEX * 3, transform, alpha);
+		var a = transform.a, b = transform.b, c = transform.c, d = transform.d, tx = transform.tx, ty = transform.ty;
+		var sourceOffset = 0;
+		for (_ in 0...4)
+		{
+			var x = from[sourceOffset];
+			var y = from[sourceOffset + 1];
+			var vertexAlpha = from[sourceOffset + 7] * alpha;
+			to[targetOffset] = a * x + c * y + tx;
+			to[targetOffset + 1] = b * x + d * y + ty;
+			to[targetOffset + 2] = from[sourceOffset + 2];
+			to[targetOffset + 3] = from[sourceOffset + 3];
+			to[targetOffset + 4] = from[sourceOffset + 4] * vertexAlpha;
+			to[targetOffset + 5] = from[sourceOffset + 5] * vertexAlpha;
+			to[targetOffset + 6] = from[sourceOffset + 6] * vertexAlpha;
+			to[targetOffset + 7] = vertexAlpha;
+			sourceOffset += VertexData.ELEMENTS_PER_VERTEX;
+			targetOffset += VertexData.ELEMENTS_PER_VERTEX;
+		}
 	}
 
 	/**
@@ -302,7 +327,8 @@ class Material
 
 		var stride = format.stride;
 		var targetOffset = targetVertexID * stride;
-		var sourceRaw = source.rawData;
+		if (source.numVertices == 0) return;
+		var sourceRaw = new FloatPointer(source.rawData), out = new FloatPointer(target);
 		var offset = targetOffset;
 		var premultiplyVertexColor = usesPremultipliedVertexColor();
 
@@ -311,14 +337,14 @@ class Material
 			var sourceOffset = vertexID * stride;
 			var vertexAlpha = sourceRaw[sourceOffset + color.offset + 3] * alpha;
 
-			copyVertexFloats(sourceRaw, sourceOffset, target, offset, stride);
+			copyVertexFloats(sourceRaw, sourceOffset, out, offset, stride);
 			projection.writeProjectedPosition(target, offset + position.offset, transform, sourceRaw[sourceOffset + position.offset], sourceRaw[sourceOffset + position.offset + 1]);
-			target[offset + texCoords.offset] = sourceRaw[sourceOffset + texCoords.offset];
-			target[offset + texCoords.offset + 1] = sourceRaw[sourceOffset + texCoords.offset + 1];
-			target[offset + color.offset] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset] * vertexAlpha : sourceRaw[sourceOffset + color.offset];
-			target[offset + color.offset + 1] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 1] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 1];
-			target[offset + color.offset + 2] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 2] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 2];
-			target[offset + color.offset + 3] = vertexAlpha;
+			out[offset + texCoords.offset] = sourceRaw[sourceOffset + texCoords.offset];
+			out[offset + texCoords.offset + 1] = sourceRaw[sourceOffset + texCoords.offset + 1];
+			out[offset + color.offset] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset] * vertexAlpha : sourceRaw[sourceOffset + color.offset];
+			out[offset + color.offset + 1] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 1] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 1];
+			out[offset + color.offset + 2] = premultiplyVertexColor ? sourceRaw[sourceOffset + color.offset + 2] * vertexAlpha : sourceRaw[sourceOffset + color.offset + 2];
+			out[offset + color.offset + 3] = vertexAlpha;
 			offset += stride;
 		}
 	}
@@ -346,8 +372,9 @@ class Material
 			target.setNumVertices(requiredVertices);
 		}
 
-		var targetRaw = target.rawData;
-		var sourceRaw = source.rawData;
+		if (source.numVertices == 0) return;
+		var targetRaw = new FloatPointer(target.rawData);
+		var sourceRaw = new FloatPointer(source.rawData);
 		var position = format.requireAttribute(VertexDataFormat.ATTRIBUTE_POSITION);
 		var texCoords = format.requireAttribute(VertexDataFormat.ATTRIBUTE_TEX_COORDS);
 		var color = format.requireAttribute(VertexDataFormat.ATTRIBUTE_COLOR);
@@ -454,22 +481,6 @@ class Material
 		if (_ownerMaterialInvalidation != null) _ownerMaterialInvalidation();
 	}
 
-	private static inline function writeQuadVertex(sourceRaw:Float32Array, sourceOffset:Int, target:Float32Array, targetOffset:Int, transform:Matrix, alpha:Float):Void
-	{
-		var x = sourceRaw[sourceOffset];
-		var y = sourceRaw[sourceOffset + 1];
-		var vertexAlpha = sourceRaw[sourceOffset + 7] * alpha;
-
-		target[targetOffset] = transform.a * x + transform.c * y + transform.tx;
-		target[targetOffset + 1] = transform.b * x + transform.d * y + transform.ty;
-		target[targetOffset + 2] = sourceRaw[sourceOffset + 2];
-		target[targetOffset + 3] = sourceRaw[sourceOffset + 3];
-		target[targetOffset + 4] = sourceRaw[sourceOffset + 4] * vertexAlpha;
-		target[targetOffset + 5] = sourceRaw[sourceOffset + 5] * vertexAlpha;
-		target[targetOffset + 6] = sourceRaw[sourceOffset + 6] * vertexAlpha;
-		target[targetOffset + 7] = vertexAlpha;
-	}
-
 	private static inline function getTextureIdentityFor(texture:Texture):Dynamic
 	{
 		return texture != null ? texture.data : null;
@@ -486,7 +497,7 @@ class Material
 		return expected;
 	}
 
-	private static inline function copyVertexFloats(source:Float32Array, sourceOffset:Int, target:Float32Array, targetOffset:Int, stride:Int):Void
+	private static inline function copyVertexFloats(source:FloatPointer, sourceOffset:Int, target:FloatPointer, targetOffset:Int, stride:Int):Void
 	{
 		for (index in 0...stride)
 		{

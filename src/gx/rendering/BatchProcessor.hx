@@ -7,6 +7,8 @@ import gx.display.Mesh;
 import gx.errors.RenderError;
 import gx.particles.ParticleBatch;
 import gx.math.Matrix;
+import gx.rendering._internal.FloatPointer;
+import gx.rendering._internal.IndexPointer;
 #if telemetry
 import gx.rendering._internal.BatchProcessorTelemetryHooks;
 #end
@@ -2208,19 +2210,23 @@ class BatchProcessor
 
 	private inline function writeSelectorRange(startVertex:Int, vertexCount:Int, value:Float):Void
 	{
+		if (vertexCount == 0) return;
+		var selectors = new FloatPointer(batchSelectorData);
 		var end = startVertex + vertexCount;
 		for (vertexID in startVertex...end)
 		{
-			batchSelectorData[vertexID] = value;
+			selectors[vertexID] = value;
 		}
 	}
 
 	private inline function writeSecondarySelectorRange(startVertex:Int, vertexCount:Int, value:Float):Void
 	{
+		if (vertexCount == 0) return;
+		var selectors = new FloatPointer(batchSecondarySelectorData);
 		var end = startVertex + vertexCount;
 		for (vertexID in startVertex...end)
 		{
-			batchSecondarySelectorData[vertexID] = value;
+			selectors[vertexID] = value;
 		}
 	}
 
@@ -2232,9 +2238,11 @@ class BatchProcessor
 			return;
 		}
 
+		if (vertexCount == 0) return;
+		var from = new FloatPointer(source), to = new FloatPointer(batchSelectorData);
 		for (vertexID in 0...vertexCount)
 		{
-			batchSelectorData[targetVertexID + vertexID] = source[vertexID];
+			to[targetVertexID + vertexID] = from[vertexID];
 		}
 	}
 
@@ -2246,9 +2254,11 @@ class BatchProcessor
 			return;
 		}
 
+		if (vertexCount == 0) return;
+		var from = new FloatPointer(source), to = new FloatPointer(batchSecondarySelectorData);
 		for (vertexID in 0...vertexCount)
 		{
-			batchSecondarySelectorData[targetVertexID + vertexID] = source[vertexID];
+			to[targetVertexID + vertexID] = from[vertexID];
 		}
 	}
 
@@ -2302,17 +2312,21 @@ class BatchProcessor
 	{
 		var sourceFloats = vertexCount * stride;
 		var targetOffset = targetVertexID * stride;
+		if (sourceFloats == 0) return;
+		var from = new FloatPointer(source), to = new FloatPointer(batchVertices);
 		for (index in 0...sourceFloats)
 		{
-			batchVertices[targetOffset + index] = source[index];
+			to[targetOffset + index] = from[index];
 		}
 	}
 
 	private function copyRawIndexData(source:UInt16Array, indexCount:Int, targetIndexID:Int, vertexOffset:Int):Void
 	{
+		if (indexCount == 0) return;
+		var from = new IndexPointer(source), to = new IndexPointer(batchIndices);
 		for (index in 0...indexCount)
 		{
-			batchIndices[targetIndexID + index] = source[index] + vertexOffset;
+			to[targetIndexID + index] = from[index] + vertexOffset;
 		}
 	}
 
@@ -2424,7 +2438,9 @@ class BatchProcessor
 	private static function uvsInSourceBounds(vertices:Float32Array, count:Int, format:VertexDataFormat):Bool {
 		var uv=format.getAttribute(VertexDataFormat.ATTRIBUTE_TEX_COORDS);
 		if (uv == null || uv.size < 2) return false;
+		if (count == 0) return true;
 		var offset=uv.offset;
+		var vertices=new FloatPointer(vertices);
 		for (_ in 0...count) {
 			var u=vertices[offset], v=vertices[offset+1];
 			if (!(u>=0 && u<=1 && v>=0 && v<=1)) return false;
@@ -2485,9 +2501,10 @@ class BatchProcessor
 		if (color.size < 4) return;
 		var stride = resolvedFormat.stride;
 		var offset = targetVertexID * stride + color.offset + 3;
+		var out = new FloatPointer(batchVertices);
 		for (_ in 0...vertexCount)
 		{
-			batchVertices[offset] = 0.0;
+			out[offset] = 0.0;
 			offset += stride;
 		}
 	}
