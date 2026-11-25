@@ -311,6 +311,31 @@ Use ordinary `Image` or `Sprite` objects when:
 This is an important line. Particles are excellent for atmosphere and burst energy. They are not a
 replacement for every animated thing in the scene.
 
+## Drawing Particles You Move Yourself
+
+`ParticleEmitter` is two things: particles that move, and a fast way to draw them. The second is
+`ParticleBatch`, which it extends, and which draws particles however they are moved:
+
+```haxe
+var flies = new ParticleBatch(dot, 200);
+addChild(flies);
+
+// each frame
+var quads = flies.quads;
+for (index in 0...swarm.length)
+{
+	quads.x[index] = swarm[index].x;
+	quads.y[index] = swarm[index].y;
+	quads.rotation[index] = swarm[index].heading;
+}
+quads.count = swarm.length;
+flies.setParticlesChanged();
+```
+
+`quads` holds an array for each thing a particle has: place, rotation, scale both ways, colour, alpha, and which
+texture variant it shows. Reach for it when an emitter's settings don't reach far enough, and Graphaxe Engine's
+`gxe.particles` when you want effects with wind, weather and several emitters.
+
 ## What The Renderer Can Optimize
 
 Graphaxe can take particle systems down several rendering paths depending on runtime capabilities,
@@ -320,6 +345,7 @@ The broad idea is:
 
 - one texture is the easiest fast path
 - multiple variants can still stay fast when hardware and batching allow it
+- variants cut from one atlas page count as one texture, so a sprite sheet is still one draw
 - shared texture-array families are especially good for variant-heavy systems
 - otherwise Graphaxe can fall back to CPU-side geometry rebuilding
 
