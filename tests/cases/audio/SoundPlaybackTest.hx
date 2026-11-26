@@ -63,6 +63,29 @@ class SoundPlaybackTest extends Test
 		engine.dispose();
 	}
 
+	public function testDecodedSamplesBelowZeroAreBelowZero():Void
+	{
+		var out = new haxe.ds.Vector<Float>(3);
+		Assert.equals(3, readSamples([0x00, 0x80, 0xFF, 0xFF, 0x00, 0x40], 16, out));
+		Assert.floatEquals(-1.0, out[0]);
+		Assert.floatEquals(-1 / 32768, out[1]);
+		Assert.floatEquals(0.5, out[2]);
+		Assert.equals(3, readSamples([0x00, 0x80, 0xC0], 8, out));
+		Assert.floatEquals(-1.0, out[0]);
+		Assert.floatEquals(0.0, out[1]);
+		Assert.floatEquals(0.5, out[2]);
+	}
+
+	/** Those of a sound decoded to the bytes `data`, as Lime's is on native targets. */
+	private static function readSamples(data:Array<Int>, bits:Int, out:haxe.ds.Vector<Float>):Int
+	{
+		var buffer = new lime.media.AudioBuffer();
+		buffer.data = new lime.utils.UInt8Array(data);
+		buffer.channels = 1;
+		buffer.bitsPerSample = bits;
+		return new gx._internal.lime.audio.LimeAudioBackend().readFrames(new AudioClipData(buffer, 0, 44100, 1, bits, "beep", false), 0, 3, out);
+	}
+
 	public function testSoundChannelStateAndCompletionFlowThroughAudioVoicePlayback():Void
 	{
 		var backend = new FakePlaybackBackend();

@@ -105,9 +105,12 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			out[i] = switch (sampleBytes)
 			{
 				// 8-bit PCM is unsigned, 16-bit signed little-endian, 32-bit IEEE float
-				case 1: (bytes[o] - 128) / 128.0;
+				case 1:
+					// As an `Int`: a byte is a `UInt`, which takes a sample below zero for a huge one
+					var v:Int = bytes[o];
+					(v - 128) / 128.0;
 				case 2:
-					var v = bytes[o] | (bytes[o + 1] << 8);
+					var v:Int = bytes[o] | (bytes[o + 1] << 8);
 					(v >= 32768 ? v - 65536 : v) / 32768.0;
 				default: haxe.io.FPHelper.i32ToFloat(bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24));
 			}
