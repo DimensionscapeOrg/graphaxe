@@ -36,6 +36,8 @@ final class FontAtlas {
 	private var _ownerFont:Font;
 	private var _font:LimeFont;
 	private var _atlasMap:IntMap<AtlasCollection>;
+	/** Its pages, where they're its own: those of a font with a texture tree. */
+	private var _ownPages:GlyphPages;
 	public var textureTree(default, null):TextureTree;
 
 	/** Residency policy is fixed for a cache generation; live cached glyphs cannot migrate silently. */
@@ -73,7 +75,8 @@ final class FontAtlas {
 	}
 
 	/**
-	 * The atlas tile for a glyph at a size and raster phase, rasterized and placed on first use. With `strokeRadius` > 0
+	 * The atlas tile for a glyph at a size and raster phase, rasterized and placed on first use: `pixelRatio` pixels of
+	 * the tile to one of the size, which may be more or fewer, and needn't be a whole number. With `strokeRadius` > 0
 	 * it is the glyph's outline tile instead: its coverage grown by that many pixels (`TextGlyphRasterizer.stroke`).
 	 */
 	public function cacheGlyph(glyph:Glyph, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
@@ -83,7 +86,7 @@ final class FontAtlas {
 		if (_atlasMap.exists(size)) {
 			atlas = _atlasMap.get(size);
 		} else {
-			@:privateAccess atlas = new AtlasCollection();
+			@:privateAccess atlas = new AtlasCollection(_getPages());
 			_atlasMap.set(size, atlas);
 		}
 
@@ -95,6 +98,17 @@ final class FontAtlas {
 		return info;
 	}
 
+	private function _getPages():GlyphPages {
+		if (textureTree == null) {
+			return GlyphPages.shared;
+		}
+
+		if (_ownPages == null) {
+			_ownPages = new GlyphPages(GlyphPages.OWN_PAGE_SIZE);
+		}
+		return _ownPages;
+	}
+
 	public function reset():Void {
 		for (atlasCollection in _atlasMap) {
 			if (atlasCollection != null) {
@@ -102,18 +116,16 @@ final class FontAtlas {
 			}
 		}
 		_atlasMap = new IntMap();
+		if (_ownPages != null) {
+			_ownPages.dispose();
+			_ownPages = null;
+		}
 		GlyphCacheManager.markAtlasInspectorDirty();
 	}
 
 	public function dispose():Void {
-		for (atlasCollection in _atlasMap) {
-			if (atlasCollection != null) {
-				atlasCollection.dispose();
-			}
-		}
-		_atlasMap = new IntMap();
+		reset();
 		GlyphCacheManager.unregisterAtlas(this);
-		GlyphCacheManager.markAtlasInspectorDirty();
 	}
 
 	public static function beginCacheBatch():Void {
@@ -202,43 +214,25 @@ final class FontAtlas {
 	}
 
 	#if (js && html5)
-	private function _appendDebugAtlasPages(container:Element):Int {
+	/** Shows a page in the atlas inspector. */
+	@:allow(gx.text.GlyphCacheManager)
+	private static function _appendDebugAtlasPage(container:Element, atlas:AtlasObject, number:Int):Void {
 		var document = Browser.document;
-		var pageCount:Int = 0;
-		var fontName:String = _ownerFont == null || _ownerFont.fontName == null ? "(unknown font)" : _ownerFont.fontName;
+		var block:Element = document.createElement("div");
+		block.setAttribute("style", "margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #ddd;");
 
-		for (size in _atlasMap.keys()) {
-			var collection:AtlasCollection = _atlasMap.get(size);
-			if (collection == null || collection.atlases == null || collection.atlases.length == 0) {
-				continue;
-			}
+		var label:Element = document.createElement("div");
+		label.textContent = "page " + number + " | " + atlas.bitmapData.width + "x" + atlas.bitmapData.height + " | rects " + atlas.numRects
+			+ " | alpha preview";
+		label.setAttribute("style", "margin-bottom:6px;");
+		block.appendChild(label);
 
-			for (pageIndex in 0...collection.atlases.length) {
-				var atlas:AtlasObject = collection.atlases[pageIndex];
-				if (atlas == null || atlas.bitmapData == null) {
-					continue;
-				}
-
-				var block:Element = document.createElement("div");
-				block.setAttribute("style", "margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #ddd;");
-
-				var label:Element = document.createElement("div");
-				label.textContent = fontName + " | size " + size + " | page " + (pageIndex + 1) + " | "
-					+ atlas.bitmapData.width + "x" + atlas.bitmapData.height + " | rects " + atlas.numRects + " | alpha preview";
-				label.setAttribute("style", "margin-bottom:6px;");
-				block.appendChild(label);
-
-				var canvas:CanvasElement = _createDebugCanvas(atlas.bitmapData);
-				canvas.setAttribute("style",
-					"display:block;background:#fff;border:1px solid #bbb;image-rendering:pixelated;width:" + _getDebugCanvasCssWidth(atlas.bitmapData.width)
-					+ "px;height:auto;");
-				block.appendChild(canvas);
-				container.appendChild(block);
-				pageCount++;
-			}
-		}
-
-		return pageCount;
+		var canvas:CanvasElement = _createDebugCanvas(atlas.bitmapData);
+		canvas.setAttribute("style",
+			"display:block;background:#fff;border:1px solid #bbb;image-rendering:pixelated;width:" + _getDebugCanvasCssWidth(atlas.bitmapData.width)
+			+ "px;height:auto;");
+		block.appendChild(canvas);
+		container.appendChild(block);
 	}
 
 	private static function _getDebugCanvasCssWidth(bitmapWidth:Int):Int {
@@ -308,26 +302,156 @@ private class AtlasGlyphPlacement {
 	}
 }
 
+/**
+ * The pages that glyphs are kept in. Every font shares one set of them, at every size, weight and way it's drawn, so the
+ * words on a screen are in one texture or two however many fonts and sizes they're in, and can be drawn along with the
+ * pictures around them. A font with a texture tree has a set of its own, whose pages are small enough to go in the tree's.
+ */
+@:allow(gx.text.AtlasPageSet)
+final class GlyphPages {
+	public static inline var SHARED_PAGE_SIZE:Int = 512;
+	public static inline var OWN_PAGE_SIZE:Int = 256;
+
+	/** The pages of every font without a texture tree. */
+	public static var shared(get, never):GlyphPages;
+
+	private static var _shared:GlyphPages;
+	private static var _nextTextureArrayFamilyId:Int = 0;
+
+	/** The largest a page can be. */
+	public var maxSize(default, null):Int;
+
+	private var _pageSize:Int;
+	private var _pageSetDimensions:Array<Int> = [];
+	private var _pageSetsByDimension:IntMap<AtlasPageSet> = new IntMap();
+	private var _arrayAllocators:Array<TextureArrayLayerAllocator> = [];
+	private var _usersByAtlas:ObjectMap<AtlasObject, Array<AtlasRasterBucket>> = new ObjectMap();
+
+	/** Pages of `pageSize` pixels a side, or as much more as a glyph needs. */
+	public function new(pageSize:Int) {
+		_pageSize = pageSize;
+		maxSize = Std.int(Math.max(SystemUtil.MAX_TEXTURE_SIZE / 2, 512));
+	}
+
+	private static function get_shared():GlyphPages {
+		// made when it's first wanted: how large a texture can be isn't known before there's a window
+		if (_shared == null) {
+			_shared = new GlyphPages(SHARED_PAGE_SIZE);
+		}
+		return _shared;
+	}
+
+	/** Makes room for a glyph of `bucket`'s. */
+	public function place(bitmapData:BitmapData, bucket:AtlasRasterBucket):AtlasGlyphPlacement {
+		var placement:AtlasGlyphPlacement = getPageSet(_resolvePageDimension(bitmapData.width, bitmapData.height)).reserveGlyphSlot(bitmapData);
+		var users:Array<AtlasRasterBucket> = _usersByAtlas.get(placement.atlas);
+		if (users == null) {
+			_usersByAtlas.set(placement.atlas, [bucket]);
+		} else if (users.indexOf(bucket) == -1) {
+			users.push(bucket);
+		}
+		return placement;
+	}
+
+	/** `bucket` wants nothing more of a page, which goes if nobody else does. */
+	public function leave(atlas:AtlasObject, bucket:AtlasRasterBucket):Void {
+		var users:Array<AtlasRasterBucket> = _usersByAtlas.get(atlas);
+		if (users == null) {
+			return;
+		}
+
+		users.remove(bucket);
+		if (users.length == 0) {
+			_usersByAtlas.remove(atlas);
+			if (atlas.pageSet != null) {
+				atlas.pageSet.retire(atlas);
+			}
+		}
+	}
+
+	/** A page is going: nobody's glyphs are there any more. */
+	private function _forget(atlas:AtlasObject):Void {
+		var users:Array<AtlasRasterBucket> = _usersByAtlas.get(atlas);
+		if (users == null) {
+			return;
+		}
+
+		_usersByAtlas.remove(atlas);
+		for (bucket in users) {
+			bucket.evictAtlas(atlas);
+		}
+	}
+
+	/** The smallest pages that something so large fits in. */
+	public function getPageSet(requiredDimension:Int):AtlasPageSet {
+		var bestDimension:Int = -1;
+		for (dimension in _pageSetDimensions) {
+			if (dimension >= requiredDimension && (bestDimension < 0 || dimension < bestDimension)) {
+				bestDimension = dimension;
+			}
+		}
+
+		if (bestDimension >= 0) {
+			return _pageSetsByDimension.get(bestDimension);
+		}
+
+		var allocator:TextureArrayLayerAllocator = new TextureArrayLayerAllocator("text-atlas-family-" + requiredDimension + "-" + _nextTextureArrayFamilyId++);
+		// A few pages of letters fit in a draw beside the pictures and boxes they're on, and that's most text.
+		allocator.family.minimumLayers = 5;
+		_arrayAllocators.push(allocator);
+		var pageSet:AtlasPageSet = new AtlasPageSet(requiredDimension, this, allocator);
+		_pageSetsByDimension.set(requiredDimension, pageSet);
+		_pageSetDimensions.push(requiredDimension);
+		return pageSet;
+	}
+
+	public function dispose():Void {
+		for (pageSet in _pageSetsByDimension) {
+			pageSet.dispose();
+		}
+		_pageSetDimensions = [];
+		_pageSetsByDimension = new IntMap();
+		_usersByAtlas = new ObjectMap();
+		for (allocator in _arrayAllocators) {
+			allocator.retire();
+		}
+		_arrayAllocators = [];
+	}
+
+	private inline function _resolvePageDimension(requiredWidth:Int, requiredHeight:Int):Int {
+		var desiredDimension:Int = Std.int(Math.max(requiredWidth, requiredHeight)) + AtlasCollection.MARGIN;
+		if (desiredDimension < _pageSize) {
+			desiredDimension = _pageSize;
+		}
+
+		var resolvedDimension:Int = 1;
+		while (resolvedDimension < desiredDimension && resolvedDimension < maxSize) {
+			resolvedDimension <<= 1;
+		}
+
+		return resolvedDimension > maxSize ? maxSize : resolvedDimension;
+	}
+}
+
 @:access(gx.text.AtlasObject)
 @:allow(gx.text.AtlasRasterBucket)
 final class AtlasCollection {
 	public static inline var MARGIN:Int = 20;
-	public static inline var MIN_INITIAL_PAGE_SIZE:Int = 256;
-	private static var _nextTextureArrayFamilyId:Int = 0;
 
 	public var atlases(get, never):Array<AtlasObject>;
 
-	private var _maxSize:Int;
 	private var _copyDestPoint:Point;
 	private var _bucketsByKey:StringMap<AtlasRasterBucket>;
-	private var _arrayAllocatorsByKey:StringMap<TextureArrayLayerAllocator>;
+	private var _pages:GlyphPages;
+	private var _ownsPages:Bool;
 	private var _pendingGlyphWrites:Array<PendingGlyphWrite>;
 
-	private function new() {
-		_maxSize = Std.int(Math.max(SystemUtil.MAX_TEXTURE_SIZE / 2, 512));
+	/** Keeps its glyphs in `pages`, or in some of its own. */
+	private function new(?pages:GlyphPages) {
+		_ownsPages = pages == null;
+		_pages = _ownsPages ? new GlyphPages(GlyphPages.OWN_PAGE_SIZE) : pages;
 		_copyDestPoint = new Point();
 		_bucketsByKey = new StringMap();
-		_arrayAllocatorsByKey = new StringMap();
 		_pendingGlyphWrites = [];
 	}
 
@@ -354,13 +478,14 @@ final class AtlasCollection {
 			if (renderedGlyph.bitmapData != fill && fill != null) fill.dispose();
 		}
 		var bmd:BitmapData = renderedGlyph.bitmapData;
-		if (bmd.width > _maxSize || bmd.height > _maxSize) {
+		if (bmd.width > _pages.maxSize || bmd.height > _pages.maxSize) {
+			var size:String = '${bmd.width}x${bmd.height} > ${_pages.maxSize}x${_pages.maxSize}';
 			bmd.dispose();
-			throw new ArgumentError('Glyph exceeds atlas page size (${bmd.width}x${bmd.height} > ${_maxSize}x${_maxSize})');
+			throw new ArgumentError('Glyph exceeds atlas page size ($size)');
 		}
 
 		var useBatch:Bool = GlyphCacheManager.isCacheBatchActive();
-		var placement:AtlasGlyphPlacement = bucket.placeGlyphBitmap(bmd);
+		var placement:AtlasGlyphPlacement = _pages.place(bmd, bucket);
 		var renderInfo:GlyphRenderInfo = new GlyphRenderInfo(placement.tileIndex, placement.atlas, renderedGlyph.offsetX, renderedGlyph.offsetY, renderedGlyph.renderScale,
 			renderedGlyph.inkOffsetX, renderedGlyph.inkOffsetY, renderedGlyph.inkWidth, renderedGlyph.inkHeight);
 		bucket.rememberGlyphRenderInfo(glyphCodepoint, renderInfo);
@@ -380,12 +505,7 @@ final class AtlasCollection {
 	}
 
 	private inline function _resolvePixelRatioKey(pixelRatio:Float):Int {
-		var resolvedPixelRatio:Float = pixelRatio;
-		if (resolvedPixelRatio < 1.0 || Math.isNaN(resolvedPixelRatio)) {
-			resolvedPixelRatio = 1.0;
-		}
-
-		return Std.int(Math.round(resolvedPixelRatio * 1000.0));
+		return Std.int(Math.round((pixelRatio > 0.0 ? pixelRatio : 1.0) * 1000.0));
 	}
 
 	private inline function _resolvePhaseBucketCount(xPhaseBucketCount:Int):Int {
@@ -415,20 +535,10 @@ final class AtlasCollection {
 		if (strokeRadius > 0) bucketKey += "|stroke" + strokeRadius;
 		var bucket:AtlasRasterBucket = _bucketsByKey.get(bucketKey);
 		if (bucket == null) {
-			var arrayFamilyDomainKey:String = _buildArrayFamilyDomainKey(pixelRatioKey, phaseBucketCount, shapingSettings);
-			bucket = new AtlasRasterBucket(_maxSize, this, arrayFamilyDomainKey);
+			bucket = new AtlasRasterBucket(_pages);
 			_bucketsByKey.set(bucketKey, bucket);
 		}
 		return bucket;
-	}
-
-	private function _buildArrayFamilyDomainKey(pixelRatioKey:Int, phaseBucketCount:Int, shapingSettings:TextShapingSettings):String {
-		return pixelRatioKey
-			+ "|" + phaseBucketCount
-			+ "|" + TextGlyphRasterizer.getSceneAntialiasRasterProfileKey()
-			+ "|" + Std.string(shapingSettings.antiAliasType)
-			+ "|" + _getShapingSharpnessKey(shapingSettings)
-			+ "|" + _getShapingThicknessKey(shapingSettings);
 	}
 
 	private function _buildBucketKey(pixelRatioKey:Int, phaseBucket:Int, phaseBucketCount:Int, shapingSettings:TextShapingSettings):String {
@@ -439,22 +549,6 @@ final class AtlasCollection {
 			+ "|" + Std.string(shapingSettings.antiAliasType)
 			+ "|" + _getShapingSharpnessKey(shapingSettings)
 			+ "|" + _getShapingThicknessKey(shapingSettings);
-	}
-
-	private function _getOrCreateSharedArrayAllocator(arrayFamilyDomainKey:String, pageDimension:Int):TextureArrayLayerAllocator {
-		var familyKey:String = arrayFamilyDomainKey + "|" + pageDimension;
-		var allocator = _arrayAllocatorsByKey.get(familyKey);
-		if (allocator == null) {
-			allocator = new TextureArrayLayerAllocator(_buildTextureArrayFamilyId(pageDimension));
-			_arrayAllocatorsByKey.set(familyKey, allocator);
-		}
-
-		return allocator;
-	}
-
-	private static function _buildTextureArrayFamilyId(pageDimension:Int):String {
-		var familyId:Int = _nextTextureArrayFamilyId++;
-		return "text-atlas-family-" + pageDimension + "-" + familyId;
 	}
 
 	private function get_atlases():Array<AtlasObject> {
@@ -499,8 +593,9 @@ final class AtlasCollection {
 			}
 		}
 		_bucketsByKey = new StringMap();
-		for (allocator in _arrayAllocatorsByKey) allocator.retire();
-		_arrayAllocatorsByKey = new StringMap();
+		if (_ownsPages) {
+			_pages.dispose();
+		}
 		for (entry in _pendingGlyphWrites) {
 			if (entry != null && entry.bitmapData != null) {
 				entry.bitmapData.dispose();
@@ -510,23 +605,16 @@ final class AtlasCollection {
 	}
 }
 
-private final class AtlasRasterBucket {
+/** The glyphs of one font and size, drawn one way. */
+final class AtlasRasterBucket {
 	private var _glyphMap:IntMap<GlyphRenderInfo>;
 	private var _glyphCodesByAtlas:ObjectMap<AtlasObject, Array<Int>>;
-	private var _maxSize:Int;
-	private var _pageSetDimensions:Array<Int>;
-	private var _pageSetsByDimension:IntMap<AtlasPageSet>;
-	private var _ownerCollection:AtlasCollection;
-	private var _arrayFamilyDomainKey:String;
+	private var _pages:GlyphPages;
 
-	public function new(maxSize:Int, ownerCollection:AtlasCollection, arrayFamilyDomainKey:String) {
+	public function new(pages:GlyphPages) {
 		_glyphMap = new IntMap();
 		_glyphCodesByAtlas = new ObjectMap();
-		_maxSize = maxSize;
-		_pageSetDimensions = [];
-		_pageSetsByDimension = new IntMap();
-		_ownerCollection = ownerCollection;
-		_arrayFamilyDomainKey = arrayFamilyDomainKey;
+		_pages = pages;
 	}
 
 	public function getCachedGlyphRenderInfo(glyphCodepoint:Int):GlyphRenderInfo {
@@ -562,18 +650,11 @@ private final class AtlasRasterBucket {
 	}
 
 	public function appendAtlases(target:Array<AtlasObject>):Void {
-		for (dimension in _pageSetDimensions) {
-			var pageSet:AtlasPageSet = _pageSetsByDimension.get(dimension);
-			if (pageSet != null) {
-				pageSet.appendAtlases(target);
+		for (atlas in _glyphCodesByAtlas.keys()) {
+			if (target.indexOf(atlas) == -1) {
+				target.push(atlas);
 			}
 		}
-	}
-
-	public function placeGlyphBitmap(bitmapData:BitmapData):AtlasGlyphPlacement {
-		var requiredDimension:Int = _resolvePageDimension(bitmapData.width, bitmapData.height);
-		var pageSet:AtlasPageSet = _getOrCreatePageSet(requiredDimension);
-		return pageSet.reserveGlyphSlot(bitmapData);
 	}
 
 	public function evictAtlas(atlas:AtlasObject):Void {
@@ -594,63 +675,19 @@ private final class AtlasRasterBucket {
 	}
 
 	public function dispose():Void {
-		for (dimension in _pageSetDimensions) {
-			var pageSet:AtlasPageSet = _pageSetsByDimension.get(dimension);
-			if (pageSet != null) {
-				pageSet.dispose();
-			}
+		for (atlas in _glyphCodesByAtlas.keys()) {
+			_pages.leave(atlas, this);
 		}
-		_pageSetDimensions = [];
-		_pageSetsByDimension = new IntMap();
 		_glyphMap = new IntMap();
 		_glyphCodesByAtlas = new ObjectMap();
 	}
 
 	private function _getOrCreatePageSet(requiredDimension:Int):AtlasPageSet {
-		var bestDimension:Int = -1;
-		for (dimension in _pageSetDimensions) {
-			if (dimension >= requiredDimension && (bestDimension < 0 || dimension < bestDimension)) {
-				bestDimension = dimension;
-			}
-		}
-
-		if (bestDimension >= 0) {
-			return _pageSetsByDimension.get(bestDimension);
-		}
-
-		var pageSet:AtlasPageSet = new AtlasPageSet(requiredDimension, this, _ownerCollection._getOrCreateSharedArrayAllocator(_arrayFamilyDomainKey, requiredDimension));
-		_pageSetsByDimension.set(requiredDimension, pageSet);
-		_pageSetDimensions.push(requiredDimension);
-		_pageSetDimensions.sort(function(left:Int, right:Int):Int {
-			return left - right;
-		});
-		return pageSet;
-	}
-
-	private inline function _resolvePageDimension(requiredWidth:Int, requiredHeight:Int):Int {
-		var desiredDimension:Int = Std.int(Math.max(requiredWidth, requiredHeight)) + AtlasCollection.MARGIN;
-		if (desiredDimension < AtlasCollection.MIN_INITIAL_PAGE_SIZE) {
-			desiredDimension = AtlasCollection.MIN_INITIAL_PAGE_SIZE;
-		}
-
-		var resolvedDimension:Int = 1;
-		while (resolvedDimension < desiredDimension && resolvedDimension < _maxSize) {
-			resolvedDimension <<= 1;
-		}
-
-		if (resolvedDimension > _maxSize) {
-			resolvedDimension = _maxSize;
-		}
-
-		if (resolvedDimension < desiredDimension) {
-			resolvedDimension = desiredDimension;
-		}
-
-		return resolvedDimension > _maxSize ? _maxSize : resolvedDimension;
+		return _pages.getPageSet(requiredDimension);
 	}
 }
 
-private final class AtlasPageSet {
+final class AtlasPageSet {
 	private static inline var GLYPH_PADDING:Int = 1;
 
 	public var atlases(default, null):Array<AtlasObject>;
@@ -662,9 +699,9 @@ private final class AtlasPageSet {
 	private var _lineHeight:Int;
 	private var _nextX:Int;
 	private var _nextY:Int;
-	private var _ownerBucket:AtlasRasterBucket;
+	private var _owner:GlyphPages;
 
-	public function new(pageDimension:Int, ownerBucket:AtlasRasterBucket, arrayAllocator:TextureArrayLayerAllocator) {
+	public function new(pageDimension:Int, owner:GlyphPages, arrayAllocator:TextureArrayLayerAllocator) {
 		this.pageDimension = pageDimension;
 		this.atlases = [];
 		this._arrayAllocator = arrayAllocator;
@@ -673,7 +710,7 @@ private final class AtlasPageSet {
 		this._nextX = 0;
 		this._nextY = 0;
 		this._lineHeight = 0;
-		this._ownerBucket = ownerBucket;
+		this._owner = owner;
 	}
 
 	public function appendAtlases(target:Array<AtlasObject>):Void {
@@ -708,11 +745,19 @@ private final class AtlasPageSet {
 			return false;
 		}
 
+		return retire(atlas);
+	}
+
+	/** Lets a page go, whoever has glyphs there. */
+	public function retire(atlas:AtlasObject):Bool {
 		if (!atlases.remove(atlas)) {
 			return false;
 		}
 
-		_ownerBucket.evictAtlas(atlas);
+		if (_currentAtlas == atlas) {
+			_currentAtlas = null;
+		}
+		_owner._forget(atlas);
 		GlyphCacheManager.unregisterResidentAtlas(atlas);
 		atlas.dispose();
 		GlyphCacheManager.markAtlasInspectorDirty();
@@ -774,7 +819,7 @@ private final class AtlasPageSet {
 		_lineHeight = 0;
 		_nextX = 0;
 		_nextY = 0;
-		_ownerBucket = null;
+		_owner = null;
 	}
 }
 

@@ -65,7 +65,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private var _textBounds:Rectangle;
 	@:allow(gx.text.RichTextField)
 	private var _textureSmoothing:TextureSmoothing = TextureSmoothing.NONE;
-	private var _gridFitType:GridFitType = GridFitType.PIXEL;
+	private var _gridFitType:GridFitType = GridFitType.defaultGridFitType;
 	/** Whether `textureSmoothing` was set (see __vectorTextureSmoothing). */
 	private var _textureSmoothingExplicit:Bool = false;
 	/** Auto-size the height only, wrapping inside the width that was set (a wrapping Label's field). */
@@ -164,7 +164,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	public var numLines(get, never):Int;
 	/** Texture smoothing used by the rendered output. */
 	public var textureSmoothing(get, set):TextureSmoothing;
-	/** How glyphs are fitted to the pixel grid (see GridFitType). PIXEL by default, as in Flash. */
+	/** How glyphs are fitted to the pixel grid (see GridFitType). `GridFitType.defaultGridFitType` to begin with: PIXEL, as in Flash. */
 	public var gridFitType(get, set):GridFitType;
 	/** Editing mode for the field. */
 	public var type(get, set):TextFieldType;
@@ -614,7 +614,10 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		var composeHeight = isVerticalAutoSize ? 100000.0 : _hitArea.height;
 
 		if (_bitmapGeometry == null) _bitmapGeometry = new gx.text._internal.BitmapTextGeometry();
-		bitmapFont.fillRenderer(_renderer, composeWidth, composeHeight, _text, _renderFormat, _options, _textBounds, _textureSmoothing, _bitmapGeometry);
+		// The font's own smoothing, unless the field was given one.
+		var smoothing:TextureSmoothing = _textureSmoothingExplicit ? _textureSmoothing : bitmapFont.smoothing;
+		_renderer.contentSmoothing = smoothing;
+		bitmapFont.fillRenderer(_renderer, composeWidth, composeHeight, _text, _renderFormat, _options, _textBounds, smoothing, _bitmapGeometry);
 
 		if (isHorizontalAutoSize)
 		{
@@ -658,17 +661,8 @@ class TextField extends DisplayObjectContainer implements IFocusable
 			if (!RichTextFormat.equals(previousFormat, richFormat) || previousFormat.__fontCacheKey != richFormat.__fontCacheKey)
 				_incrementalSharedText = false;
 		}
-		var composeWidth:Float = isHorizontalAutoSize ? 100000.0 : _hitArea.width;
-		var composeHeight:Float = isVerticalAutoSize ? 100000.0 : _hitArea.height;
-		// A wrapping Label's field spans its whole width without Flash's gutter, so its text sits
-		// where an auto-width label's does (that one drops the gutter by measuring to the text).
-		if (__fixedWidthAutoSize) composeWidth += FIXED_WIDTH_GUTTER * 2.0;
-
-		// Auto-sized fields often start at width 0. Use the temporary compose viewport
-		// while laying out and drawing so renderer-side culling does not clip the label
-		// down to its first few glyphs before we resolve the final measured bounds.
-		_sharedTextRenderer.width = composeWidth;
-		_sharedTextRenderer.height = composeHeight;
+		var composeWidth:Float = __sharedComposeWidth();
+		var composeHeight:Float = __sharedComposeHeight();
 
 		_sharedTextEngine.setDefaultFormat(richFormat);
 		if (_incrementalSharedText) _sharedTextEngine.__setPlainTextIncremental(_text);
@@ -688,8 +682,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		_incrementalSharedText = false;
 		_sharedTextRenderer.setTextColor(richFormat.__resolvedColor);
 		_sharedTextRenderer.contentOffsetX = 0.0;
-		_sharedTextRenderer.precacheTextLayout(_sharedTextLayout, startLine);
-		_sharedTextRenderer.drawTextLayout(_sharedTextLayout, startLine);
+		__drawSharedText(startLine);
 
 		// The content box: the text plus Flash's gutter on both edges, which
 		// is what an auto-sized field measures to and what alignment
@@ -730,6 +723,28 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		var inkBounds:Rectangle = _measureSharedTextInkBounds();
 		_textBounds.setTo(inkBounds.x + _sharedTextRenderer.x, inkBounds.y + _sharedTextRenderer.y, inkBounds.width, inkBounds.height);
 
+		_sharedTextRenderer.width = _hitArea.width;
+		_sharedTextRenderer.height = _hitArea.height;
+	}
+
+	private function __sharedComposeWidth():Float {
+		// A wrapping Label's field spans its whole width without Flash's gutter, so its text sits
+		// where an auto-width label's does (that one drops the gutter by measuring to the text).
+		return isHorizontalAutoSize ? 100000.0 : __fixedWidthAutoSize ? _hitArea.width + FIXED_WIDTH_GUTTER * 2.0 : _hitArea.width;
+	}
+
+	private function __sharedComposeHeight():Float {
+		return isVerticalAutoSize ? 100000.0 : _hitArea.height;
+	}
+
+	/** Draws what is laid out, from a line of it on. */
+	private function __drawSharedText(startLine:Int = 0):Void {
+		// Auto-sized fields often start at width 0, and are laid out in a box far larger than they come out: what
+		// the renderer takes to be out of sight is judged by that.
+		_sharedTextRenderer.width = __sharedComposeWidth();
+		_sharedTextRenderer.height = __sharedComposeHeight();
+		_sharedTextRenderer.precacheTextLayout(_sharedTextLayout, startLine);
+		_sharedTextRenderer.drawTextLayout(_sharedTextLayout, startLine);
 		_sharedTextRenderer.width = _hitArea.width;
 		_sharedTextRenderer.height = _hitArea.height;
 	}
@@ -834,14 +849,10 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		}
 	}
 
-	// Glyphs follow where the field lands on the device (TilemapTextRenderer.setDevicePlacement).
+	// Glyphs follow where the field lands on the screen (TilemapTextRenderer.setDevicePlacement).
 	override private function __onRenderTransform(world:Null<gx.math.Matrix>):Void
 	{
-		if (_richProxy == null && _usingSharedTextRenderer && _sharedTextRenderer != null && _sharedTextRenderer.setDevicePlacement(world))
-		{
-			_sharedTextRenderer.precacheTextLayout(_sharedTextLayout, 0);
-			_sharedTextRenderer.drawTextLayout(_sharedTextLayout, 0);
-		}
+		if (_richProxy == null && _usingSharedTextRenderer && _sharedTextRenderer != null && _sharedTextRenderer.setDevicePlacement(world)) __drawSharedText();
 	}
 
 	private inline function _useSharedTextRenderer():Void {
@@ -1058,9 +1069,9 @@ class TextField extends DisplayObjectContainer implements IFocusable
 
 	/**
 		Sampling for vector glyph pages (rasterized outlines, not bitmap fonts): NONE unless set. The
-		renderer places glyphs on whole device pixels while the field maps to the device by translation
-		alone, so each glyph appears exactly as rasterized; when it can't (a scaled, rotated or projected
-		field) it samples smoothly instead.
+		renderer rasterizes glyphs at the size they're drawn and places them on whole pixels of the screen,
+		so each appears exactly as rasterized; when it can't (a field that's turned, projected or growing)
+		it samples smoothly instead.
 	**/
 	@:noCompletion private inline function __vectorTextureSmoothing():TextureSmoothing
 	{
@@ -1390,11 +1401,7 @@ class TextField extends DisplayObjectContainer implements IFocusable
 
 	function __onGridFitTypeChanged():Void
 	{
-		if (_sharedTextRenderer != null && _sharedTextRenderer.setGridFitType(_gridFitType) && _usingSharedTextRenderer && _richProxy == null)
-		{
-			_sharedTextRenderer.precacheTextLayout(_sharedTextLayout, 0);
-			_sharedTextRenderer.drawTextLayout(_sharedTextLayout, 0);
-		}
+		if (_sharedTextRenderer != null && _sharedTextRenderer.setGridFitType(_gridFitType) && _usingSharedTextRenderer && _richProxy == null) __drawSharedText();
 		if (_richProxy != null) _richProxy.gridFitType = _gridFitType;
 		__setRenderDirty();
 	}

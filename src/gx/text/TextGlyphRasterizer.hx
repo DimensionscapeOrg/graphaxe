@@ -174,15 +174,16 @@ final class TextGlyphRasterizer {
 		#else
 		// a phase shifts the outline by part of a pixel, for a glyph drawn at a whole pixel
 		var subpixelX:Float = xPhaseBucketCount > 1 ? xPhaseBucket / xPhaseBucketCount : 0.0;
-		var image:Image = _renderNativeGlyph(font, glyph, size, shapingSettings, subpixelX);
+		var image:Image = _renderNativeGlyph(font, glyph, size * pixelRatio, shapingSettings, subpixelX);
 		_applyNativeGlyphMaskAdjustments(image, shapingSettings);
-		return _createNativeRasterizedGlyph(image);
+		return _createNativeRasterizedGlyph(image, pixelRatio);
 		#end
 	}
 
-	private static function _createNativeRasterizedGlyph(image:Image):RasterizedGlyph {
+	private static function _createNativeRasterizedGlyph(image:Image, pixelRatio:Float):RasterizedGlyph {
+		var renderScale:Float = 1.0 / pixelRatio;
 		if (image == null) {
-			return new RasterizedGlyph(new BitmapData(1, 1, true, 0x00000000), 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0);
+			return new RasterizedGlyph(new BitmapData(1, 1, true, 0x00000000), 0.0, 0.0, renderScale, 0.0, 0.0, 0.0, 0.0);
 		}
 
 		var nativeGlyphPadding:Int = getNativeGlyphPadding();
@@ -190,15 +191,15 @@ final class TextGlyphRasterizer {
 		var sourceWidth:Int = sourceBitmap.width;
 		var sourceHeight:Int = sourceBitmap.height;
 		if (nativeGlyphPadding <= 0) {
-			return new RasterizedGlyph(sourceBitmap, image.x, image.y, 1.0, 0.0, 0.0, sourceWidth, sourceHeight);
+			return new RasterizedGlyph(sourceBitmap, image.x * renderScale, image.y * renderScale, renderScale, 0.0, 0.0, sourceWidth, sourceHeight);
 		}
 
 		var paddedBitmap = new BitmapData(sourceWidth + (nativeGlyphPadding * 2), sourceHeight + (nativeGlyphPadding * 2), true, 0x00000000);
 		paddedBitmap.copyPixels(sourceBitmap, sourceBitmap.rect, new Point(nativeGlyphPadding, nativeGlyphPadding), true);
 		sourceBitmap.dispose();
 		// Extra atlas padding is compensated in the draw offset so glyph placement still follows shaped advances.
-		return new RasterizedGlyph(paddedBitmap, image.x - nativeGlyphPadding, image.y + nativeGlyphPadding, 1.0, nativeGlyphPadding, nativeGlyphPadding, sourceWidth,
-			sourceHeight);
+		return new RasterizedGlyph(paddedBitmap, (image.x - nativeGlyphPadding) * renderScale, (image.y + nativeGlyphPadding) * renderScale, renderScale,
+			nativeGlyphPadding, nativeGlyphPadding, sourceWidth, sourceHeight);
 	}
 
 	private static function _resolveCurrentSceneAntialiasMode():AntialiasMode {
@@ -206,10 +207,17 @@ final class TextGlyphRasterizer {
 		return runtime != null ? runtime.antialiasMode : AntialiasMode.OFF;
 	}
 
-	private static function _renderNativeGlyph(font:Font, glyph:Glyph, size:Int, ?shapingSettings:TextShapingSettings, subpixelX:Float = 0.0):Image {
+	/** Renders a glyph `pixels` large. */
+	private static function _renderNativeGlyph(font:Font, glyph:Glyph, pixels:Float, ?shapingSettings:TextShapingSettings, subpixelX:Float = 0.0):Image {
 		var limeFont:LimeFont = @:privateAccess font._font;
-		var resolvedShapingSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-		return limeFont.renderGlyphWithLoadFlags(glyph, size, Font.TEXT_DPI, resolvedShapingSettings.resolveNativeGlyphLoadFlags(), subpixelX);
+		var loadFlags:Int = TextShapingSettings.resolve(shapingSettings).resolveNativeGlyphLoadFlags();
+		var whole:Int = Math.round(pixels);
+		if (Math.abs(pixels - whole) < 1.0 / 128.0) {
+			return limeFont.renderGlyphWithLoadFlags(glyph, whole, Font.TEXT_DPI, loadFlags, subpixelX);
+		}
+
+		// Lime takes a whole number of points, 72 of which are a pixel at one dot an inch.
+		return limeFont.renderGlyphWithLoadFlags(glyph, Math.round(pixels * 72.0), 1, loadFlags, subpixelX);
 	}
 
 	private static function _applyNativeGlyphMaskAdjustments(image:Image, ?shapingSettings:TextShapingSettings):Void {

@@ -34,10 +34,6 @@ import gx.text.extensions.TextDecorationLayer;
 import gx.text.extensions.TextDecorationOutlineCommand;
 import gx.text.extensions.builtin.TextStrokeFormatExtension;
 import gx.text._internal.EmbeddedMsdfFontData;
-#if (js && html5)
-import js.Browser;
-import gx.text._internal.html5.Html5GlyphRasterizer;
-#end
 import gx.text.layout.LineBox;
 import gx.text.layout.LayoutRun;
 import gx.text.layout.TextLayout;
@@ -208,9 +204,16 @@ final class GraphaxeTextRenderer {
 	private static inline var VERTICAL_GUTTER:Float = 2.0;
 	private static inline var BULLET_LEFT_INSET:Float = 36.0;
 	private static inline var BULLET_CHAR:String = "\u2022";
-	#if (js && html5)
-	private static inline var HTML5_SCALE_EPSILON:Float = 0.0001;
-	#end
+	/** Two scales nearer than this are one. */
+	private static inline var SCALE_EPSILON:Float = 1.0 / 4096.0;
+	/** How many times in a row the text is drawn at a scale before its glyphs are rasterized at it. */
+	private static inline var SETTLING_DRAWS:Int = 3;
+	/** The least of its size that a glyph is rasterized at. */
+	private static inline var MIN_RASTER_SCALE:Float = 0.05;
+	/** The largest a glyph is rasterized because it's drawn larger than its size, in pixels. */
+	private static inline var MAX_RASTER_SIZE:Float = 256.0;
+	/** The scale that text was last drawn at: likely that of new text, which is laid out before it's anywhere. */
+	private static var _usualScale:Float = 1.0;
 
 	public var view(default, null):Sprite;
 	public var contentOffsetX:Float = 0.0;
@@ -252,17 +255,21 @@ final class GraphaxeTextRenderer {
 	private var _embeddedMsdfMaterial:SDFMaterial;
 	private var _embeddedMsdfRenderingActive:Bool = false;
 	private var _pixelSnapping:Bool = false;
-	// Where the text lands on the device (setDevicePlacement): whether the view maps to device pixels
-	// by translation alone, and the fractional device-pixel position of its origin.
+	// Where the text lands on the screen (setDevicePlacement). Its glyphs are rasterized at the size they're drawn
+	// there, _rasterScale times what they're laid out at...
+	private var _rasterScale:Float = _usualScale;
+	// ...or were until just now: it has been drawn at another scale so many times, and may be growing or shrinking
+	private var _passingScale:Float = 0.0;
+	private var _passingDraws:Int = 0;
+	private var _drawnBefore:Bool = false;
+	// Whether each pixel of theirs is one of the screen's, which they're placed by: how much a unit of the layout is
+	// there, less than 0 where it's drawn mirrored, and the part of a pixel that the view's origin is past a whole one
 	private var _deviceAligned:Bool = true;
+	private var _deviceScaleX:Float = _usualScale;
+	private var _deviceScaleY:Float = _usualScale;
 	private var _deviceOriginX:Float = 0.0;
 	private var _deviceOriginY:Float = 0.0;
-	// The placement last drawn, as compared by setDevicePlacement: the origin's fraction in 1/64 pixels
-	private var _devicePlacementFractionX:Int = 0;
-	private var _devicePlacementFractionY:Int = 0;
 	private var _gridFitType:gx.text.GridFitType = gx.text.GridFitType.PIXEL;
-	private var _deviceScaleX:Float = 1.0;
-	private var _deviceScaleY:Float = 1.0;
 	private var _textureSmoothing:TextureSmoothing;
 	private var _passwordChar:String;
 	private var _passwordGlyphCache:StringMap<GraphaxePasswordGlyphCacheEntry>;
@@ -280,10 +287,6 @@ final class GraphaxeTextRenderer {
 	private var _lastEmittedQuadCount:Int = 0;
 	private var _lastReusedSuffixLineCount:Int = 0;
 	private var _suffixScratch:GraphaxeTextMeshRenderer;
-	#if (js && html5)
-	private var _drawnPixelRatio:Float;
-	private var _drawnPhaseScale:Float;
-	#end
 
 	public function new(width:Float, height:Float) {
 		view = new Sprite();
@@ -387,39 +390,112 @@ final class GraphaxeTextRenderer {
 	}
 
 	/**
-		Where this renderer's view lands on the device, as its field is drawn. When `aligned` (the view maps
-		to device pixels by translation alone), glyphs are placed on whole device pixels and sampled 1:1, so
-		each rasterized glyph appears exactly as rasterized; otherwise they are sampled smoothly. `originX`
-		and `originY` are the view origin in stage units. Returns whether the placement changed, in which
-		case the caller draws the layout again.
+		Where this renderer's view lands on the screen, or on what else it's being drawn into: `world` takes the view to its
+		pixels, and is null where it's drawn in 3D. Glyphs are rasterized at the size they come out there. While the view
+		isn't turned or stretched out of shape, they're placed on whole pixels and sampled 1:1, so each looks exactly as it
+		was rasterized; otherwise they're sampled smoothly. Returns whether the caller is to draw the layout again.
 	**/
-	public function setDevicePlacement(aligned:Bool, originX:Float, originY:Float):Bool {
-		var scaleX:Float = _getCoordinateSnapScaleX(), scaleY:Float = _getCoordinateSnapScaleY();
-		#if (!(js && html5) || graphaxe_native_text_placement)
-		// native glyphs are rasterized at a pixel ratio of 1: at any other device scale they are resampled
-		if (Math.abs(scaleX - 1.0) > 0.0001 || Math.abs(scaleY - 1.0) > 0.0001) aligned = false;
-		#end
-		var fractionX:Float = aligned ? _devicePixelFraction(originX * scaleX) : 0.0;
-		var fractionY:Float = aligned ? _devicePixelFraction(originY * scaleY) : 0.0;
-		// changes are judged to 1/64 pixel, so that rounding noise is not a move; placement uses the exact fraction
-		// compared field by field: this runs for every text field on every render, so it must not allocate
-		var keyX:Int = Math.round(fractionX * 64.0) % 64, keyY:Int = Math.round(fractionY * 64.0) % 64;
-		if (aligned == _deviceAligned && keyX == _devicePlacementFractionX && keyY == _devicePlacementFractionY && scaleX == _deviceScaleX
-			&& scaleY == _deviceScaleY) {
+	public function setDevicePlacement(world:Null<gx.math.Matrix>):Bool {
+		var aligned:Bool = false, rasterized:Bool = false, isFirst:Bool = !_drawnBefore;
+		var scaleX:Float = 0.0, scaleY:Float = 0.0;
+		if (world != null) {
+			scaleX = world.a;
+			scaleY = world.d;
+			var across:Float = Math.abs(scaleX), down:Float = Math.abs(scaleY);
+			aligned = Math.abs(world.b) < 0.000001 && Math.abs(world.c) < 0.000001 && Math.abs(across - down) < SCALE_EPSILON;
+			var scale:Float = aligned ? across : Math.max(Math.sqrt(world.a * world.a + world.b * world.b), Math.sqrt(world.c * world.c + world.d * world.d));
+			rasterized = _settleRasterScale(scale);
+			if (!_isSameScale(scale, _rasterScale)) {
+				aligned = false;
+			}
+		}
+
+		// What is first drawn is where it was taken to be, unless it's between pixels
+		if (isFirst && aligned && !rasterized && _isSameScale(scaleX, _deviceScaleX) && _isSameScale(scaleY, _deviceScaleY)
+			&& _devicePixelFraction(world.tx) == 0.0 && _devicePixelFraction(world.ty) == 0.0) {
+			isFirst = false;
+			_drawnBefore = true;
+		}
+
+		if (!rasterized && !isFirst && aligned == _deviceAligned && (!aligned || (_isSameScale(scaleX, _deviceScaleX) && _isSameScale(scaleY, _deviceScaleY)))) {
+			if (aligned) {
+				_followOrigin(world);
+			}
 			return false;
 		}
 
-		_devicePlacementFractionX = keyX;
-		_devicePlacementFractionY = keyY;
+		_drawnBefore = true;
 		_deviceAligned = aligned;
-		_deviceOriginX = fractionX;
-		_deviceOriginY = fractionY;
-		_deviceScaleX = scaleX;
-		_deviceScaleY = scaleY;
+		if (!aligned && !rasterized && !_hasAttachments) {
+			// the glyphs there are, turned or stretched
+			_resampleGlyphs();
+			return false;
+		}
+
+		if (aligned) {
+			_deviceScaleX = scaleX;
+			_deviceScaleY = scaleY;
+			_deviceOriginX = _devicePixelFraction(world.tx);
+			_deviceOriginY = _devicePixelFraction(world.ty);
+			view.x = 0.0;
+			view.y = 0.0;
+		}
 		_geometryRevision++;
 		_invalidateLineGeometry();
-		_paintCacheValid = false;
 		return true;
+	}
+
+	/**
+		Takes the scale that glyphs are to be rasterized at from the one the text is being drawn at, and returns whether
+		it's another than it was. Text that's growing or shrinking is at each scale for a moment: the glyphs it has are
+		stretched until it stops, or is twice the size they're for.
+	**/
+	private function _settleRasterScale(scale:Float):Bool {
+		var isFirst:Bool = !_drawnBefore;
+		if (scale < MIN_RASTER_SCALE) scale = MIN_RASTER_SCALE;
+		if (_isSameScale(scale, _rasterScale)) {
+			_passingDraws = 0;
+			return false;
+		}
+
+		var change:Float = scale / _rasterScale;
+		if (change < 2.0 && (!isFirst || change < 0.5)) {
+			_passingDraws = _isSameScale(scale, _passingScale) ? _passingDraws + 1 : 1;
+			_passingScale = scale;
+			if (_passingDraws < SETTLING_DRAWS) {
+				// it's to be drawn again, even if nothing else moves, to see whether it has stopped
+				@:privateAccess view.invalidateRenderState();
+				return false;
+			}
+		}
+
+		_rasterScale = _usualScale = scale;
+		_passingDraws = 0;
+		return true;
+	}
+
+	private static inline function _isSameScale(left:Float, right:Float):Bool {
+		return Math.abs(left - right) < SCALE_EPSILON * Math.abs(right);
+	}
+
+	/** Moves the view by less than a pixel, so that glyphs placed on whole pixels are on them wherever its origin is now. */
+	private function _followOrigin(world:gx.math.Matrix):Void {
+		var x:Float = (_deviceOriginX - _devicePixelFraction(world.tx));
+		var y:Float = (_deviceOriginY - _devicePixelFraction(world.ty));
+		x = (x - Math.round(x)) / _deviceScaleX;
+		y = (y - Math.round(y)) / _deviceScaleY;
+		// rounding noise is not a move
+		if (Math.abs((x - view.x) * _deviceScaleX) > 1.0 / 128.0) view.x = x;
+		if (Math.abs((y - view.y) * _deviceScaleY) > 1.0 / 128.0) view.y = y;
+	}
+
+	/** Samples the glyphs there are as they're now to be sampled. */
+	private function _resampleGlyphs():Void {
+		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
+		if (_textMeshLayer != null) _textMeshLayer.contentSmoothing = smoothing;
+		if (_underTextDecorationMesh != null) _underTextDecorationMesh.contentSmoothing = smoothing;
+		if (_overTextDecorationMesh != null) _overTextDecorationMesh.contentSmoothing = smoothing;
+		for (image in _textImages) image.textureSmoothing = smoothing;
 	}
 
 	/** How glyphs are fitted to the pixel grid while device-aligned. Returns whether the layout must be drawn again. */
@@ -431,11 +507,10 @@ final class GraphaxeTextRenderer {
 		_gridFitType = value;
 		_geometryRevision++;
 		_invalidateLineGeometry();
-		_paintCacheValid = false;
 		return true;
 	}
 
-	/** Whether glyphs are drawn on whole device pixels and sampled 1:1: device-aligned, and grid-fitted. */
+	/** Whether glyphs are drawn on whole pixels of the screen and sampled 1:1: aligned with them, and grid-fitted. */
 	private inline function _placesOnDevicePixels():Bool {
 		return _deviceAligned && _gridFitType != gx.text.GridFitType.NONE;
 	}
@@ -468,10 +543,7 @@ final class GraphaxeTextRenderer {
 		if (_textureSmoothing == resolved) return;
 		_geometryRevision++;
 		_textureSmoothing = resolved;
-		if (_hasAttachments) return;
-		var effective = _resolveGlyphTextureSmoothing();
-		if (_textMeshLayer != null) _textMeshLayer.contentSmoothing = effective;
-		for (image in _textImages) image.textureSmoothing = effective;
+		if (!_hasAttachments) _resampleGlyphs();
 	}
 
 	private inline function get_pixelSnapping():Bool {
@@ -515,7 +587,7 @@ final class GraphaxeTextRenderer {
 				var glyph:Glyph = run.getGlyphAt(glyphIndex);
 				var shapingSettings = run.source != null ? run.source.shapingSettings : null;
 				var baselineX:Float = runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
-				var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+				var resolvedBaselineX:Float = _resolveGlyphBaselineX(baselineX, shapingSettings);
 				var glyphTileInfo:GlyphRenderInfo = _getGlyphTileInfoForPosition(font, glyph, size, baselineX, shapingSettings);
 				imageIndex = _drawGlyphImage(imageIndex, glyphTileInfo, resolvedBaselineX + glyphTileInfo.offsetX,
 					baselineY - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, _getRunColor(run), shapingSettings);
@@ -634,6 +706,7 @@ final class GraphaxeTextRenderer {
 		if (_textMeshLayer != null) {
 			if (firstLine == 0) _textMeshLayer.clear();
 			else _textMeshLayer.retainContentQuads(retainedQuads);
+			if (!_hasAttachments) _textMeshLayer.contentSmoothing = _resolveGlyphTextureSmoothing();
 		}
 		_lineGeometry.resize(firstLine);
 		_lastReusedLineCount = firstLine;
@@ -717,7 +790,7 @@ final class GraphaxeTextRenderer {
 					var glyph:Glyph = run.getGlyphAt(glyphIndex);
 					var shapingSettings = run.source != null ? run.source.shapingSettings : null;
 					var baselineX:Float = runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
-					var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+					var resolvedBaselineX:Float = _resolveGlyphBaselineX(baselineX, shapingSettings);
 					var glyphTileInfo:GlyphRenderInfo = _getGlyphTileInfoForPosition(font, glyph, size, baselineX, shapingSettings);
 					textIndex = _drawGlyphImage(textIndex, glyphTileInfo, resolvedBaselineX + glyphTileInfo.offsetX,
 						line.baselineY - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, _getRunColor(run), shapingSettings);
@@ -735,9 +808,6 @@ final class GraphaxeTextRenderer {
 		_drawnLayout = cacheLines ? layout : null; _drawnGeometryRevision = _geometryRevision;
 		_drawnWidth = viewportWidth; _drawnHeight = viewportHeight; _drawnOffsetX = contentOffsetX;
 		_drawnSnapX = _getCoordinateSnapScaleX(); _drawnSnapY = _getCoordinateSnapScaleY();
-		#if (js && html5)
-		_drawnPixelRatio = _getHtml5GlyphPixelRatio(); _drawnPhaseScale = _getHtml5GlyphPhaseScaleX();
-		#end
 
 		_trimImages(_underlineQuads, _underlineLayer, underlineIndex);
 		_trimImages(_textImages, _textLayer, textIndex);
@@ -763,10 +833,11 @@ final class GraphaxeTextRenderer {
 		while (oldIndex >= prefix && newIndex >= prefix) {
 			var saved = _lineGeometry[oldIndex], line = layout.lineBoxes[newIndex];
 			var dy = line.y - saved.y;
-			// Vertical moves preserve horizontal raster phases. With pixel snapping enabled,
-			// only integral device-pixel translations preserve the original rounding.
+			// Vertical moves preserve horizontal raster phases. Where glyphs are on whole pixels, only moving
+			// by whole ones keeps them there.
 			if (!saved.matchesContent(line) || line.x != saved.x || line.baselineY - saved.baselineY != dy
 				|| (_pixelSnapping && dy * _drawnSnapY != Math.round(dy * _drawnSnapY))
+				|| (_placesOnDevicePixels() && Math.abs(dy * _deviceScaleY - Math.round(dy * _deviceScaleY)) > 0.001)
 				|| saved.visible != _isLineVisible(line) || (count > 0 && dy != delta)) break;
 			delta = dy; count++; oldIndex--; newIndex--;
 		}
@@ -781,9 +852,6 @@ final class GraphaxeTextRenderer {
 		if (layout != _drawnLayout || _drawnGeometryRevision != _geometryRevision || _displayAsPassword
 			|| _drawnWidth != viewportWidth || _drawnHeight != viewportHeight || _drawnOffsetX != contentOffsetX) return false;
 		if (_drawnSnapX != _getCoordinateSnapScaleX() || _drawnSnapY != _getCoordinateSnapScaleY()) return false;
-		#if (js && html5)
-		if (_drawnPixelRatio != _getHtml5GlyphPixelRatio() || _drawnPhaseScale != _getHtml5GlyphPhaseScaleX()) return false;
-		#end
 		return true;
 	}
 
@@ -804,6 +872,7 @@ final class GraphaxeTextRenderer {
 
 		mesh = new GraphaxeTextMeshRenderer();
 		mesh.interactive = false;
+		mesh.contentSmoothing = _resolveGlyphTextureSmoothing();
 		// under the text: above the under-text rectangles, below the glyphs; over it: above everything
 		if (under) {
 			view.addChildAt(mesh, view.getChildIndex(_textMeshLayer));
@@ -838,7 +907,6 @@ final class GraphaxeTextRenderer {
 		var shapingSettings = run.source != null ? run.source.shapingSettings : null;
 		var size:Int = run.format.__resolvedSize;
 		@:privateAccess var font:Font = run.format.__font;
-		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
 		// on an MSDF atlas, copies are distance fields too, drawn through the field's MSDF material
 		var msdfData:EmbeddedMsdfFontData = _embeddedMsdfRenderingActive && font != null ? font._getEmbeddedMsdfData() : null;
 		for (glyphIndex in 0...run.glyphLength) {
@@ -850,7 +918,7 @@ final class GraphaxeTextRenderer {
 			var baselineX:Float = command.runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
 			for (offset in command.offsets) {
 				var offsetBaselineX:Float = baselineX + offset.x;
-				var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(offsetBaselineX, shapingSettings);
+				var resolvedBaselineX:Float = _resolveGlyphBaselineX(offsetBaselineX, shapingSettings);
 				var glyphTileInfo:GlyphRenderInfo = _getGlyphTileInfoForPosition(font, glyph, size, offsetBaselineX, shapingSettings);
 				if (glyphTileInfo == null || glyphTileInfo.tileset == null) {
 					continue;
@@ -865,9 +933,10 @@ final class GraphaxeTextRenderer {
 				var y:Float = _snapGlyphCoordinateY(command.baselineY + offset.y - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, shapingSettings);
 				if (msdfData != null && glyphTileInfo.tileset == msdfData.tileset) {
 					mesh.addGlyphWithMaterial(_getMsdfCopyMaterial(), texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color,
-						command.alpha, smoothing);
+						command.alpha, _resolveGlyphTextureSmoothing());
 				} else {
-					mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha, smoothing);
+					mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha,
+						_resolveGlyphSmoothing(glyphTileInfo));
 				}
 			}
 		}
@@ -892,7 +961,6 @@ final class GraphaxeTextRenderer {
 			return;
 		}
 
-		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
 		var msdfMaterial:SDFMaterial = _embeddedMsdfRenderingActive ? _getMsdfOutlineMaterial(font, size, command.thickness) : null;
 		for (glyphIndex in 0...run.glyphLength) {
 			if (_shouldSkipRenderableGlyph(run, glyphIndex)) {
@@ -917,14 +985,15 @@ final class GraphaxeTextRenderer {
 				continue;
 			}
 
-			var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+			var resolvedBaselineX:Float = _resolveGlyphBaselineX(baselineX, shapingSettings);
 			var x:Float = _snapGlyphCoordinateX(resolvedBaselineX + glyphTileInfo.offsetX, shapingSettings);
 			var y:Float = _snapGlyphCoordinateY(command.baselineY - run.getGlyphYOffsetAt(glyphIndex) - glyphTileInfo.offsetY, shapingSettings);
 			if (material != null) {
 				mesh.addGlyphWithMaterial(material, texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha,
-					smoothing);
+					_resolveGlyphTextureSmoothing());
 			} else {
-				mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha, smoothing);
+				mesh.addGlyph(texture, x, y, glyphTileInfo.renderScale, glyphTileInfo.renderScale, command.color, command.alpha,
+					_resolveGlyphSmoothing(glyphTileInfo));
 			}
 		}
 	}
@@ -993,6 +1062,8 @@ final class GraphaxeTextRenderer {
 	public function drawExtensionVisuals(rectangles:Array<TextDecorationRect>, glyphCommands:Array<TextDecorationGlyphCommand>,
 			?outlineCommands:Array<TextDecorationOutlineCommand>):Void {
 		_clearDecorationMeshes();
+		if (_underTextDecorationMesh != null) _underTextDecorationMesh.contentSmoothing = _resolveGlyphTextureSmoothing();
+		if (_overTextDecorationMesh != null) _overTextDecorationMesh.contentSmoothing = _resolveGlyphTextureSmoothing();
 		if ((rectangles == null || rectangles.length == 0) && (glyphCommands == null || glyphCommands.length == 0)
 			&& (outlineCommands == null || outlineCommands.length == 0)) {
 			_trimImages(_underTextExtensionQuads, _underTextExtensionLayer, 0);
@@ -1446,109 +1517,33 @@ final class GraphaxeTextRenderer {
 		return advance;
 	}
 
-	#if (js && html5)
-	private inline function _getHtml5GlyphEffectivePixelRatio():Float {
-		var runtime:GraphaxeRuntime = GraphaxeRuntime.current;
-		var pixelRatio:Float = runtime != null && runtime.config != null && runtime.config.contentScaleFactor > 0.0
-			? runtime.config.contentScaleFactor
-			: (runtime != null && runtime.window != null ? runtime.window.scale : Browser.window.devicePixelRatio);
-		return pixelRatio < 1.0 || Math.isNaN(pixelRatio) ? 1.0 : pixelRatio;
-	}
-
-	private inline function _getHtml5GlyphPixelRatio():Float {
-		return Html5GlyphRasterizer.resolveRasterPixelRatio(_getHtml5GlyphEffectivePixelRatio());
-	}
-
-	private function _getHtml5GlyphPhaseScaleX():Float {
-		var runtime:GraphaxeRuntime = GraphaxeRuntime.current;
-		var resolvedScaleX:Float = Math.NaN;
-		if (runtime != null && runtime.window != null) {
-			var phaseScaleX:Float = runtime.window.scale * runtime.window.stageViewScaleX;
-			if (phaseScaleX > 0.0 && !Math.isNaN(phaseScaleX)) {
-				resolvedScaleX = phaseScaleX;
-			}
-		}
-
-		return !Math.isNaN(resolvedScaleX) ? resolvedScaleX : _getHtml5GlyphPixelRatio();
-	}
-
-	private inline function _getHtml5GlyphPhaseBucketCount(?shapingSettings:TextShapingSettings):Int {
-		var resolvedSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-		if (!resolvedSettings.allowsHtml5PhaseBuckets()) {
-			return 1;
-		}
-
-		return Html5GlyphRasterizer.X_PHASE_BUCKET_COUNT;
-	}
-
-	private inline function _isHtml5IntegralPixelScale(scale:Float):Bool {
-		return scale > 0.0 && Math.abs(scale - Math.round(scale)) <= HTML5_SCALE_EPSILON;
-	}
-
-	private inline function _usesHtml5FractionalGlyphPhasePlacement(?shapingSettings:TextShapingSettings):Bool {
-		return _getHtml5GlyphPhaseBucketCount(shapingSettings) > 1;
-	}
-
-	private inline function _getHtml5GlyphPhaseBucket(logicalBaselineX:Float, pixelRatio:Float, phaseCount:Int):Int {
-		var resolvedPixelRatio:Float = pixelRatio < 1.0 || Math.isNaN(pixelRatio) ? 1.0 : pixelRatio;
-		if (phaseCount <= 1) {
-			return 0;
-		}
-
-		var deviceBaselineX:Float = logicalBaselineX * resolvedPixelRatio;
-		var phase:Float = deviceBaselineX - Math.floor(deviceBaselineX);
-		var bucket:Int = Std.int(Math.floor((phase * phaseCount) + 0.5));
-		if (bucket >= phaseCount) {
-			bucket = 0;
-		}
-
-		return bucket;
-	}
-	#end
-
-	#if (js && html5 && !graphaxe_native_text_placement)
-	private inline function _resolveHtml5GlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
-		return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
-	}
-
-	/** A glyph's tile for where it lands; with `strokeRadius` > 0, its raster outline tile (never an MSDF tile). */
-	private function _getGlyphTileInfoForPosition(font:Font, glyph:Glyph, size:Int, logicalBaselineX:Float,
-			?shapingSettings:TextShapingSettings, strokeRadius:Int = 0):GlyphRenderInfo {
-		if (_embeddedMsdfRenderingActive && font != null && strokeRadius <= 0) {
-			var msdfGlyphInfo:GlyphRenderInfo = font.getEmbeddedMsdfGlyphTileInfo(glyph, size);
-			if (msdfGlyphInfo != null) {
-				return msdfGlyphInfo;
-			}
-		}
-		var pixelRatio:Float = _getHtml5GlyphPixelRatio();
-		var phaseCount:Int = _getHtml5GlyphPhaseBucketCount(shapingSettings);
-		var phaseBucket:Int = _getHtml5GlyphPhaseBucket(logicalBaselineX, _getHtml5GlyphPhaseScaleX(), phaseCount);
-		return font.getGlyphTileInfo(glyph, size, pixelRatio, phaseBucket, phaseCount, shapingSettings, strokeRadius);
-	}
-	#else
-	/** Horizontal phases a native glyph is rasterized at with GridFitType.SUBPIXEL. */
-	private static inline var NATIVE_SUBPIXEL_PHASES:Int = 4;
-
 	/** Phases per pixel: SUBPIXEL places glyphs to a quarter pixel, PIXEL to whole pixels. */
-	private inline function _nativeGlyphPhases():Int {
-		return _gridFitType == gx.text.GridFitType.SUBPIXEL ? NATIVE_SUBPIXEL_PHASES : 1;
+	private inline function _glyphPhases(?shapingSettings:TextShapingSettings):Int {
+		return (_gridFitType == gx.text.GridFitType.SUBPIXEL || TextShapingSettings.resolve(shapingSettings).usesGlyphPhases()) && _deviceScaleX > 0.0
+			? GlyphCacheManager.GLYPH_PHASES : 1;
 	}
 
-	/** A glyph's device x, in 1/_nativeGlyphPhases() pixel steps. */
-	private inline function _nativeGlyphDeviceStep(logicalBaselineX:Float):Int {
-		return Math.round((_deviceOriginX + logicalBaselineX * _deviceScaleX) * _nativeGlyphPhases());
+	/** Where a glyph is across the screen, in 1/_glyphPhases() pixel steps. */
+	private inline function _glyphDeviceStep(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Int {
+		return Math.round((_deviceOriginX + logicalBaselineX * _deviceScaleX) * _glyphPhases(shapingSettings));
 	}
 
-	// On device pixels, a glyph is drawn at the whole pixel at or left of its position, from a raster
+	// On the screen's pixels, a glyph is drawn at the whole pixel at or left of its position, from a raster
 	// shifted by the rest (its phase), so it is placed to half a phase step and sampled 1:1. With one
 	// phase (PIXEL) that is the nearest whole pixel and an unshifted raster.
-	private inline function _resolveHtml5GlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
+	private inline function _resolveGlyphBaselineX(logicalBaselineX:Float, ?shapingSettings:TextShapingSettings):Float {
 		if (!_placesOnDevicePixels()) {
 			return _snapGlyphCoordinateX(logicalBaselineX, shapingSettings);
 		}
 
-		var wholePixel:Int = Math.floor(_nativeGlyphDeviceStep(logicalBaselineX) / _nativeGlyphPhases());
+		var wholePixel:Int = Math.floor(_glyphDeviceStep(logicalBaselineX, shapingSettings) / _glyphPhases(shapingSettings));
 		return (wholePixel - _deviceOriginX) / _deviceScaleX;
+	}
+
+	/** How many times its size a glyph is rasterized at: as large as it's drawn, unless that's huge. */
+	private inline function _glyphRasterScale(size:Int):Float {
+		var largest:Float = size < MAX_RASTER_SIZE ? MAX_RASTER_SIZE / size : 1.0;
+		return _rasterScale < largest ? _rasterScale : largest;
 	}
 
 	/** A glyph's tile for where it lands; with `strokeRadius` > 0, its raster outline tile (never an MSDF tile). */
@@ -1561,15 +1556,14 @@ final class GraphaxeTextRenderer {
 			}
 		}
 		if (!_placesOnDevicePixels()) {
-			return font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, shapingSettings, strokeRadius);
+			return font.getGlyphTileInfo(glyph, size, _glyphRasterScale(size), 0, 1, shapingSettings, strokeRadius);
 		}
 
-		var phases:Int = _nativeGlyphPhases();
-		var step:Int = _nativeGlyphDeviceStep(logicalBaselineX);
+		var phases:Int = _glyphPhases(shapingSettings);
+		var step:Int = _glyphDeviceStep(logicalBaselineX, shapingSettings);
 		var phase:Int = step - Math.floor(step / phases) * phases;
-		return font.getGlyphTileInfo(glyph, size, 1.0, phase, phases, shapingSettings, strokeRadius);
+		return font.getGlyphTileInfo(glyph, size, _glyphRasterScale(size), phase, phases, shapingSettings, strokeRadius);
 	}
-	#end
 
 	private inline function _isLineVisible(line:LineBox):Bool {
 		if (line == null || line.y < VERTICAL_GUTTER - 0.001) {
@@ -1679,7 +1673,13 @@ final class GraphaxeTextRenderer {
 
 		var thickness:Float = _getUnderlineThickness(run);
 		var quad:Image = _getOrCreateSolidImage(_underlineQuads, _underlineLayer, quadIndex++, _getRunColor(run));
-		_applySolidImage(quad, clippedStartX, _getUnderlineY(line, run, thickness), clippedEndX - clippedStartX, thickness, _getRunColor(run), 1.0);
+		var y:Float = _getUnderlineY(line, run, thickness);
+		if (_placesOnDevicePixels()) {
+			var scale:Float = Math.abs(_deviceScaleY);
+			y = _snapGlyphCoordinateY(y);
+			thickness = Math.max(1.0, Math.round(thickness * scale)) / scale;
+		}
+		_applySolidImage(quad, clippedStartX, y, clippedEndX - clippedStartX, thickness, _getRunColor(run), 1.0);
 		return quadIndex;
 	}
 
@@ -1825,7 +1825,7 @@ final class GraphaxeTextRenderer {
 
 		if (_textMeshLayer != null) {
 			_textMeshLayer.addGlyph(texture, _snapGlyphCoordinateX(x, shapingSettings), _snapGlyphCoordinateY(y, shapingSettings), glyphTileInfo.renderScale,
-				glyphTileInfo.renderScale, color, 1.0, _resolveGlyphTextureSmoothing());
+				glyphTileInfo.renderScale, color, 1.0, _resolveGlyphSmoothing(glyphTileInfo));
 		}
 		return imageIndex;
 	}
@@ -1878,7 +1878,7 @@ final class GraphaxeTextRenderer {
 		}
 
 		var baselineX:Float = line.x + contentOffsetX - (BULLET_LEFT_INSET * 0.55);
-		var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+		var resolvedBaselineX:Float = _resolveGlyphBaselineX(baselineX, shapingSettings);
 		var glyphTileInfo:GlyphRenderInfo = _getGlyphTileInfoForPosition(font, bulletGlyph, run.format.__resolvedSize, baselineX, shapingSettings);
 		return _drawGlyphImage(imageIndex, glyphTileInfo, resolvedBaselineX + glyphTileInfo.offsetX, line.baselineY - glyphTileInfo.offsetY, _getRunColor(run), shapingSettings);
 	}
@@ -1919,19 +1919,18 @@ final class GraphaxeTextRenderer {
 		if (_embeddedMsdfRenderingActive) {
 			return TextureSmoothing.BILINEAR;
 		}
-		#if (js && html5 && !graphaxe_native_text_placement)
-		if (_textureSmoothing == TextureSmoothing.NONE
-			&& Math.abs(_getHtml5GlyphPixelRatio() - _getHtml5GlyphEffectivePixelRatio()) > HTML5_SCALE_EPSILON) {
-			return TextureSmoothing.BILINEAR;
-		}
-		#else
-		// 1:1 sampling is exact only when the glyphs sit on whole device pixels at the device scale
+		// 1:1 sampling is exact only when the glyphs sit on whole pixels at the size they're drawn
 		if (_textureSmoothing == TextureSmoothing.NONE && !_placesOnDevicePixels()) {
 			return TextureSmoothing.BILINEAR;
 		}
-		#end
 
 		return _textureSmoothing;
+	}
+
+	/** How one glyph is sampled: smoothly where it's rasterized at another size than it's drawn, as huge text is. */
+	private inline function _resolveGlyphSmoothing(glyphTileInfo:GlyphRenderInfo):TextureSmoothing {
+		var smoothing:TextureSmoothing = _resolveGlyphTextureSmoothing();
+		return smoothing == TextureSmoothing.NONE && Math.abs(glyphTileInfo.renderScale * _rasterScale - 1.0) > 0.01 ? TextureSmoothing.BILINEAR : smoothing;
 	}
 
 	private inline function _snapCoordinateX(value:Float):Float {
@@ -1961,12 +1960,10 @@ final class GraphaxeTextRenderer {
 	}
 
 	private inline function _snapGlyphCoordinateX(value:Float, ?shapingSettings:TextShapingSettings):Float {
-		#if (!(js && html5) || graphaxe_native_text_placement)
 		if (_placesOnDevicePixels()) {
 			return (Math.round(_deviceOriginX + value * _deviceScaleX) - _deviceOriginX) / _deviceScaleX;
 		}
-		#end
-		if (!_shouldSnapGlyphPlacementX(shapingSettings)) {
+		if (!_shouldSnapGlyphPlacement(shapingSettings)) {
 			return value;
 		}
 
@@ -1974,11 +1971,9 @@ final class GraphaxeTextRenderer {
 	}
 
 	private inline function _snapGlyphCoordinateY(value:Float, ?shapingSettings:TextShapingSettings):Float {
-		#if (!(js && html5) || graphaxe_native_text_placement)
 		if (_placesOnDevicePixels()) {
 			return (Math.round(_deviceOriginY + value * _deviceScaleY) - _deviceOriginY) / _deviceScaleY;
 		}
-		#end
 		if (!_shouldSnapGlyphPlacement(shapingSettings)) {
 			return value;
 		}
@@ -1988,18 +1983,6 @@ final class GraphaxeTextRenderer {
 
 	private inline function _shouldSnapGlyphPlacement(?shapingSettings:TextShapingSettings):Bool {
 		return _pixelSnapping;
-	}
-
-	private inline function _shouldSnapGlyphPlacementX(?shapingSettings:TextShapingSettings):Bool {
-		if (!_shouldSnapGlyphPlacement(shapingSettings)) {
-			return false;
-		}
-		#if (js && html5)
-		if (_usesHtml5FractionalGlyphPhasePlacement(shapingSettings)) {
-			return false;
-		}
-		#end
-		return true;
 	}
 
 	private function _getCoordinateSnapScaleX():Float {
@@ -2146,7 +2129,7 @@ final class GraphaxeTextRenderer {
 					if (passwordGlyph != null && passwordGlyph.glyph != null) {
 						var shapingSettings = run.source != null ? run.source.shapingSettings : null;
 						var baselineX:Float = currentX + passwordGlyph.xOffset;
-						var resolvedBaselineX:Float = _resolveHtml5GlyphBaselineX(baselineX, shapingSettings);
+						var resolvedBaselineX:Float = _resolveGlyphBaselineX(baselineX, shapingSettings);
 						var glyphTileInfo:GlyphRenderInfo = _getGlyphTileInfoForPosition(run.format.__font, passwordGlyph.glyph, run.format.__resolvedSize,
 							baselineX, shapingSettings);
 						textIndex = _drawGlyphImage(textIndex, glyphTileInfo, resolvedBaselineX + glyphTileInfo.offsetX,

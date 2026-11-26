@@ -57,8 +57,8 @@ final class TextShapingSettings {
 			+ Std.int(Math.round(sharpness)) + "|" + Std.int(Math.round(thickness)) + "|" + Std.string(directionMode).toLowerCase();
 	}
 
-	/** Returns `true` when HTML5 text may use multi-phase glyph raster variants. */
-	public inline function allowsHtml5PhaseBuckets():Bool {
+	/** Returns `true` when glyphs are to be rasterized for where they are between pixels. */
+	public inline function usesGlyphPhases():Bool {
 		return antiAliasType == AntiAliasType.SUBPIXEL;
 	}
 

@@ -5,6 +5,8 @@ import gx.math.Rectangle;
 import gx.text.FontAtlas.AtlasObject;
 import gx.text.FontAtlas;
 import gx.text.FontAtlas.AtlasCollection;
+import gx.text.FontAtlas.GlyphPages;
+import gx.text.FontAtlas.GlyphRenderInfo;
 import gx.text._internal.TextTileset;
 import gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer;
 import gx.text.engine.TextShapingSettings;
@@ -15,6 +17,7 @@ import utest.Test;
 
 @:access(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
 @:access(gx.text.AtlasCollection)
+@:access(gx.text.FontAtlas)
 @:access(gx.text.AtlasRasterBucket)
 class SharedGlyphTextureTest extends Test {
     var fields:Array<GraphaxeTextRenderer>;
@@ -31,6 +34,9 @@ class SharedGlyphTextureTest extends Test {
         for (bitmap in bitmaps) bitmap.dispose();
         for (family in families) family.dispose();
         FontAtlas.maxIdleSharedGlyphBytes=8*1024*1024;
+    }
+    static function atlasesOf(bucket:gx.text.FontAtlas.AtlasRasterBucket):Array<AtlasObject> {
+        var found=[]; bucket.appendAtlases(found); return found;
     }
     function field():GraphaxeTextRenderer {
         var value = new GraphaxeTextRenderer(100,30); fields.push(value); return value;
@@ -189,21 +195,56 @@ class SharedGlyphTextureTest extends Test {
         Assert.equals(0x12,ta.data.pixels.get(0));
         Assert.isTrue(ta.data == tb.data);
     }
-    public function testSubpixelBucketsReserveDistinctLayersInTheirSharedFamily():Void {
-        var collection=new AtlasCollection();
-        var glyph=new BitmapData(12,12,true,0xFFFFFFFF);
-        var settings=new TextShapingSettings();
-        var a=collection._getOrCreateBucket(1000,0,2,settings)._getOrCreatePageSet(256);
-        var b=collection._getOrCreateBucket(1000,1,2,settings)._getOrCreatePageSet(256);
-        var pa=a.reserveGlyphSlot(glyph).atlas, pb=b.reserveGlyphSlot(glyph).atlas;
+    public function testEveryFontAndSizeSharesAPageAndPagesTakeDistinctLayers():Void {
+        var pages=new GlyphPages(256), one=new AtlasCollection(pages), other=new AtlasCollection(pages);
+        var small=new BitmapData(12,12,true,0xFFFFFFFF), glyph=new BitmapData(200,200,true,0xFFFFFFFF), settings=new TextShapingSettings();
+        var a=one._getOrCreateBucket(1000,0,2,settings), b=one._getOrCreateBucket(1000,1,2,settings), c=other._getOrCreateBucket(1250,0,1,settings);
+        var first=pages.place(small,a).atlas;
+        Assert.equals(first,pages.place(small,b).atlas); Assert.equals(first,pages.place(small,c).atlas);
+        var pa=pages.place(glyph,a).atlas, pb=pages.place(glyph,c).atlas;
+        Assert.equals(first,pa); Assert.notEquals(pa,pb);
         var family=pa.arrayFamily;
         Assert.equals(family,pb.arrayFamily);
         Assert.notEquals(pa.arrayLayer,pb.arrayLayer);
         var f=field(); var ta=f._getTextureForTile(pa,0), tb=f._getTextureForTile(pb,0);
         Assert.equals(family,ta.data.arrayFamily); Assert.equals(family,tb.data.arrayFamily);
-        collection.dispose(); glyph.dispose();
+        pages.dispose();
+        small.dispose(); glyph.dispose();
         Assert.equals(family,ta.data.arrayFamily); Assert.equals(family,tb.data.arrayFamily);
         f.disposeOwnedResources(); Assert.isTrue(ta.data == null || ta.data.disposed);
         Assert.equals(0,family.layerCount);
+    }
+    public function testAPageGoesWithTheLastFontThatHasGlyphsThere():Void {
+        var pages=new GlyphPages(256), one=new AtlasCollection(pages), other=new AtlasCollection(pages);
+        var glyph=new BitmapData(12,12,true,0xFFFFFFFF), settings=new TextShapingSettings();
+        var a=one._getOrCreateBucket(1000,0,1,settings), b=other._getOrCreateBucket(1000,0,1,settings);
+        for (bucket in [a,b]) {
+            var place=pages.place(glyph,bucket);
+            bucket.rememberGlyphRenderInfo(65,new GlyphRenderInfo(place.tileIndex,place.atlas,0,0,1));
+        }
+        var shared=pages.getPageSet(256).atlases[0];
+        one.dispose(); Assert.isFalse(shared.isRetired); Assert.notNull(b.getCachedGlyphRenderInfo(65));
+        other.dispose(); Assert.isTrue(shared.isRetired); Assert.equals(0,pages.getPageSet(256).atlases.length);
+        // What comes next begins another page.
+        var place=pages.place(glyph,a); Assert.isFalse(place.atlas == shared); Assert.equals(0,place.x);
+        // A page let go of takes its glyphs from whoever had them.
+        a.rememberGlyphRenderInfo(66,new GlyphRenderInfo(place.tileIndex,place.atlas,0,0,1));
+        Assert.equals(1,atlasesOf(a).length);
+        Assert.isTrue(place.atlas.pageSet.retire(place.atlas));
+        Assert.isNull(a.getCachedGlyphRenderInfo(66)); Assert.equals(0,atlasesOf(a).length);
+        pages.dispose(); glyph.dispose();
+    }
+    public function testFontsShareThePagesOfTheWholeApp():Void {
+        var settings=new TextShapingSettings(), infos=[];
+        for (size in [15,16,17,40]) for (stroke in [0,2]) {
+            var atlas=new FontAtlas(new gx.text.Font()), collection=new AtlasCollection(atlas._getPages());
+            Assert.equals(GlyphPages.shared,atlas._getPages());
+            var bitmap=new BitmapData(size,size,true,0xFFFFFFFF);
+            infos.push(GlyphPages.shared.place(bitmap,collection._getOrCreateBucket(1000,0,1,settings,stroke)).atlas);
+            bitmap.dispose();
+        }
+        for (page in infos) Assert.equals(infos[0].arrayFamily,page.arrayFamily);
+        Assert.equals(512,infos[0].bitmapData.width);
+        for (page in infos) if (!page.isRetired) page.pageSet.retire(page);
     }
 }

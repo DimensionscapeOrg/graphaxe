@@ -32,7 +32,7 @@ final class Html5TextTools {
 		return buildCssFont(resolveCssFontFamilyForResolved(requestedFont, resolvedFontName), size, useBold, useItalic);
 	}
 
-	public static function getCssFontForResolvedFont(fontFamily:String, size:Int, fontStyle:String):String {
+	public static function getCssFontForResolvedFont(fontFamily:String, size:Float, fontStyle:String):String {
 		var useBold:Bool = false;
 		var useItalic:Bool = false;
 		switch (fontStyle) {
@@ -48,7 +48,7 @@ final class Html5TextTools {
 		return buildCssFont(resolveCssFontFamilyName(fontFamily), size, useBold, useItalic);
 	}
 
-	public static function buildCssFont(fontFamily:String, size:Int, useBold:Bool, useItalic:Bool):String {
+	public static function buildCssFont(fontFamily:String, size:Float, useBold:Bool, useItalic:Bool):String {
 		var parts:Array<String> = [];
 		var familyEncodesStyle:Bool = _familyEncodesStyle(fontFamily);
 		if (!familyEncodesStyle && useItalic) {

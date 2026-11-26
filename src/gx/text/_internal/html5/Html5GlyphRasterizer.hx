@@ -20,31 +20,12 @@ import js.html.CanvasRenderingContext2D;
 @:access(gx.text.Font)
 final class Html5GlyphRasterizer {
 	#if (js && html5)
-	public static inline var X_PHASE_BUCKET_COUNT:Int = 4;
-	private static inline var GLYPH_PADDING_DEVICE:Int = 2;
+	private static inline var GLYPH_PADDING:Int = 2;
 	private static var _canvas:CanvasElement;
 	private static var _context:CanvasRenderingContext2D;
 	#end
 
-	public static function resolveRasterPixelRatio(pixelRatio:Float):Float {
-		#if !(js && html5)
-		return pixelRatio;
-		#else
-		var resolvedPixelRatio:Float = pixelRatio;
-		if (resolvedPixelRatio < 1.0 || Math.isNaN(resolvedPixelRatio)) {
-			resolvedPixelRatio = 1.0;
-		}
-		// HTML5 canvas glyph rasterization becomes unstable at fractional backing scales.
-		// Raster to the next whole-device scale, then let the runtime place and sample it.
-		var roundedUpPixelRatio:Float = Math.ceil(resolvedPixelRatio);
-		if (roundedUpPixelRatio > 0.0 && !Math.isNaN(roundedUpPixelRatio)) {
-			resolvedPixelRatio = roundedUpPixelRatio;
-		}
-
-		return resolvedPixelRatio;
-		#end
-	}
-
+	/** A glyph `pixelRatio` times its size, which may be any number of times. */
 	public static function rasterize(font:Font, glyph:Glyph, size:Int, pixelRatio:Float = 1.0, xPhaseBucket:Int = 0, xPhaseBucketCount:Int = 1,
 			?shapingSettings:TextShapingSettings):RasterizedGlyph {
 		#if !(js && html5)
@@ -55,21 +36,14 @@ final class Html5GlyphRasterizer {
 			return _createEmptyGlyph();
 		}
 
-		var resolvedShapingSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-
-		var resolvedPixelRatio:Float = resolveRasterPixelRatio(pixelRatio);
-
-		var resolvedPhaseBucketCount:Int = xPhaseBucketCount <= 1 ? 1 : xPhaseBucketCount;
-		var resolvedPhaseBucket:Int = xPhaseBucket % resolvedPhaseBucketCount;
-		if (resolvedPhaseBucket < 0) {
-			resolvedPhaseBucket += resolvedPhaseBucketCount;
-		}
-
-		var phaseOffsetDevice:Float = resolvedPhaseBucketCount <= 1 ? 0.0 : resolvedPhaseBucket / resolvedPhaseBucketCount;
-		var glyphPaddingDevice:Int = GLYPH_PADDING_DEVICE + TextGlyphRasterizer.getAdditionalSceneAntialiasPadding();
-		var paddingCss:Float = glyphPaddingDevice / resolvedPixelRatio;
+		var scale:Float = pixelRatio > 0.0 ? pixelRatio : 1.0;
+		var pixels:Float = size * scale;
+		var phaseCount:Int = xPhaseBucketCount <= 1 ? 1 : xPhaseBucketCount;
+		var phase:Float = ((xPhaseBucket % phaseCount + phaseCount) % phaseCount) / phaseCount;
+		var padding:Int = GLYPH_PADDING + TextGlyphRasterizer.getAdditionalSceneAntialiasPadding();
+		var cssFont:String = Html5TextTools.getCssFontForResolvedFont(font.fontName, pixels, font.fontStyle);
 		var context:CanvasRenderingContext2D = _getContext();
-		context.font = _buildCssFont(font, size);
+		context.font = cssFont;
 		context.textAlign = "left";
 		context.textBaseline = "alphabetic";
 
@@ -78,42 +52,29 @@ final class Html5GlyphRasterizer {
 		var advanceWidth:Float = _readMetric(metrics, "width", 0.0);
 		var left:Float = _readMetric(metrics, "actualBoundingBoxLeft", 0.0);
 		var right:Float = _readMetric(metrics, "actualBoundingBoxRight", advanceWidth > 0.0 ? advanceWidth : 0.0);
-		var ascent:Float = _readMetric(metrics, "actualBoundingBoxAscent", size * 0.8);
-		var descent:Float = _readMetric(metrics, "actualBoundingBoxDescent", size * 0.2);
-		var visualWidth:Float = left + right;
-		var visualHeight:Float = ascent + descent;
-		if (visualWidth <= 0.01 || visualHeight <= 0.01) {
+		var ascent:Float = _readMetric(metrics, "actualBoundingBoxAscent", pixels * 0.8);
+		var descent:Float = _readMetric(metrics, "actualBoundingBoxDescent", pixels * 0.2);
+		if (left + right <= 0.01 || ascent + descent <= 0.01) {
 			return _createEmptyGlyph();
 		}
 
-		var originX:Float = paddingCss + left + (phaseOffsetDevice / resolvedPixelRatio);
-		var baselineY:Float = paddingCss + ascent;
-		var canvasWidth:Int = Std.int(Math.ceil(((visualWidth + (paddingCss * 2.0)) * resolvedPixelRatio) + 1.0));
-		var canvasHeight:Int = Std.int(Math.ceil(((visualHeight + (paddingCss * 2.0)) * resolvedPixelRatio) + 1.0));
-		if (canvasWidth < 1) {
-			canvasWidth = 1;
-		}
-		if (canvasHeight < 1) {
-			canvasHeight = 1;
-		}
-
+		// The glyph's origin is on a whole pixel of the tile, as it's drawn at one of the screen's, or past it by its phase.
+		var originX:Int = padding + Math.ceil(left);
+		var baselineY:Int = padding + Math.ceil(ascent);
+		var canvasWidth:Int = originX + Math.ceil(right + phase) + padding;
+		var canvasHeight:Int = baselineY + Math.ceil(descent) + padding;
 		_canvas.width = canvasWidth;
 		_canvas.height = canvasHeight;
-		context = _getContext();
-		context.setTransform(1, 0, 0, 1, 0, 0);
-		context.clearRect(0, 0, canvasWidth, canvasHeight);
 		context.fillStyle = "#ffffff";
 		context.fillRect(0, 0, canvasWidth, canvasHeight);
-		context.setTransform(resolvedPixelRatio, 0, 0, resolvedPixelRatio, 0, 0);
-		context.font = _buildCssFont(font, size);
+		context.font = cssFont;
 		context.textAlign = "left";
 		context.textBaseline = "alphabetic";
-		context.globalCompositeOperation = "source-over";
 		context.fillStyle = "#000000";
-		context.fillText(glyphText, originX, baselineY);
+		context.fillText(glyphText, originX + phase, baselineY);
 
-		return new RasterizedGlyph(_createBitmapDataFromCanvas(canvasWidth, canvasHeight, resolvedShapingSettings), -originX, baselineY, 1.0 / resolvedPixelRatio,
-			glyphPaddingDevice + phaseOffsetDevice, glyphPaddingDevice, visualWidth * resolvedPixelRatio, visualHeight * resolvedPixelRatio);
+		return new RasterizedGlyph(_createBitmapDataFromCanvas(canvasWidth, canvasHeight, TextShapingSettings.resolve(shapingSettings)), -originX / scale,
+			baselineY / scale, 1.0 / scale, originX - left + phase, baselineY - ascent, left + right, ascent + descent);
 		#end
 	}
 
@@ -130,10 +91,6 @@ final class Html5GlyphRasterizer {
 		}
 
 		return _context;
-	}
-
-	private static function _buildCssFont(font:Font, size:Int):String {
-		return Html5TextTools.getCssFontForResolvedFont(font.fontName, size, font.fontStyle);
 	}
 
 	private static function _createBitmapDataFromCanvas(width:Int, height:Int, shapingSettings:TextShapingSettings):BitmapData {

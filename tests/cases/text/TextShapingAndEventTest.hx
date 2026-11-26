@@ -45,8 +45,8 @@ class TextShapingAndEventTest extends Test
 		Assert.notEquals(settings.cacheKey(), different.cacheKey());
 		Assert.notEquals(settings.cacheKey(), differentDirection.cacheKey());
 
-		Assert.isTrue(settings.allowsHtml5PhaseBuckets());
-		Assert.isFalse(defaults.allowsHtml5PhaseBuckets());
+		Assert.isTrue(settings.usesGlyphPhases());
+		Assert.isFalse(defaults.usesGlyphPhases());
 		Assert.equals(HBDirection.RTL, settings.resolveRequestedHarfbuzzDirection());
 		Assert.isNull(defaults.resolveRequestedHarfbuzzDirection());
 		Assert.equals(HBDirection.RTL, settings.resolveFallbackRunDirection());

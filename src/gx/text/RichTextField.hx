@@ -22,7 +22,6 @@ import gx.text._internal.html.HtmlTextStyleApplicationMode;
 import lime.utils.Assets;
 import lime.utils.AssetType;
 #if (js && html5)
-import gx.text._internal.html5.Html5GlyphRasterizer;
 import gx.text._internal.html5.Html5DomTextBridge;
 #end
 import gx.text.extensions.TextDecorationContext;
@@ -3932,31 +3931,7 @@ class RichTextField extends TextField {
 		for (glyphIndex in glyphStart...glyphEnd) {
 			var glyph:Glyph = run.getGlyphAt(glyphIndex);
 			var logicalBaselineX:Float = runStartX + run.getLayoutGlyphPenXAt(glyphIndex) + run.getGlyphXOffsetAt(glyphIndex);
-			#if (js && html5)
-			var shapingSettings = run.source != null ? run.source.shapingSettings : null;
-			var resolvedShapingSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-			var pixelRatio:Float = __hasStageWindow() && stage.window != null && stage.window.runtime != null && stage.window.runtime.config != null
-				&& stage.window.runtime.config.contentScaleFactor > 0.0
-				? stage.window.runtime.config.contentScaleFactor
-				: (__hasStageWindow() && stage.window != null ? stage.window.scale : js.Browser.window.devicePixelRatio);
-			pixelRatio = Html5GlyphRasterizer.resolveRasterPixelRatio(pixelRatio);
-			var phaseScaleX:Float = __hasStageWindow() && stage.window != null ? stage.window.scale * stage.window.stageViewScaleX : pixelRatio;
-			if (!(phaseScaleX > 0.0) || Math.isNaN(phaseScaleX)) {
-				phaseScaleX = pixelRatio;
-			}
-			var phaseCount:Int = !resolvedShapingSettings.allowsHtml5PhaseBuckets()
-				? 1
-				: Html5GlyphRasterizer.X_PHASE_BUCKET_COUNT;
-			var deviceBaselineX:Float = logicalBaselineX * phaseScaleX;
-			var phase:Float = deviceBaselineX - Math.floor(deviceBaselineX);
-			var phaseBucket:Int = Std.int(Math.floor((phase * phaseCount) + 0.5));
-			if (phaseBucket >= phaseCount) {
-				phaseBucket = 0;
-			}
-			var glyphTileInfo:GlyphRenderInfo = font.getGlyphTileInfo(glyph, size, pixelRatio, phaseBucket, phaseCount, shapingSettings);
-			#else
 			var glyphTileInfo:GlyphRenderInfo = font.getGlyphTileInfo(glyph, size, 1.0, 0, 1, run.source != null ? run.source.shapingSettings : null);
-			#end
 			if (glyphTileInfo == null || glyphTileInfo.tileset == null) {
 				continue;
 			}

@@ -139,21 +139,28 @@ class TilemapTextRenderer extends Sprite {
 		_renderer.updateBorder(color);
 	}
 
-	/**
-		Where the glyphs land on the device, from the field's world transform as it is drawn (null when it
-		is drawn through a 3D projection). Returns whether the layout must be drawn again.
-	**/
 	/** Returns whether the layout must be drawn again. */
 	public inline function setGridFitType(value:gx.text.GridFitType):Bool {
 		return _renderer.setGridFitType(value);
 	}
 
+	/**
+		Where the glyphs land on the screen, from the field's world transform as it is drawn (null when it
+		is drawn through a 3D projection). Returns whether the layout must be drawn again.
+	**/
 	public function setDevicePlacement(fieldWorld:Null<gx.math.Matrix>):Bool {
-		var aligned:Bool = fieldWorld != null && fieldWorld.b == 0.0 && fieldWorld.c == 0.0 && Math.abs(fieldWorld.a - 1.0) < 0.000001
-			&& Math.abs(fieldWorld.d - 1.0) < 0.000001 && scaleX == 1.0 && scaleY == 1.0 && rotation == 0.0;
-		return _renderer.setDevicePlacement(aligned, aligned ? fieldWorld.tx + x + _renderer.view.x : 0.0,
-			aligned ? fieldWorld.ty + y + _renderer.view.y : 0.0);
+		if (fieldWorld == null || (x == 0.0 && y == 0.0)) {
+			return _renderer.setDevicePlacement(fieldWorld);
+		}
+
+		// every field's, as it's drawn: no allocating
+		var world:gx.math.Matrix = _world;
+		world.setTo(fieldWorld.a, fieldWorld.b, fieldWorld.c, fieldWorld.d, fieldWorld.a * x + fieldWorld.c * y + fieldWorld.tx,
+			fieldWorld.b * x + fieldWorld.d * y + fieldWorld.ty);
+		return _renderer.setDevicePlacement(world);
 	}
+
+	private static final _world:gx.math.Matrix = new gx.math.Matrix();
 
 	private function setViewportSize(width:Float, height:Float):Void {
 		_viewportWidth = width;

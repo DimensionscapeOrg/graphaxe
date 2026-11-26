@@ -174,6 +174,10 @@ Use:
 
 when you know a screen is about to need a stable glyph set.
 
+Glyphs are rasterized [at the size they come out on the screen](./text-fields.md#how-text-is-drawn), so prewarm them at that:
+`pixelRatio` is how many pixels of the screen there are to one of the font's, which is the scale the text is drawn at times
+the window's. With `GridFitType.SUBPIXEL`, pass 4 for `xPhaseBucketCount` too.
+
 Great candidates:
 
 - title screens
@@ -218,9 +222,10 @@ lease while its active images or mesh packets use the page; changing text releas
 and disposing the final user releases the GPU payload. The lease pins the CPU atlas page so
 budget eviction cannot reuse an array layer while live text still draws from it.
 
-Subpixel raster buckets may share an array family. Their page layers come from one allocator
-for that family, not independent per-bucket counters. This prevents two different raster pages
-from claiming the same layer even before either has been uploaded.
+All fonts share one set of pages, 512 pixels a side: every size, weight, outline and subpixel phase is on them, in the
+order they were first wanted. A glyph too large for one goes on a larger page. The pages are one array family, whose layers come
+from one allocator, so two pages never claim the same layer even before either has been uploaded. A page goes when the last
+font with glyphs there is disposed or reset, or when it's the one least recently used and the budget is spent.
 
 Tracked raster writes refresh only the dirty region of an independently resident font page,
 keeping its existing CPU pixel storage and shared GPU payload. This applies to ordinary 2D font
@@ -231,11 +236,10 @@ and expired dirty history still request a full refresh. Vulkan also uses tracked
 for compatible CPU-backed 2D textures and array layers. Initial rasterization and newly resident
 pages still require pixel copies/uploads.
 
-Font pages do not need to live in an application's sprite `TextureTree`. The renderer already
-supports compatible array families and multi-texture batching. Keep sampler state and shader
-requirements intact: nearest-filtered glyphs, bilinear sprites and MSDF text are not automatically
-interchangeable. Group non-overlapping compatible labels when possible; do not reorder overlapping
-artwork or soften text just to reduce the draw count.
+Font pages do not need to live in an application's sprite `TextureTree`. Text shares a draw with pictures as it is, since a
+draw can have several textures and samples each in its own way: sharp letters and smooth art go together. MSDF text has a
+shader of its own, and doesn't. Group non-overlapping compatible labels when possible; do not reorder overlapping
+artwork just to reduce the draw count.
 
 `tests/cases/text/SharedGlyphTextureTest.hx` covers shared payloads, revisions, lease release,
 eviction, disposal, non-font tilesets, cross-subpixel layer allocation and regional updates for
@@ -245,10 +249,9 @@ runner is `TextResidencyTestMain`.
 ### Page storage and backing lifetime
 
 Runtime glyphs remain packed into page-local atlases, not one array layer per glyph. Compatible
-pages share a `TextureArrayFamily`; renderers without array support use the same pages through
-ordinary texture/multi-texture paths. Array support changes binding/batching, not glyph coordinates,
-shaping or the amount of occupied page storage. Raster size, pixel ratio, phase and rendering
-compatibility still partition the cache. No global cross-font repacking manager is imposed on GX.
+pages share a `TextureArrayFamily`, which is drawn as an array from its fifth page on; before that, and on renderers
+without array support, the same pages go through ordinary texture/multi-texture paths. Array support changes binding/batching, not glyph coordinates,
+shaping or the amount of occupied page storage. Glyphs are never moved from one page to another.
 
 The font cache owns generated page `BitmapData`. Renderer cache entries own independent page
 payloads and borrow glyph handles; co-packed entries borrow the tree's backing via its leases.
@@ -287,10 +290,10 @@ regular.glyphTextureTree = uiTree;
 regular.prewarmCommonUi(16);
 ```
 
-Raster glyph pages are packed as live bitmap blocks into the tree's default managed pages.
+A font with a tree has pages of its own, 256 pixels a side, which are packed as live bitmap blocks into the tree's default
+managed pages.
 Glyph textures then share the same `TextureData` and array family as neighboring sprites,
-without a separate font GPU upload. Page-local glyph coordinates, shaping, pixel ratio and
-filtering do not change. New glyph revisions replace the existing block in place, preserving
+without a separate font GPU upload. Page-local glyph coordinates, shaping and filtering do not change. New glyph revisions replace the existing block in place, preserving
 its UVs and neighboring artwork. Internal entries use the reserved `__gx/glyph-page/` prefix;
 exclude them from application sprite enumeration.
 

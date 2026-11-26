@@ -82,9 +82,11 @@ class GlyphPrewarmOracle
 			var pages = font._fontAtlas._atlasMap.get(43).atlases;
 			check(pages.length > 0, "Prewarm produced a raster page");
 			for (page in pages) check(page.isPinned, "Prewarm pins the actual cached pages");
+			// Other text's glyphs may be on those pages, and hold them.
+			var others = [for (page in pages) @:privateAccess page._pinCount - 1];
 			font.prewarmCharacters(43, controlText, settings, 1, 1, true, pinKey);
 			Font.releasePrewarm(pinKey);
-			for (page in pages) check(!page.isPinned, "Repeated requests do not leak pins after release");
+			for (i in 0...pages.length) check(@:privateAccess pages[i]._pinCount == others[i], "Repeated requests do not leak pins after release");
 		}
 		catch (error:Dynamic) errors.push(Std.string(error));
 		return {success:errors.length == 0, assertions:checks, errors:errors, timings:timings};

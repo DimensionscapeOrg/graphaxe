@@ -162,6 +162,50 @@ trimming and the vertex limit. `support.TextQuadEmissionBenchmark` compares warm
 compatibility paths with identical material types and geometry, excluding shaping, rasterization
 and GPU work. Default GX residency works independently; no GXE policy or shared tree is required.
 
+## How Text Is Drawn
+
+A font's letters are drawn from its outlines, rasterized at the size they come out on the screen. A 16 pixel label in an
+interface that's scaled by 1.25, on a monitor with 1.5 pixels to a unit, is made of letters rasterized at 30 pixels. Each
+is placed on whole pixels of the screen, so its pixels are the screen's, and it's as sharp there as it would be at any other
+size. There's nothing to set, and nothing to prepare at more than one size.
+
+This holds wherever a field is upright, whatever scales it: its own `scaleX`, a parent's, the stage's scale mode, a camera's
+zoom. Three kinds of field are sampled smoothly instead, since their letters' pixels can't be the screen's:
+
+- one that's turned or in a 3D projection. Its letters are still rasterized at their size.
+- one that's growing or shrinking. It keeps the letters it has until it has been drawn the same size three times running, or
+  is twice the size they're for, so an animated scale doesn't rasterize the font again for every frame of it.
+- one whose letters come out larger than 256 pixels, and larger than the font size it's set in.
+
+A field that moves isn't drawn again: all its letters move together, a whole pixel of the screen at a time.
+
+### Spacing
+
+Letters are laid out at the font size they're set in, with the fractions of a pixel the font gives them, so a label takes up
+the same room at any scale. `gridFitType` says where they go from there:
+
+| | |
+| --- | --- |
+| `GridFitType.PIXEL` | Each letter starts on the nearest whole pixel. Every `e` in a line looks the same, but the gaps between letters can be a pixel uneven, which shows in small text. The default, as in Flash. |
+| `GridFitType.SUBPIXEL` | Each starts on the nearest quarter of a pixel, from a raster of its own for each quarter. The spacing is even. |
+| `GridFitType.NONE` | Letters stay exactly where they're laid out, and are sampled smoothly. |
+
+For an interface with text to read, set the default once, before making any:
+
+```haxe
+GridFitType.defaultGridFitType = GridFitType.SUBPIXEL;
+```
+
+### What it costs
+
+Every font shares the same pages of letters, at every size and style, so the words on a screen are in one texture or two, and
+[are drawn along with the pictures around them](../rendering/batching.md#text-and-solid-ui-fills). A letter is rasterized once
+for each size it's seen at (and each quarter of a pixel, with `SUBPIXEL`). New text is rasterized at the size that text was
+last drawn at, before it has been put anywhere.
+
+`TextDevicePlacementTest` covers sizes, scales, movement, mirrored and turned text, and that a letter scaled to a size is the
+same, pixel for pixel, as one set at that size.
+
 ## Bitmap Fonts
 
 `TextField` also exposes the static bitmap-font registration helpers:
@@ -178,6 +222,15 @@ Bitmap fonts are still a very good fit for:
 
 If the project has a clear visual identity and the text content is controlled, bitmap fonts can be
 an excellent choice.
+
+They're pictures of letters, so they look their best at the size they were made, or a whole number of times it. For text to
+read at several sizes, use a font's outlines: they're sharp at all of them, and share a draw with an interface's pictures just
+as well, so baking a font into the interface's own sheet saves nothing.
+
+A field draws a bitmap font as `BitmapFont.smoothing` says, unless the field's own `textureSmoothing` is set. To draw one
+smaller than it was made, give its texture mipmaps (`TextureOptions`), and `TextureSmoothing.BILINEAR`: it samples the mipmap
+nearest the size, where `TRILINEAR` mixes two and comes out softer and dimmer. `NONE` picks the nearest pixel, which is
+right for pixel art at whole multiples of its size, and leaves thin strokes out of anything smaller.
 
 ## RichTextField
 
@@ -317,8 +370,8 @@ That lets the component tear down the internal machinery it created for editing 
 
 - Use `TextField` for most labels, HUD counters, and short-form input.
 - Use `RichTextField` for inspectors, logs, consoles, and formatted panels.
-- Pick fonts and smoothing intentionally. HUD text and long-form reading text often want different
-  defaults.
+- Pick fonts and spacing intentionally. Pixel-art HUD text and long-form reading text want different
+  [defaults](#spacing).
 - Keep text in the display tree instead of creating host-specific overlays unless you have a very
   specific platform reason.
 - Dispose long-lived editor surfaces deliberately when the screen that owns them really ends.

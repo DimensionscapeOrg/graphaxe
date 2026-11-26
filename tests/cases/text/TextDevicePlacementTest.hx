@@ -1,6 +1,7 @@
 package cases.text;
 
 import gx.math.Matrix;
+import gx.text.GlyphCacheManager;
 import gx.text.GridFitType;
 import gx.text.RichTextField;
 import gx.text.RichTextFormat;
@@ -14,17 +15,22 @@ import utest.Assert;
 import utest.Test;
 
 /**
-	Vector glyphs are drawn where they land on the device: on whole device pixels and sampled 1:1 while
-	the field maps to the device by translation alone, wherever it sits on the stage; smoothly when it
-	is scaled or projected. This is the native path, so in the browser it runs with
-	-D graphaxe_native_text_placement (test-text-placement.hxml).
+	Vector glyphs are rasterized at the size they come out on the screen, and drawn on whole pixels of it and
+	sampled 1:1, wherever the field is and at whatever scale; smoothly where it is turned, projected, or growing.
 **/
 @:access(gx.text.TextField)
 @:access(gx.text.RichTextField)
 @:access(gx.text._internal.renderer.TilemapTextRenderer)
 @:access(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
 @:access(gx.text._internal.GraphaxeTextMeshRenderer)
+@:access(gx.display.MeshBatch)
 class TextDevicePlacementTest extends Test {
+	public function setup():Void
+		GraphaxeTextRenderer._usualScale = 1.0;
+
+	public function teardown():Void
+		GraphaxeTextRenderer._usualScale = 1.0;
+
 	static function field():RichTextField {
 		var f = new RichTextField();
 		f.type = TextFieldType.DYNAMIC;
@@ -42,6 +48,242 @@ class TextDevicePlacementTest extends Test {
 		var m = new Matrix();
 		m.translate(x, y);
 		return m;
+	}
+
+	static function placed(scaleX:Float, scaleY:Float, x:Float, y:Float):Matrix
+		return new Matrix(scaleX, 0, 0, scaleY, x, y);
+
+	static function label(text = "Fix MathUtil.add so the test passes", size = 16):TextField {
+		var f = new TextField(400, 40, text, new TextFormat("_sans", size, 0xFFFFFF, Align.LEFT, Align.TOP));
+		f.setRequiresRecomposition();
+		return f;
+	}
+
+	static inline function rendererOf(f:TextField):GraphaxeTextRenderer
+		return f._sharedTextRenderer._renderer;
+
+	/** Each of a label's glyph quads, in pixels of the screen. */
+	static function quads(f:TextField, world:Matrix):Array<{x:Float, y:Float, width:Float, height:Float}> {
+		var renderer = rendererOf(f), mesh = renderer._textMeshLayer;
+		var offsetX = f._sharedTextRenderer.x + renderer.view.x, offsetY = f._sharedTextRenderer.y + renderer.view.y;
+		var data = mesh.primaryContentBatch.vertexData.rawData;
+		return [
+			for (quad in 0...mesh.contentQuadCount) {
+				var xs = [for (v in 0...4) (data[(quad * 4 + v) * 8] + offsetX) * world.a + world.tx];
+				var ys = [for (v in 0...4) (data[(quad * 4 + v) * 8 + 1] + offsetY) * world.d + world.ty];
+				var left = Math.min(xs[0], xs[2]), top = Math.min(ys[0], ys[2]);
+				{x: left, y: top, width: Math.max(xs[0], xs[2]) - left, height: Math.max(ys[0], ys[2]) - top};
+			}
+		];
+	}
+
+	/** That a label drawn so has each pixel of its glyphs on one of the screen's. */
+	static function isExact(f:TextField, world:Matrix, what:String, ?pos:haxe.PosInfos):Void {
+		f.__onRenderTransform(world);
+		var off = 0.0, stretched = 0.0, all = quads(f, world), textures = tiles(f);
+		Assert.isTrue(all.length > 20, '$what: ${all.length} glyphs', pos);
+		for (i in 0...all.length) {
+			var q = all[i], t = textures[i];
+			off = Math.max(off, Math.max(offWholePixel(q.x), offWholePixel(q.y)));
+			stretched = Math.max(stretched, Math.max(Math.abs(q.width - t.width), Math.abs(q.height - t.height)));
+		}
+		Assert.isTrue(off < 0.01, '$what: a glyph is $off px off the grid', pos);
+		Assert.isTrue(stretched < 0.06, '$what: a glyph is $stretched px larger than its raster', pos);
+		Assert.equals(TextureSmoothing.NONE, smoothingOf(f), what, pos);
+	}
+
+	/** The texture of each of a label's glyphs. */
+	static function tiles(f:TextField):Array<gx.textures.Texture>
+		return Reflect.field(rendererOf(f)._textMeshLayer._contentLayer, "quadTextures");
+
+	/** How a label's glyphs are sampled, as they're drawn. */
+	static function smoothingOf(f:TextField):TextureSmoothing {
+		var batch = rendererOf(f)._textMeshLayer.primaryContentBatch;
+		return batch.activePacketCount > 0 ? batch.packetMeshes[0].textureSmoothing : batch.textureSmoothing;
+	}
+
+	public function testGlyphsAreRasterizedAtTheSizeTheyComeOut():Void {
+		for (scale in [0.8, 1.0, 1.1, 1.25, 1.333333, 2.0, 3.7]) {
+			GraphaxeTextRenderer._usualScale = 1.0;
+			var f = label();
+			isExact(f, placed(scale, scale, 10.37, 5.61), 'at $scale');
+			Assert.floatEquals(scale, rendererOf(f)._rasterScale);
+			f.dispose();
+		}
+	}
+
+	public function testMirroredTextIsExactToo():Void {
+		// what a filter is given is drawn bottom up
+		var f = label();
+		isExact(f, placed(1.25, -1.25, 10.37, 80.61), "upside down");
+		isExact(f, placed(-1.25, 1.25, 300.2, 5.5), "back to front");
+		f.dispose();
+	}
+
+	public function testMovingTextMovesByWholePixelsAndIsNotDrawnAgain():Void {
+		var f = label(), renderer = rendererOf(f);
+		isExact(f, placed(1.25, 1.25, 10.0, 5.0), "still");
+		var revision = renderer._geometryRevision;
+		for (i in 0...40) isExact(f, placed(1.25, 1.25, 10.0 + i * 0.37, 5.0 - i * 0.61), 'moved $i');
+		Assert.equals(revision, renderer._geometryRevision, "its glyphs are left as they are");
+		var first = quads(f, placed(1.25, 1.25, 0, 0)), then = quads(f, placed(1.25, 1.25, 0, 0));
+		Assert.equals(first.length, then.length);
+		// never half a pixel from where it's asked for
+		Assert.isTrue(Math.abs(renderer.view.x * 1.25) <= 0.5 && Math.abs(renderer.view.y * 1.25) <= 0.5);
+		f.dispose();
+	}
+
+	public function testTextThatGrowsKeepsItsGlyphsUntilItStops():Void {
+		var f = label(), renderer = rendererOf(f);
+		isExact(f, placed(1, 1, 0, 0), "to begin with");
+		var revision = renderer._geometryRevision;
+		for (i in 1...20) {
+			f.__onRenderTransform(placed(1 + i * 0.02, 1 + i * 0.02, 0, 0));
+			Assert.equals(1.0, renderer._rasterScale);
+			Assert.equals(TextureSmoothing.BILINEAR, smoothingOf(f), "it's stretched, so sampled smoothly");
+		}
+		Assert.equals(revision, renderer._geometryRevision);
+		for (_ in 0...4) f.__onRenderTransform(placed(1.38, 1.38, 0, 0));
+		isExact(f, placed(1.38, 1.38, 0, 0), "once it has stopped");
+		f.dispose();
+	}
+
+	public function testTextThatGrowsToTwiceItsSizeIsRasterizedAgainOnTheWay():Void {
+		var f = label(), renderer = rendererOf(f), scales = new Map<Int, Bool>();
+		isExact(f, placed(1, 1, 0, 0), "to begin with");
+		for (i in 1...81) {
+			f.__onRenderTransform(placed(1 + i * 0.1, 1 + i * 0.1, 0, 0));
+			Assert.isTrue((1 + i * 0.1) / renderer._rasterScale < 2.0);
+			scales.set(Math.round(renderer._rasterScale * 10), true);
+		}
+		Assert.equals(4, [for (s in scales.keys()) s].length, "at 1, 2, 4 and 8 times");
+		f.dispose();
+	}
+
+	public function testTextThatPopsUpFromNothingIsNotRasterizedTiny():Void {
+		var f = label(), renderer = rendererOf(f);
+		for (i in 1...21) {
+			f.__onRenderTransform(placed(i * 0.05, i * 0.05, 0, 0));
+			Assert.equals(1.0, renderer._rasterScale);
+		}
+		isExact(f, placed(1, 1, 0, 0), "up");
+		f.dispose();
+	}
+
+	public function testTurnedTextIsRasterizedAtItsSizeAndSampledSmoothly():Void {
+		var f = label(), turned = new Matrix();
+		turned.rotate(0.3);
+		turned.scale(1.5, 1.5);
+		f.__onRenderTransform(turned);
+		Assert.floatEquals(1.5, rendererOf(f)._rasterScale);
+		Assert.equals(TextureSmoothing.BILINEAR, smoothingOf(f));
+		var revision = rendererOf(f)._geometryRevision;
+		for (i in 0...10) {
+			turned.rotate(0.1);
+			f.__onRenderTransform(turned);
+		}
+		Assert.equals(revision, rendererOf(f)._geometryRevision, "turning on, it's not drawn again");
+		isExact(f, placed(1.5, 1.5, 3, 4), "upright again");
+		f.__onRenderTransform(turned);
+		Assert.equals(TextureSmoothing.BILINEAR, smoothingOf(f));
+		f.dispose();
+	}
+
+	public function testHugeTextIsNotRasterizedAtItsWholeSize():Void {
+		var f = label("Huge text that is drawn twenty times", 40);
+		f.__onRenderTransform(placed(20, 20, 0, 0));
+		var textures = tiles(f);
+		for (t in textures) Assert.isTrue(t.height < 400, 'a glyph is ${t.height} px tall');
+		Assert.equals(TextureSmoothing.BILINEAR, smoothingOf(f));
+		f.dispose();
+	}
+
+	/** An auto-sized, centred field is laid out in a box far wider than it comes out. */
+	public function testAnAutoSizedFieldIsDrawnAgainWhole():Void {
+		for (align in [Align.LEFT, Align.CENTER, Align.RIGHT]) {
+			var f = new TextField(10, 10, "Centred words", new TextFormat("_sans", 16, 0xFFFFFF, align, Align.CENTER));
+			f.autoSize = gx.text.TextFieldAutoSize.CENTER;
+			var count = rendererOf(f)._textMeshLayer.contentQuadCount;
+			Assert.equals(12, count);
+			f.__onRenderTransform(placed(1.25, 1.25, 0.5, 0.5));
+			Assert.equals(count, rendererOf(f)._textMeshLayer.contentQuadCount, '$align');
+			f.dispose();
+		}
+	}
+
+	/** New text is laid out before it's anywhere: it's rasterized as what was last drawn was, which is likely to be right. */
+	public function testNewTextIsRasterizedAsTheLastDrawnWas():Void {
+		var f = label();
+		f.__onRenderTransform(placed(1.25, 1.25, 0, 0));
+		var next = label(), renderer = rendererOf(next), revision = renderer._geometryRevision;
+		isExact(next, placed(1.25, 1.25, 0, 0), "the next");
+		Assert.equals(revision, renderer._geometryRevision, "it's not drawn again");
+		f.dispose();
+		next.dispose();
+	}
+
+	public function testUnderlinesAreOnWholePixels():Void {
+		var f = new RichTextField();
+		f.width = 400;
+		f.height = 60;
+		f.defaultTextFormat = new RichTextFormat("_sans", 15, 0xFFFFFF, null, null, true);
+		f.text = "Underlined";
+		f._update();
+		var world = placed(1.3, 1.3, 10.37, 5.61), renderer = f._tilemapTextRenderer._renderer;
+		f.__onRenderTransform(world);
+		var line = renderer._underlineQuads[0];
+		var top = (line.y + renderer.view.y + f._tilemapTextRenderer.y) * world.d + world.ty;
+		Assert.isTrue(offWholePixel(top) < 0.01, 'it is at $top');
+		Assert.isTrue(offWholePixel(line.height * world.d) < 0.01 && line.height * world.d > 0.99, 'it is ${line.height * world.d} thick');
+		f.dispose();
+	}
+
+	/** The same letter, the same size on the screen, however it got to be: the same pixels. */
+	public function testScaledTextLooksAsTextOfThatSizeDoes():Void {
+		#if (js && html5)
+		var pictures = [], seen = [];
+		for (way in [[20.0, 1.0], [16.0, 1.25], [10.0, 2.0], [25.0, 0.8]]) {
+			GraphaxeTextRenderer._usualScale = 1.0;
+			var canvas = js.Browser.document.createCanvasElement();
+			canvas.width = canvas.height = 64;
+			var native = canvas.getContextWebGL();
+			var previous = @:privateAccess lime.graphics.opengl.GL.context;
+			@:privateAccess lime.graphics.opengl.GL.context = cast native;
+			var context = new support.CountingContext(0), scene = new gx.display.Sprite();
+			var word = new TextField(40, 40, "O", new TextFormat("_sans", way[0], 0xFFFFFF, Align.LEFT, Align.TOP));
+			word.scaleX = word.scaleY = way[1];
+			word.x = 8 - 2 * way[1];
+			word.y = 12;
+			scene.addChild(word);
+			var picture = ink(support.PictureFixture.drawn(new gx.rendering.Painter(), context, scene, 64, 64)), tile = tiles(word)[0];
+			pictures.push(picture);
+			var rows = picture.split("\n");
+			seen.push('${way[0]} at ${way[1]}: ${rows.length} by ${rows[0].split(" ").length}, rasterized at ${rendererOf(word)._rasterScale}, '
+				+ 'a tile of ${tile == null ? 0 : tile.width} by ${tile == null ? 0 : tile.height}, drawn ${context.draws}, '
+				+ 'error ${native == null ? -1 : native.getError()}, ${native == null || native.isContextLost() ? "no context" : "a context"}');
+			word.dispose();
+			context.dispose();
+			@:privateAccess lime.graphics.opengl.GL.context = previous;
+		}
+		var all = seen.join("; ");
+		Assert.isTrue(pictures[0].split("\n").length > 12, all);
+		for (picture in pictures) Assert.isTrue(picture == pictures[0], all);
+		#end
+		Assert.pass();
+	}
+
+	/** A picture without the black round what is in it. */
+	static function ink(picture:String):String {
+		var rows = [for (row in picture.split("
+")) if (row != "") row.split(" ")];
+		var isInk = (pixel:String) -> pixel != "000000";
+		var left = rows[0].length, right = 0;
+		for (row in rows) for (x in 0...row.length) if (isInk(row[x])) {
+			if (x < left) left = x;
+			if (x >= right) right = x + 1;
+		}
+		return [for (row in rows) if (Lambda.exists(row, isInk)) row.slice(left, right).join(" ")].join("
+");
 	}
 
 	/** Each glyph quad's top-left corner, in the field's coordinates. */
@@ -118,22 +360,19 @@ class TextDevicePlacementTest extends Test {
 		f.dispose();
 	}
 
-	public function testPlacementChangesOnlyWithTheFraction():Void {
+	public function testPlacementIsDrawnAgainOnlyForAnotherScale():Void {
 		var f = field();
 		var renderer = f._tilemapTextRenderer;
 		renderer.setDevicePlacement(translation(10.5, 3.0));
 		Assert.isFalse(renderer.setDevicePlacement(translation(10.5, 3.0)), "the same position is not a change");
 		Assert.isFalse(renderer.setDevicePlacement(translation(42.5, 7.0)), "a whole-pixel move keeps the placement");
-		Assert.isTrue(renderer.setDevicePlacement(translation(42.75, 7.0)), "a new fraction is a change");
+		Assert.isFalse(renderer.setDevicePlacement(translation(42.75, 7.0)), "and any other moves the glyphs as they are");
+		Assert.isTrue(renderer.setDevicePlacement(placed(2.5, 2.5, 42.75, 7.0)), "another scale is a change");
 		f.dispose();
 	}
 
-	public function testScaledOrProjectedFieldSamplesSmoothly():Void {
+	public function testProjectedFieldSamplesSmoothly():Void {
 		var f = field();
-		var scaled = new Matrix();
-		scaled.scale(1.5, 1.5);
-		f.__onRenderTransform(scaled);
-		Assert.equals(TextureSmoothing.BILINEAR, f._tilemapTextRenderer._renderer._resolveGlyphTextureSmoothing());
 		f.__onRenderTransform(null);
 		Assert.equals(TextureSmoothing.BILINEAR, f._tilemapTextRenderer._renderer._resolveGlyphTextureSmoothing());
 		f.__onRenderTransform(translation(2.0, 2.0));
@@ -147,13 +386,14 @@ class TextDevicePlacementTest extends Test {
 		var f = field();
 		f.gridFitType = GridFitType.SUBPIXEL;
 		var renderer = f._tilemapTextRenderer._renderer;
-		var phases = GraphaxeTextRenderer.NATIVE_SUBPIXEL_PHASES, worst = 0.0, offGrid = 0.0, seen = new Map<Int, Bool>();
+		var phases = GlyphCacheManager.GLYPH_PHASES, worst = 0.0, offGrid = 0.0, seen = new Map<Int, Bool>();
 		for (origin in [0.0, 0.3, 10.37, 99.875]) {
-			renderer.setDevicePlacement(true, origin, 0.0);
+			renderer._drawnBefore = false;
+			renderer.setDevicePlacement(translation(origin, 0.0));
 			for (i in 0...300) {
 				var x = i * 7.0156 + i * i * 0.001;
-				var whole = renderer._resolveHtml5GlyphBaselineX(x);
-				var step = renderer._nativeGlyphDeviceStep(x);
+				var whole = renderer._resolveGlyphBaselineX(x);
+				var step = renderer._glyphDeviceStep(x);
 				var phase = step - Math.floor(step / phases) * phases;
 				seen.set(phase, true);
 				offGrid = Math.max(offGrid, offWholePixel(origin + whole));
@@ -177,16 +417,31 @@ class TextDevicePlacementTest extends Test {
 		rich.dispose();
 	}
 
+	public function testNewFieldsHaveTheDefaultGridFit():Void {
+		GridFitType.defaultGridFitType = GridFitType.SUBPIXEL;
+		var plain = label(), rich = field(), input = new gx.ui.TextInput("word", false);
+		Assert.equals(GridFitType.SUBPIXEL, plain.gridFitType);
+		Assert.equals(GridFitType.SUBPIXEL, rendererOf(plain)._gridFitType);
+		Assert.equals(GridFitType.SUBPIXEL, rich._tilemapTextRenderer._renderer._gridFitType);
+		Assert.equals(GridFitType.SUBPIXEL, input.textDisplay.gridFitType);
+		GridFitType.defaultGridFitType = "advanced";
+		Assert.equals(GridFitType.PIXEL, GridFitType.defaultGridFitType);
+		plain.dispose();
+		rich.dispose();
+		input.dispose();
+	}
+
 	public function testPixelGridFitStartsEachGlyphOnTheNearestWholePixel():Void {
 		var f = field();
 		var renderer = f._tilemapTextRenderer._renderer;
 		var worst = 0.0, offGrid = 0.0;
 		for (origin in [0.0, 0.3, 10.37, 99.875]) {
-			renderer.setDevicePlacement(true, origin, 0.0);
+			renderer._drawnBefore = false;
+			renderer.setDevicePlacement(translation(origin, 0.0));
 			for (i in 0...300) {
 				var x = i * 7.0156 + i * i * 0.001;
-				var whole = renderer._resolveHtml5GlyphBaselineX(x);
-				Assert.equals(1, renderer._nativeGlyphPhases());
+				var whole = renderer._resolveGlyphBaselineX(x);
+				Assert.equals(1, renderer._glyphPhases());
 				offGrid = Math.max(offGrid, offWholePixel(origin + whole));
 				worst = Math.max(worst, Math.abs((origin + whole) - (origin + x)));
 			}
@@ -200,7 +455,7 @@ class TextDevicePlacementTest extends Test {
 		var f = field();
 		f.__onRenderTransform(translation(0.0, 0.0));
 		var renderer = f._tilemapTextRenderer._renderer;
-		renderer.setDevicePlacement(false, 0.0, 0.0);
+		renderer.setDevicePlacement(null);
 		f._textVisualDirty = true;
 		f._update();
 		var free = glyphCorners(f);

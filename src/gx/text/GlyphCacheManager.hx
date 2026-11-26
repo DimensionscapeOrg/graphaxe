@@ -8,9 +8,6 @@ import haxe.ds.StringMap;
 import lime.text.Glyph;
 import gx.text.AntiAliasType;
 import gx.text.engine.TextShapingSettings;
-#if (js && html5)
-import gx.text._internal.html5.Html5GlyphRasterizer;
-#end
 import gx.text.FontAtlas.AtlasCollection;
 import gx.text.FontAtlas.AtlasObject;
 #if (js && html5)
@@ -23,6 +20,8 @@ import js.html.Element;
 @:access(gx.text.RichTextFormat)
 @:dox(hide)
 final class GlyphCacheManager {
+	/** Places across a pixel that a glyph is rasterized for, where it's drawn between pixels. */
+	public static inline var GLYPH_PHASES:Int = 4;
 	private static inline var DEFAULT_MAX_RESIDENT_ATLAS_BYTES:Int = 64 * 1024 * 1024;
 	public static inline var COMMON_UI_CHARACTERS:String =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -496,16 +495,7 @@ final class GlyphCacheManager {
 			return xPhaseBucketCount;
 		}
 
-		#if (js && html5)
-		var resolvedSettings:TextShapingSettings = TextShapingSettings.resolve(shapingSettings);
-		if (!resolvedSettings.allowsHtml5PhaseBuckets()) {
-			return 1;
-		}
-
-		return Html5GlyphRasterizer.X_PHASE_BUCKET_COUNT;
-		#else
-		return 1;
-		#end
+		return TextShapingSettings.resolve(shapingSettings).usesGlyphPhases() ? GLYPH_PHASES : 1;
 	}
 
 	#if (js && html5)
@@ -550,8 +540,10 @@ final class GlyphCacheManager {
 		container.appendChild(subtitle);
 
 		var pageCount:Int = 0;
-		for (fontAtlas in _inspectorRegisteredAtlases) {
-			pageCount += @:privateAccess fontAtlas._appendDebugAtlasPages(container);
+		for (atlas in _residentAtlases) {
+			if (atlas != null && atlas.bitmapData != null) {
+				FontAtlas._appendDebugAtlasPage(container, atlas, ++pageCount);
+			}
 		}
 
 		if (pageCount == 0) {

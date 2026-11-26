@@ -25,6 +25,7 @@ class RuntimeTestMain
 		runner.addCases(cases.rendering);
 		runner.addCases(cases.runtime);
 		runner.addCases(cases.system);
+		runner.addCase(new cases.text.BitmapFontSmoothingTest());
 		runner.addCase(new cases.text.FontTest());
 		runner.addCase(new cases.text.GlyphPrewarmTest());
 		runner.addCase(new cases.text.GlyphBackingLifetimeTest());
@@ -32,6 +33,7 @@ class RuntimeTestMain
 		runner.addCase(new cases.text.SharedGlyphTextureTest());
 		runner.addCase(new cases.text.StyleSheetTest());
 		runner.addCase(new cases.text.TextAppearanceTest());
+		runner.addCase(new cases.text.TextDevicePlacementTest());
 		runner.addCase(new cases.text.TextEngineValueObjectTest());
 		runner.addCase(new cases.text.TextExtensionValueObjectTest());
 		runner.addCase(new cases.text.TextFieldSizingTest());
