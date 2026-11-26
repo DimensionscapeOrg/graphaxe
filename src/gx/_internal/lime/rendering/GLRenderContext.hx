@@ -3614,7 +3614,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var handle = sharedTextureHandles[index];
 			var texture = textures[index];
 			bindTextureAt(index, cast handle.native, handle.isRenderTarget, handle.glTarget);
-			applySamplerState(handle, texture, samplerState);
+			applySamplerState(handle, texture, textureInfo.samplerAt(index, samplerState));
 			GL.uniform1i(programHandle.samplerLocations[index], index);
 			GL.uniform1f(programHandle.texturePmaLocations[index], texture.data.premultipliedAlpha ? 1.0 : 0.0);
 		}
@@ -3723,7 +3723,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var handle = sharedTextureHandles[index];
 			var family = families[index];
 			bindTextureAt(index, cast handle.native, false, handle.glTarget);
-			applyArraySamplerState(handle, samplerState);
+			applyArraySamplerState(handle, textureInfo.samplerAt(index, samplerState));
 			GL.uniform1i(programHandle.samplerLocations[index], index);
 			GL.uniform1f(programHandle.texturePmaLocations[index], family != null && family.premultipliedAlpha ? 1.0 : 0.0);
 		}

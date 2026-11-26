@@ -41,6 +41,11 @@ class TextureArrayFamily
 	public var layerCount(get, never):Int;
 	/** Shared mip-mapping policy required by all family members. */
 	public var mipMapping(default, null):Bool = false;
+	/**
+	 * How many layers make it worth drawing the family's textures from its array. With fewer, they are drawn as any
+	 * other textures are, so they can share a draw with textures outside the family, which an array can't.
+	 */
+	public var minimumLayers:Int = 1;
 	/** Shared premultiplied-alpha mode required by all family members. */
 	public var premultipliedAlpha(default, null):Bool = true;
 	/** Shared native width required by all family members. */

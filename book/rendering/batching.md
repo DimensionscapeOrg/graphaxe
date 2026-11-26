@@ -35,7 +35,7 @@ Batches commonly split when draw calls differ in:
 
 - texture source strategy
 - material or shader program
-- sampler state
+- how one texture is sampled: smoothed for one thing, and not for the next
 - blend mode
 - filter or mask usage
 - clip state
@@ -166,6 +166,10 @@ It is useful when:
 It is flexible, but it is limited by available texture slots. That makes it a good default and a
 less perfect long-term answer for very busy scenes.
 
+Each texture in a draw is sampled its own way, so sharp pixel art, smooth art and letters can share one. The same texture
+sampled two ways can't: if some of a sheet's pictures are smoothed and some aren't, put them on two sheets. Meshes with a
+shader of their own still share a draw only with those sampled the same way.
+
 ## Texture Trees
 
 `TextureTree` is the higher-level batching structure for compatible pages and managed entries.
@@ -189,6 +193,9 @@ That gives strong batching without making gameplay code think about page managem
 
 Texture arrays are the explicit path for same-sized textures that should batch together without
 being repacked into one atlas page.
+
+A texture array and an ordinary texture can't share a draw. Set `TextureArrayFamily.minimumLayers` for a family
+that should only be an array once it has that many textures, and share draws with ordinary ones until then.
 
 Compatible array members keep using their array even when a batch contains only one page. A blend
 boundary or a disappearing neighbor must not cause that page to be uploaded again as a standalone
@@ -226,12 +233,15 @@ Graphaxe supports this directly through things like:
 
 ## Text And Solid UI Fills
 
-Text uses shared glyph-page residency; it is not necessarily one GPU draw per field. Compatible
-font pages can use array-family batching without being copied into a sprite tree. Different
-filtering or shaders still split batches. For applications that want actual co-residency,
-`Font.glyphTextureTree` opts raster glyph pages into a managed CPU tree before caching starts.
-Compatible glyphs and sprites then share both page payloads and array families. Text filtering
-is not changed automatically; see [font ownership and setup](../text/fonts-and-glyphs.md).
+A control's box, the picture on it and the words over it are one draw, and so are all of those on a panel, in whatever
+order they're in. Clipping does split them, so clip only what can overflow.
+
+That's because all fonts, at all sizes, share the same pages of glyphs, and the first few of those are drawn as ordinary
+pictures are. An app with more than four of them, which is a great many sizes or a language of many letters, has its
+pages in a texture array instead, and its words no longer share a draw with pictures. A shader of its own splits a draw too,
+as MSDF text has. For applications that want glyphs and sprites on the same pages,
+`Font.glyphTextureTree` opts raster glyph pages into a managed CPU tree before caching starts;
+see [font ownership and setup](../text/fonts-and-glyphs.md).
 
 `TextureTree.retain(id)` returns a placement lease. In-place `updateBitmapData` keeps handles
 and UVs stable while replacing a same-sized packed bitmap. Retained entries cannot be evicted,

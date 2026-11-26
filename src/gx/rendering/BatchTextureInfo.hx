@@ -22,6 +22,8 @@ class BatchTextureInfo
 	 * Bounds are source texel centers in the submitted backing's UV space. */
 	public var samplingData:Float32Array;
 	public var samplingVertexCount:Int = 0;
+	/** How each of `textures`, or of `arrayFamilies`, is sampled. Without it, all are as the draw says. */
+	public var samplers:Array<SamplerState>;
 
 	public function new(mode:TextureBatchMode, ?texture:Texture, ?textures:Array<Texture>, ?selectorData:Float32Array, selectorCount:Int = 0,
 			?arrayFamily:TextureArrayFamily, ?arrayFamilies:Array<TextureArrayFamily>, ?secondarySelectorData:Float32Array, secondarySelectorCount:Int = 0)
@@ -30,7 +32,7 @@ class BatchTextureInfo
 	}
 
 	/**
-	 * Describes another batch with this object, every field set again (sampling data and the source-local contract
+	 * Describes another batch with this object, every field set again (sampling and the source-local contract
 	 * cleared): the batcher reuses one per flush rather than making one per draw call. A render context reads it only
 	 * during the draw call it's passed to.
 	 */
@@ -50,6 +52,7 @@ class BatchTextureInfo
 		sourceLocalSelectors = false;
 		samplingData = null;
 		samplingVertexCount = 0;
+		samplers = null;
 		return this;
 	}
 
@@ -90,6 +93,12 @@ class BatchTextureInfo
 	{
 		return new BatchTextureInfo(TextureBatchMode.MULTI_ARRAY_SAMPLER, null, textures, selectorData, selectorCount, null, families, layerSelectorData,
 			layerSelectorCount);
+	}
+
+	/** How one of its textures or families is sampled, where the draw says `otherwise`. */
+	public inline function samplerAt(index:Int, otherwise:SamplerState):SamplerState
+	{
+		return samplers != null && index < samplers.length ? samplers[index] : otherwise;
 	}
 
 	public inline function hasTexture():Bool

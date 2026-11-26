@@ -1439,7 +1439,8 @@ class VulkanRenderContext implements RenderContext
 		}
 		for (familySlot in 0...families.length)
 		{
-			drawSplitTextureArrayMeshBatch(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, familySlot, samplerState, material,
+			drawSplitTextureArrayMeshBatch(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, familySlot,
+				textureInfo.samplerAt(familySlot, samplerState), material,
 				useCanonicalQuadIndices);
 		}
 	}
@@ -1490,7 +1491,7 @@ class VulkanRenderContext implements RenderContext
 			useCanonicalQuadIndices);
 
 		var activeSamplerState = samplerState != null ? samplerState : (material != null ? material.samplerState : new SamplerState());
-		var descriptorSet = acquireMultiSamplerDescriptorSet(textures, activeSamplerState);
+		var descriptorSet = acquireMultiSamplerDescriptorSet(textures, activeSamplerState, textureInfo.samplers);
 		if (descriptorSet == null)
 		{
 			throw new RenderError("Graphaxe Vulkan failed allocating a multi-sampler mesh batch descriptor set.");
@@ -4742,7 +4743,7 @@ class VulkanRenderContext implements RenderContext
 		return pipeline;
 	}
 
-	private function acquireMultiSamplerDescriptorSet(textures:Array<Texture>, samplerState:SamplerState):VKDescriptorSet
+	private function acquireMultiSamplerDescriptorSet(textures:Array<Texture>, samplerState:SamplerState, ?samplers:Array<SamplerState>):VKDescriptorSet
 	{
 		ensureMultiSamplerPipelineResources();
 		var slot = multiSamplerDescriptorCursor++;
@@ -4757,9 +4758,11 @@ class VulkanRenderContext implements RenderContext
 		var activeTextureCount = getMultiSamplerTextureCount(textures);
 		for (binding in 0...VULKAN_BATCH_TEXTURE_SLOTS)
 		{
-			var texture = resolveMultiSamplerTexture(textures, binding < activeTextureCount ? binding : 0);
-			var resource = prepareTextureResourceForSampler(texture, samplerState, "multi-sampler mesh batch");
-			if (resource == null || !set.updateImage(binding, resource.imageView, resource.getSampler(samplerKey(samplerState))))
+			var index = binding < activeTextureCount ? binding : 0;
+			var texture = resolveMultiSamplerTexture(textures, index);
+			var sampler = samplers != null && index < samplers.length ? samplers[index] : samplerState;
+			var resource = prepareTextureResourceForSampler(texture, sampler, "multi-sampler mesh batch");
+			if (resource == null || !set.updateImage(binding, resource.imageView, resource.getSampler(samplerKey(sampler))))
 			{
 				throw new RenderError("Graphaxe Vulkan failed updating a multi-sampler descriptor set: " + VK.getLastError());
 			}
