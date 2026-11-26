@@ -1,0 +1,8 @@
+# A thread's priority on Windows: built with hxcpp and run (Windows only).
+-cp src
+-cp tests
+-main ThreadPriorityTestMain
+# As Lime's tools define it for a Windows build, which is what the native code is compiled for.
+-D windows
+-cpp bin/test/thread-priority
+--cmd bin\test\thread-priority\ThreadPriorityTestMain.exe

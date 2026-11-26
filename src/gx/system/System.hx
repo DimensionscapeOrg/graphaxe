@@ -41,6 +41,26 @@ class System
 		return bytes >= 0 ? bytes : UNKNOWN_MEMORY_BYTES;
 	}
 
+	/**
+	 * How the operating system weighs the calling thread against other programs' threads when every processor is busy.
+	 * The thread that runs the frames starts at `HIGHEST` on Windows desktop builds (see `ThreadPriority`).
+	 * @return The priority, or `NORMAL` where the platform has none Graphaxe can set.
+	 */
+	public static function getThreadPriority():ThreadPriority
+	{
+		return gx.system._internal.ThreadPriorityNative.get();
+	}
+
+	/**
+	 * Sets how the operating system weighs the calling thread against other programs' threads (Windows desktop only).
+	 * @param priority The priority to set.
+	 * @return Whether the platform took it: false where it has none Graphaxe can set.
+	 */
+	public static function setThreadPriority(priority:ThreadPriority):Bool
+	{
+		return gx.system._internal.ThreadPriorityNative.set(priority);
+	}
+
 	/** Presents an immediate host alert when possible, falling back to trace output. */
 	public static function alert(message:String, title:String = "Graphaxe"):Void
 	{

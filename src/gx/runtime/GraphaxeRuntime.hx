@@ -322,6 +322,10 @@ class GraphaxeRuntime extends EventDispatcher
 	{
 		super();
 		current = this;
+		#if (cpp && windows && !graphaxe_normal_priority)
+		// The thread that runs the frames, which makes the runtime: they come on time while another program keeps every processor busy (gx.system.ThreadPriority).
+		gx.system.System.setThreadPriority(gx.system.ThreadPriority.HIGHEST);
+		#end
 		this.config = config;
 		if (this.config != null && this.config.mainLoop == null)
 		{
