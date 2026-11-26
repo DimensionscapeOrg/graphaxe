@@ -142,6 +142,8 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 
 	public function circle(x:Float, y:Float, radius:Float):Void
 	{
+		// Cairo joins an arc to where the path had got to, so a circle starts a contour of its own.
+		cairo.moveTo(x + radius, y);
 		cairo.arc(x, y, radius, 0.0, Math.PI * 2.0);
 	}
 
@@ -152,6 +154,7 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 		cairo.save();
 		cairo.translate(centerX, centerY);
 		cairo.scale(width * 0.5, height * 0.5);
+		cairo.moveTo(1.0, 0.0);
 		cairo.arc(0.0, 0.0, 1.0, 0.0, Math.PI * 2.0);
 		cairo.restore();
 	}
@@ -260,7 +263,6 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 	**/
 	private static function normalizeCairoPixelOrder(bitmapData:BitmapData):Void
 	{
-		#if (cpp && windows)
 		var data = bitmapData.image.buffer.data;
 		if (data == null) return;
 		var index = 0;
@@ -274,7 +276,6 @@ class CairoCanvasRenderer implements CanvasRenderer implements CanvasCommandSink
 		}
 		bitmapData.image.dirty = true;
 		bitmapData.image.version++;
-		#end
 	}
 }
 #else
