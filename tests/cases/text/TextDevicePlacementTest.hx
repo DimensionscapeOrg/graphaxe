@@ -274,16 +274,14 @@ class TextDevicePlacementTest extends Test {
 
 	/** A picture without the black round what is in it. */
 	static function ink(picture:String):String {
-		var rows = [for (row in picture.split("
-")) if (row != "") row.split(" ")];
+		var rows = [for (row in picture.split("\n")) if (row != "") row.split(" ")];
 		var isInk = (pixel:String) -> pixel != "000000";
 		var left = rows[0].length, right = 0;
 		for (row in rows) for (x in 0...row.length) if (isInk(row[x])) {
 			if (x < left) left = x;
 			if (x >= right) right = x + 1;
 		}
-		return [for (row in rows) if (Lambda.exists(row, isInk)) row.slice(left, right).join(" ")].join("
-");
+		return [for (row in rows) if (Lambda.exists(row, isInk)) row.slice(left, right).join(" ")].join("\n");
 	}
 
 	/** Each glyph quad's top-left corner, in the field's coordinates. */
