@@ -2,6 +2,7 @@ package gx._internal.lime.assets;
 
 import haxe.io.Bytes;
 import haxe.io.Path;
+import lime.graphics.Image;
 import lime.utils.AssetType;
 import lime.utils.Assets;
 import lime.net.HTTPRequest;
@@ -49,18 +50,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	public function loadBitmapData(path:String, onComplete:BitmapData->Void, onError:Dynamic->Void):Void
 	{
 		#if sys
-		try
-		{
-			var resolvedPath = resolveFilePath(path, AssetType.IMAGE);
-			requireResolvedFilePath(path, resolvedPath);
-			var data = BitmapData.fromFile(resolvedPath);
-			if (data != null) onComplete(data);
-			else onError(new AssetError("Could not decode bitmap data `" + path + "` from `" + resolvedPath + "`."));
-		}
-		catch (error:Dynamic)
-		{
-			onError(error);
-		}
+		decodeImage(path, function(image, _) onComplete(BitmapData.fromImage(image, false)), onError);
 		return;
 		#end
 
@@ -127,26 +117,14 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	public function loadTexture(path:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
 		#if sys
-		try
+		decodeImage(path, function(image, resolvedPath)
 		{
-			var resolvedPath = resolveFilePath(path, AssetType.IMAGE);
-			requireResolvedFilePath(path, resolvedPath);
-			var data = BitmapData.fromFile(resolvedPath);
-			if (data == null)
-			{
-				onError(new AssetError("Could not decode texture source `" + path + "` from `" + resolvedPath + "`."));
-				return;
-			}
-
+			var data = BitmapData.fromImage(image, false);
 			var texture = Texture.fromBitmapData(data);
 			data.dispose();
 			if (texture != null) onComplete(texture);
 			else onError(new AssetError("Could not upload texture `" + path + "` from `" + resolvedPath + "`."));
-		}
-		catch (error:Dynamic)
-		{
-			onError(error);
-		}
+		}, onError);
 		return;
 		#end
 
@@ -187,6 +165,45 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	}
 
 	#if sys
+	/**
+	 * Reads and decodes a picture away from the main thread, as a browser does: Lime reads the file on its file worker and
+	 * decodes it on its decode pool, and `done` is called on the main thread with the picture and the file it came from.
+	 * Decoded on the main thread, a frame stopped for every picture it asked for: a seamless world asks for over a
+	 * hundred in a frame as its first chunks arrive. What `done` throws, and a file that is missing or isn't a picture,
+	 * reach `onError`.
+	 */
+	private static function decodeImage(path:String, done:(Image, String) -> Void, onError:Dynamic->Void):Void
+	{
+		var resolvedPath:String;
+		try
+		{
+			resolvedPath = resolveFilePath(path, AssetType.IMAGE);
+		}
+		catch (error:Dynamic)
+		{
+			onError(error);
+			return;
+		}
+		// Lime's read says when the file is missing, on its worker: it is not looked for here first
+		Image.loadFromFile(resolvedPath).onComplete(function(image)
+		{
+			try
+			{
+				if (image == null) throw new AssetError("Could not decode `" + path + "` from `" + resolvedPath + "`.");
+				done(image, resolvedPath);
+			}
+			catch (error:Dynamic)
+			{
+				onError(error);
+			}
+		}).onError(function(error:Dynamic)
+		{
+			var why:Dynamic = Std.isOfType(error, lime.net.HTTPRequest._HTTPRequestErrorResponse) ? (cast error : lime.net.HTTPRequest._HTTPRequestErrorResponse<Dynamic>).error : error;
+			var said = why == null ? "" : Std.string(why);
+			onError(new AssetError("Could not load `" + path + "` from `" + resolvedPath + "`" + (said == "" ? ": it isn't a picture." : ": " + said)));
+		});
+	}
+
 	private static function requireResolvedFilePath(path:String, resolvedPath:String):Void
 	{
 		// A packaged file is not read twice to be sure of it: its read says when it is missing.

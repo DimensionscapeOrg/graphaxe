@@ -1,0 +1,9 @@
+# Pictures read and decoded off the main thread on native targets: built with hxcpp and Lime's native library, and run.
+-cp src
+-cp tests
+-lib lime
+-lib emitter
+-D graphaxe_generated_project_runtime
+-main NativeImageDecodeTestMain
+-cpp bin/test/native-decode
+--cmd bin\test\native-decode\NativeImageDecodeTestMain.exe

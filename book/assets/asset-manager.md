@@ -77,6 +77,13 @@ That naturally leads to a healthy workflow:
 
 This is a lot cleaner than letting every scene invent its own caching rules.
 
+A picture loaded from a PNG or JPEG file beside the app calls its `onComplete` later, never during the call that asks
+for it. In a browser the browser decodes it; on native targets Lime reads the file on its file worker and decodes it on
+its decode pool, and the picture is handed over on the main thread between frames. A frame that asks for many pictures,
+as a seamless world does when its first chunks arrive, isn't held up while they decode. Code that needs a picture
+before it goes on waits for its callback, or prepares its bundle first. Compressed textures (DDS, KTX2) and pictures
+read from a mounted pack are still read on the calling thread.
+
 One important subtlety: `prepare(...)` and `pin(...)` are intentionally separate. Preparing gets the
 bundle ready; pinning tells Graphaxe the bundle should stay resident. That distinction matters a lot
 once your app has real scene flow.
