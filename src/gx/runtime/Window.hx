@@ -651,6 +651,16 @@ class Window extends EventDispatcher
 	}
 
 	/**
+	 * Brings the keyboard on the screen back while text input goes on, as when the user put it away and presses the
+	 * field again. Nothing happens where there is no such keyboard, or it is showing.
+	 */
+	public function showScreenKeyboard():Void
+	{
+		if (nativeWindow == null || textInputListeners == null || textInputListeners.length == 0) return;
+		if (LimeWindow.supportsScreenKeyboard && !nativeWindow.screenKeyboardShown) nativeWindow.textInputEnabled = true;
+	}
+
+	/**
 	 * Attaches native text-input callbacks to the window.
 	 *
 	 * @param onTextEdit Callback invoked for composition updates.

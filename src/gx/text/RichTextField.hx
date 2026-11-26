@@ -1804,6 +1804,8 @@ class RichTextField extends TextField {
 		}
 		if (__textInputOwner == this) {
 			__syncTextInputRect();
+			// the keyboard on the screen can have been put away since, with the field still focused
+			if (stage.window != null) stage.window.showScreenKeyboard();
 			return;
 		}
 
@@ -1812,6 +1814,8 @@ class RichTextField extends TextField {
 		}
 
 		__textInputOwner = this;
+		// before input begins: Android shows its keyboard clear of the rectangle it had by then
+		__syncTextInputRect();
 		_textEngine.enableInput(stage);
 		__syncTextInputRect();
 	}
