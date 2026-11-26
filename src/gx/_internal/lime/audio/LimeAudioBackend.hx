@@ -2,16 +2,13 @@ package gx._internal.lime.audio;
 
 import haxe.io.Path;
 #if (js && html5)
-import haxe.io.Bytes;
+import js.lib.Float32Array;
 #end
 import lime.media.AudioBuffer;
 import lime.media.AudioSource;
 #if (js && html5)
-import lime.media.WebAudioContext;
-#end
-#if (js && html5)
-import lime.net.HTTPRequest;
-import lime.utils.UInt8Array;
+import lime.media.howlerjs.Howl;
+import lime.media.howlerjs.Howler;
 #end
 import lime.utils.AssetType;
 import lime.utils.Assets;
@@ -34,7 +31,9 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	public var listenerZ(default, null):Float = 0.0;
 
 	#if (js && html5)
-	private static var html5DecodeContext:WebAudioContext;
+	/** Where `readFrames` has the browser put one channel's samples, so many at a time. */
+	private static var channelSamples:Float32Array;
+	private static inline var CHANNEL_SAMPLES:Int = 2048;
 	#end
 
 	private var distanceModelValue:AudioDistanceModel = AudioDistanceModel.INVERSE_CLAMPED;
@@ -47,7 +46,12 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	private final streamReaders = new Map<AudioClipData, LimeStreamReader>();
 	#end
 
-	public function new() {}
+	public function new()
+	{
+		#if (js && html5)
+		keepSoundSystem();
+		#end
+	}
 
 	public function createVoice(data:AudioClipData, options:PlaybackOptions, onComplete:Void->Void):AudioVoiceHandle
 	{
@@ -85,6 +89,9 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			}
 			return reader != null ? reader.read(startFrame, frameCount, out) : 0;
 		}
+		#end
+		#if (js && html5)
+		if (data != null && data.samples != null) return readSamples(data.samples, startFrame, frameCount, out);
 		#end
 		if (buffer == null || buffer.data == null || buffer.channels <= 0) return 0;
 		var bytes:lime.utils.UInt8Array = buffer.data;
@@ -131,12 +138,11 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			#end
 		}
 		var buffer:AudioBuffer = cast data.nativeData;
+		#if (js && html5)
+		data.samples = null;
+		#end
 		if (buffer == null) return;
 		buffer.dispose();
-		#if (js && html5)
-		// Lime's cache holds on to a disposed sound until it is loaded again, and on the web with its samples
-		buffer.data = null;
-		#end
 	}
 
 	public function prepareDeviceRecovery():Void
@@ -255,29 +261,17 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	{
 		loadHtml5PlayableBuffer(path, function(buffer)
 		{
-			if (buffer == null)
+			var howl:Howl = buffer.src;
+			if (howl == null || howl.state() == "loaded")
 			{
-				onError(new AssetError("Could not load sound `" + path + "`."));
+				onComplete(createClipData(buffer, path));
 				return;
 			}
 
-			loadHtml5Bytes(path, function(bytes)
-			{
-				decodeHtml5Pcm(path, bytes, function(decoded)
-				{
-					if (decoded != null)
-					{
-						populateHtml5BufferFromDecodedPcm(buffer, decoded);
-					}
-					onComplete(createClipData(buffer, path));
-				}, function(_:Dynamic)
-				{
-					onComplete(createClipData(buffer, path));
-				});
-			}, function(_:Dynamic)
-			{
-				onComplete(createClipData(buffer, path));
-			});
+			// An embedded sound is handed over while the browser still decodes it
+			howl.once("load", function() onComplete(createClipData(buffer, path)));
+			howl.once("loaderror", function(_:Dynamic, error:Dynamic) onError(error));
+			if (howl.state() == "unloaded") howl.load();
 		}, onError);
 	}
 
@@ -300,113 +294,62 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		}).onError(onError);
 	}
 
-	private function loadHtml5Bytes(path:String, onComplete:Bytes->Void, onError:Dynamic->Void):Void
+	/**
+	 * Has Howler use the sound system it makes with the first sound. Unless that runs at 44,100 samples a second, as few
+	 * do, it makes another at once, for a fault of Safari's on phones and tablets.
+	 */
+	private static function keepSoundSystem():Void
 	{
-		if (path != null && path.length > 0 && Assets.exists(path))
-		{
-			Assets.loadBytes(path).onComplete(function(bytes)
-			{
-				if (bytes != null && bytes.length > 0) onComplete(bytes);
-				else onError(new AssetError("Could not load audio bytes `" + path + "` from Lime assets."));
-			}).onError(onError);
-			return;
-		}
-
-		new HTTPRequest<Bytes>().load(path).onComplete(function(bytes)
-		{
-			if (bytes != null && bytes.length > 0) onComplete(bytes);
-			else onError(new AssetError("Could not load audio bytes `" + path + "`."));
-		}).onError(onError);
+		if (js.Syntax.typeof(Howler) == "undefined") return;
+		var navigator = js.Browser.navigator;
+		var touched = ~/iP(hone|od|ad)/.match(navigator.platform) || (navigator.platform == "MacIntel" && navigator.maxTouchPoints > 1);
+		if (!touched) (cast Howler : Dynamic)._mobileUnloaded = true;
 	}
 
-	private function decodeHtml5Pcm(path:String, bytes:Bytes, onComplete:Dynamic->Void, onError:Dynamic->Void):Void
+	/**
+	 * The samples `buffer` plays from, as the browser decoded them; null for one played through an audio element, which
+	 * holds none. Howler keeps them to itself but for giving them to a sound that is to play, so it is asked to set up
+	 * one that never does.
+	 */
+	private static function samplesOf(buffer:AudioBuffer):js.html.audio.AudioBuffer
 	{
-		if (bytes == null || bytes.length == 0)
-		{
-			onError(new AssetError("Could not decode empty audio bytes for `" + path + "`."));
-			return;
-		}
-
-		var context = getHtml5DecodeContext();
-		if (context == null)
-		{
-			onError(new AssetError("Could not create a Web Audio decode context for `" + path + "`."));
-			return;
-		}
-
-		var copy = Bytes.alloc(bytes.length);
-		copy.blit(0, bytes, 0, bytes.length);
-		var sourceData:Dynamic = copy.getData();
-		var arrayBuffer:Dynamic = untyped sourceData.buffer != null ? sourceData.buffer : sourceData;
-
-		try
-		{
-			context.decodeAudioData(cast arrayBuffer, function(decoded)
-			{
-				onComplete(decoded);
-			}, function(error)
-			{
-				onError(error);
-			});
-		}
-		catch (error:Dynamic)
-		{
-			onError(error);
-		}
+		var howl:Dynamic = buffer != null ? buffer.src : null;
+		if (howl == null || howl._webAudio != true) return null;
+		var node:Dynamic = Howler.ctx.createGain();
+		howl._refreshBuffer({_node: node, _rate: 1});
+		return node.bufferSource.buffer;
 	}
 
-	private function populateHtml5BufferFromDecodedPcm(buffer:AudioBuffer, decoded:Dynamic):Void
+	private static function readSamples(samples:js.html.audio.AudioBuffer, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
 	{
-		if (buffer == null || decoded == null) return;
-
-		var channelCount = Std.int(decoded.numberOfChannels);
-		var sampleCount = Std.int(decoded.length);
-		var sampleRate = Std.int(decoded.sampleRate);
-		if (channelCount <= 0 || sampleCount <= 0 || sampleRate <= 0) return;
-
-		var pcmBytes = Bytes.alloc(sampleCount * channelCount * 2);
-		var pcm = UInt8Array.fromBytes(pcmBytes);
-		var channels:Array<Dynamic> = [];
-		for (channel in 0...channelCount)
+		var channels = samples.numberOfChannels;
+		var available = samples.length - startFrame;
+		var frames = frameCount < available ? frameCount : available;
+		var limit = Std.int(out.length / channels);
+		if (frames > limit) frames = limit;
+		if (frames <= 0) return 0;
+		// Copied out a part at a time: to take a whole channel, the browser may make a copy of all of it
+		if (channelSamples == null) channelSamples = new Float32Array(CHANNEL_SAMPLES);
+		for (channel in 0...channels)
 		{
-			channels.push(decoded.getChannelData(channel));
-		}
-
-		var writeIndex = 0;
-		for (sampleIndex in 0...sampleCount)
-		{
-			for (channel in 0...channelCount)
+			var index = channel;
+			var frame = 0;
+			while (frame < frames)
 			{
-				var sample:Float = channels[channel][sampleIndex];
-				if (sample < -1.0) sample = -1.0;
-				else if (sample > 1.0) sample = 1.0;
-
-				var value = sample < 0.0 ? Std.int(sample * 32768.0) : Std.int(sample * 32767.0);
-				if (value < 0) value += 65536;
-
-				pcm[writeIndex++] = value & 0xFF;
-				pcm[writeIndex++] = (value >> 8) & 0xFF;
+				samples.copyFromChannel(channelSamples, channel, startFrame + frame);
+				var count = frames - frame;
+				if (count > CHANNEL_SAMPLES) count = CHANNEL_SAMPLES;
+				for (i in 0...count)
+				{
+					// What was compressed can come out a little over
+					var sample:Float = channelSamples[i];
+					out[index] = sample > 1.0 ? 1.0 : (sample < -1.0 ? -1.0 : sample);
+					index += channels;
+				}
+				frame += count;
 			}
 		}
-
-		buffer.bitsPerSample = 16;
-		buffer.channels = channelCount;
-		buffer.sampleRate = sampleRate;
-		buffer.data = pcm;
-	}
-
-	private static function getHtml5DecodeContext():WebAudioContext
-	{
-		if (html5DecodeContext != null) return html5DecodeContext;
-		try
-		{
-			html5DecodeContext = new WebAudioContext();
-		}
-		catch (_:Dynamic)
-		{
-			html5DecodeContext = null;
-		}
-		return html5DecodeContext;
+		return frames;
 	}
 	#end
 
@@ -510,16 +453,35 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			return sampleCount / buffer.sampleRate;
 		}
 
+		#if (js && html5)
+		// Infinite while the browser can't tell, as for a file its server doesn't give the length of
+		var milliseconds = buffer.duration;
+		return Math.isFinite(milliseconds) ? milliseconds / 1000.0 : 0.0;
+		#else
 		var source = new AudioSource(buffer);
 		var length = source.length;
 		source.dispose();
 		return length / 1000.0;
+		#end
 	}
 
 	private function createClipData(buffer:AudioBuffer, path:String):AudioClipData
 	{
-		var clip = new AudioClipData(buffer, estimateLength(buffer), buffer.sampleRate, buffer.channels, buffer.bitsPerSample, path,
-			buffer == null || buffer.data == null);
+		var streaming = buffer == null || buffer.data == null;
+		#if (js && html5)
+		var samples = samplesOf(buffer);
+		if (samples != null)
+		{
+			buffer.bitsPerSample = 32;
+			buffer.channels = samples.numberOfChannels;
+			buffer.sampleRate = Std.int(samples.sampleRate);
+			streaming = false;
+		}
+		#end
+		var clip = new AudioClipData(buffer, estimateLength(buffer), buffer.sampleRate, buffer.channels, buffer.bitsPerSample, path, streaming);
+		#if (js && html5)
+		clip.samples = samples;
+		#end
 		loadedClips.push(clip);
 		return clip;
 	}

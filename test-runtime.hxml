@@ -13,6 +13,8 @@
 -D lime-canvas
 -D lime-dom
 -D lime-howlerjs
+# What plays sounds on the web
+--macro support.HowlerScript.include()
 -main RuntimeTestMain
 -js bin/test/runtime-tests.js
 --cmd node tests/run-browser.js bin/test/runtime-tests.js

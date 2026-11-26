@@ -105,11 +105,14 @@ class Sound implements ISound
 	 * Copies decoded sample frames into `out` for analysis (visualizers, level meters): up to `frameCount` frames from
 	 * `startFrame`, interleaved by channel and scaled to -1..1. Nothing is allocated, so it can run every frame.
 	 *
+	 * A loaded sound's samples can be read at once on every target. On the web they are the ones the browser plays from,
+	 * so they cost no memory of their own, and their `sampleRate` is the browser's rather than the file's.
+	 *
 	 * @param startFrame First frame to read; a frame holds one sample per channel.
 	 * @param frameCount Frames wanted; `out` must hold at least `frameCount * channels` values.
 	 * @param out Destination for the interleaved samples.
-	 * @return The frames copied: fewer near the end, and `0` when the decoded samples are not available (streamed or
-	 *         browser-decoded sounds, or a disposed sound).
+	 * @return The frames copied: fewer near the end, and `0` when the decoded samples are not available (a streamed
+	 *         sound other than Ogg Vorbis, one the browser plays through an audio element, or a disposed sound).
 	 */
 	public function readFrames(startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int
 	{

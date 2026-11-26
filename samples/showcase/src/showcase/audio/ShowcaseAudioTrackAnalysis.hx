@@ -1,9 +1,8 @@
 package showcase.audio;
 
 import gx.audio.Sound;
-import lime.media.AudioBuffer;
+import haxe.ds.Vector;
 
-@:access(gx.audio.Sound)
 class ShowcaseAudioTrackAnalysis
 {
 	private static inline final DEFAULT_FRAME_RATE:Float = 60.0;
@@ -37,21 +36,14 @@ class ShowcaseAudioTrackAnalysis
 	{
 		var resolvedFrameRate = frameRate > 0.0 ? frameRate : DEFAULT_FRAME_RATE;
 		var resolvedBandCount = bandCount > 0 ? bandCount : DEFAULT_BAND_COUNT;
-		var buffer = resolveBuffer(sound);
-		var fallbackDuration = resolveDuration(sound, buffer);
-
-		if (buffer == null || buffer.data == null || buffer.data.length == 0 || buffer.channels <= 0 || buffer.sampleRate <= 0 || buffer.bitsPerSample <= 0)
-		{
-			return createSilent(resolvedFrameRate, fallbackDuration, resolvedBandCount, false);
-		}
-
-		var totalSamples = resolveSampleCount(buffer);
+		var fallbackDuration = resolveDuration(sound);
+		var totalSamples = resolveSampleCount(sound);
 		if (totalSamples <= 0)
 		{
 			return createSilent(resolvedFrameRate, fallbackDuration, resolvedBandCount, false);
 		}
 
-		var duration = totalSamples / buffer.sampleRate;
+		var duration = totalSamples / sound.sampleRate;
 		var frameCount = Std.int(Math.ceil(duration * resolvedFrameRate)) + 1;
 		if (frameCount <= 0) frameCount = 1;
 
@@ -66,10 +58,11 @@ class ShowcaseAudioTrackAnalysis
 		var fft = new ShowcaseFFT(fftSize);
 		var real:Array<Float> = [for (_ in 0...fftSize) 0.0];
 		var imag:Array<Float> = [for (_ in 0...fftSize) 0.0];
+		var frames = new Vector<Float>(fftSize * sound.channels);
 		var window = buildHannWindow(fftSize);
 		var bandStarts:Array<Int> = [];
 		var bandEnds:Array<Int> = [];
-		buildLogBandRanges(buffer.sampleRate, fftSize, resolvedBandCount, bandStarts, bandEnds);
+		buildLogBandRanges(sound.sampleRate, fftSize, resolvedBandCount, bandStarts, bandEnds);
 
 		var rawBands:Array<Array<Float>> = [];
 		var rawLevels:Array<Float> = [];
@@ -89,14 +82,12 @@ class ShowcaseAudioTrackAnalysis
 		var halfWindow = Std.int(fftSize * 0.5);
 		for (frame in 0...frameCount)
 		{
-			var centerSample = Std.int((frame / resolvedFrameRate) * buffer.sampleRate);
-			var windowStart = centerSample - halfWindow;
+			var centerSample = Std.int((frame / resolvedFrameRate) * sound.sampleRate);
 
+			readMono(sound, centerSample - halfWindow, fftSize, frames, real);
 			for (i in 0...fftSize)
 			{
-				var sampleIndex = windowStart + i;
-				var sample = sampleIndex >= 0 && sampleIndex < totalSamples ? readMonoSample(buffer, sampleIndex) : 0.0;
-				real[i] = sample * window[i];
+				real[i] *= window[i];
 				imag[i] = 0.0;
 			}
 
@@ -308,31 +299,17 @@ class ShowcaseAudioTrackAnalysis
 		return new ShowcaseAudioTrackAnalysis(frameRate, duration, usesDecodedPcm, frames, [0.0], [0.0]);
 	}
 
-	private static function resolveBuffer(sound:Sound):AudioBuffer
+	private static function resolveDuration(sound:Sound):Float
 	{
-		if (sound == null || sound.__data == null) return null;
-		return cast sound.__data.nativeData;
+		return sound != null ? normalizeSoundLength(sound.length) : 0.0;
 	}
 
-	private static function resolveDuration(sound:Sound, buffer:AudioBuffer):Float
+	/** How many samples each of the sound's channels has; 0 when they cannot be read. */
+	private static function resolveSampleCount(sound:Sound):Int
 	{
-		if (buffer != null)
-		{
-			var totalSamples = resolveSampleCount(buffer);
-			if (totalSamples > 0 && buffer.sampleRate > 0)
-			{
-				return totalSamples / buffer.sampleRate;
-			}
-		}
-
-		if (sound == null) return 0.0;
-		return normalizeSoundLength(sound.length);
-	}
-
-	private static function resolveSampleCount(buffer:AudioBuffer):Int
-	{
-		if (buffer == null || buffer.data == null || buffer.channels <= 0 || buffer.bitsPerSample <= 0) return 0;
-		return Std.int((buffer.data.length * 8.0) / (buffer.channels * buffer.bitsPerSample));
+		if (sound == null || sound.channels <= 0 || sound.sampleRate <= 0) return 0;
+		if (sound.readFrames(0, 1, new Vector<Float>(sound.channels)) == 0) return 0;
+		return Math.round(resolveDuration(sound) * sound.sampleRate);
 	}
 
 	private static function buildHannWindow(size:Int):Array<Float>
@@ -382,54 +359,23 @@ class ShowcaseAudioTrackAnalysis
 		}
 	}
 
-	private static function readMonoSample(buffer:AudioBuffer, sampleIndex:Int):Float
+	/**
+	 * Fills `out` with `count` of the sound's samples from `start`, its channels made one: silence before it starts and
+	 * after it ends. `frames` has room for that many of every channel.
+	 */
+	private static function readMono(sound:Sound, start:Int, count:Int, frames:Vector<Float>, out:Array<Float>):Void
 	{
-		var channels = buffer.channels > 0 ? buffer.channels : 1;
-		var bitsPerSample = buffer.bitsPerSample;
-		var bytesPerChannel = Std.int(bitsPerSample / 8);
-		if (bytesPerChannel <= 0) return 0.0;
-		var bytesPerFrame = bytesPerChannel * channels;
-		var frameOffset = sampleIndex * bytesPerFrame;
-		var sum = 0.0;
-
-		for (channel in 0...channels)
+		var first = start < 0 ? -start : 0;
+		var read = first < count ? sound.readFrames(start + first, count - first, frames) : 0;
+		var channels = Std.int(frames.length / count);
+		for (index in 0...count)
 		{
-			var offset = frameOffset + channel * bytesPerChannel;
-			sum += readChannelSample(buffer, offset, bitsPerSample);
-		}
-
-		return channels > 1 ? sum / channels : sum;
-	}
-
-	private static function readChannelSample(buffer:AudioBuffer, offset:Int, bitsPerSample:Int):Float
-	{
-		var data = buffer.data;
-		return switch (bitsPerSample)
-		{
-			case 8:
-				(clampByte(data[offset]) - 128.0) / 128.0;
-			case 16:
-				var lo = clampByte(data[offset]);
-				var hi = clampByte(data[offset + 1]);
-				var sample = (hi << 8) | lo;
-				if (sample > 32767) sample -= 65536;
-				sample / 32768.0;
-			case 24:
-				var b0 = clampByte(data[offset]);
-				var b1 = clampByte(data[offset + 1]);
-				var b2 = clampByte(data[offset + 2]);
-				var sample = (b2 << 16) | (b1 << 8) | b0;
-				if ((sample & 0x800000) != 0) sample -= 0x1000000;
-				sample / 8388608.0;
-			case 32:
-				var c0 = clampByte(data[offset]);
-				var c1 = clampByte(data[offset + 1]);
-				var c2 = clampByte(data[offset + 2]);
-				var c3 = clampByte(data[offset + 3]);
-				var sample = (c3 << 24) | (c2 << 16) | (c1 << 8) | c0;
-				sample / 2147483648.0;
-			default:
-				0.0;
+			var sum = 0.0;
+			if (index >= first && index < first + read)
+			{
+				for (channel in 0...channels) sum += frames[(index - first) * channels + channel];
+			}
+			out[index] = sum / channels;
 		}
 	}
 
@@ -446,11 +392,6 @@ class ShowcaseAudioTrackAnalysis
 	private static inline function clampInt(value:Int, min:Int, max:Int):Int
 	{
 		return value < min ? min : (value > max ? max : value);
-	}
-
-	private static inline function clampByte(value:Int):Int
-	{
-		return value < 0 ? 0 : (value > 255 ? 255 : value);
 	}
 }
 
@@ -471,8 +412,9 @@ class ShowcaseAudioTrackAnalysisBuildJob
 	public var stageLabel(get, never):String;
 	public var usesDecodedPcm(default, null):Bool;
 
-	private var buffer:AudioBuffer;
-	private var totalSamples:Int;
+	private var sound:Sound;
+	private var sampleRate:Int;
+	private var frames:Vector<Float>;
 	private var fftSize:Int;
 	private var spectrumBinCount:Int;
 	private var fft:ShowcaseFFT;
@@ -514,8 +456,7 @@ class ShowcaseAudioTrackAnalysisBuildJob
 	{
 		var resolvedFrameRate = frameRate > 0.0 ? frameRate : 60.0;
 		var resolvedBandCount = bandCount > 0 ? bandCount : 16;
-		var buffer = ShowcaseAudioTrackAnalysis.resolveBuffer(sound);
-		var fallbackDuration = ShowcaseAudioTrackAnalysis.resolveDuration(sound, buffer);
+		var fallbackDuration = ShowcaseAudioTrackAnalysis.resolveDuration(sound);
 		var job = new ShowcaseAudioTrackAnalysisBuildJob();
 		job.frameRate = resolvedFrameRate;
 		job.bandCount = resolvedBandCount;
@@ -524,16 +465,7 @@ class ShowcaseAudioTrackAnalysisBuildJob
 		job.isComplete = false;
 		job.usesDecodedPcm = false;
 
-		if (buffer == null || buffer.data == null || buffer.data.length == 0 || buffer.channels <= 0 || buffer.sampleRate <= 0 || buffer.bitsPerSample <= 0)
-		{
-			job.analysis = ShowcaseAudioTrackAnalysis.createSilent(resolvedFrameRate, fallbackDuration, resolvedBandCount, false);
-			job.bandCount = job.analysis.bandCount;
-			job.duration = job.analysis.duration;
-			job.isComplete = true;
-			return job;
-		}
-
-		var totalSamples = ShowcaseAudioTrackAnalysis.resolveSampleCount(buffer);
+		var totalSamples = ShowcaseAudioTrackAnalysis.resolveSampleCount(sound);
 		if (totalSamples <= 0)
 		{
 			job.analysis = ShowcaseAudioTrackAnalysis.createSilent(resolvedFrameRate, fallbackDuration, resolvedBandCount, false);
@@ -543,7 +475,7 @@ class ShowcaseAudioTrackAnalysisBuildJob
 			return job;
 		}
 
-		var duration = totalSamples / buffer.sampleRate;
+		var duration = totalSamples / sound.sampleRate;
 		var frameCount = Std.int(Math.ceil(duration * resolvedFrameRate)) + 1;
 		if (frameCount <= 0) frameCount = 1;
 
@@ -561,7 +493,7 @@ class ShowcaseAudioTrackAnalysisBuildJob
 		var window = ShowcaseAudioTrackAnalysis.buildHannWindow(fftSize);
 		var bandStarts:Array<Int> = [];
 		var bandEnds:Array<Int> = [];
-		ShowcaseAudioTrackAnalysis.buildLogBandRanges(buffer.sampleRate, fftSize, resolvedBandCount, bandStarts, bandEnds);
+		ShowcaseAudioTrackAnalysis.buildLogBandRanges(sound.sampleRate, fftSize, resolvedBandCount, bandStarts, bandEnds);
 
 		var bandWeights:Array<Float> = [];
 		var weightSum = 0.0;
@@ -573,8 +505,9 @@ class ShowcaseAudioTrackAnalysisBuildJob
 			weightSum += weight;
 		}
 
-		job.buffer = buffer;
-		job.totalSamples = totalSamples;
+		job.sound = sound;
+		job.sampleRate = sound.sampleRate;
+		job.frames = new Vector<Float>(fftSize * sound.channels);
 		job.fftSize = fftSize;
 		job.spectrumBinCount = spectrumBinCount;
 		job.fft = fft;
@@ -670,14 +603,12 @@ class ShowcaseAudioTrackAnalysisBuildJob
 	private function processRawFrame(frame:Int):Void
 	{
 		var halfWindow = Std.int(fftSize * 0.5);
-		var centerSample = Std.int((frame / frameRate) * buffer.sampleRate);
-		var windowStart = centerSample - halfWindow;
+		var centerSample = Std.int((frame / frameRate) * sampleRate);
 
+		ShowcaseAudioTrackAnalysis.readMono(sound, centerSample - halfWindow, fftSize, frames, real);
 		for (i in 0...fftSize)
 		{
-			var sampleIndex = windowStart + i;
-			var sample = sampleIndex >= 0 && sampleIndex < totalSamples ? ShowcaseAudioTrackAnalysis.readMonoSample(buffer, sampleIndex) : 0.0;
-			real[i] = sample * window[i];
+			real[i] *= window[i];
 			imag[i] = 0.0;
 		}
 
@@ -828,8 +759,8 @@ class ShowcaseAudioTrackAnalysisBuildJob
 
 	private function releaseScratchState():Void
 	{
-		buffer = null;
-		totalSamples = 0;
+		sound = null;
+		frames = null;
 		fftSize = 0;
 		spectrumBinCount = 0;
 		fft = null;

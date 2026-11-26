@@ -1,22 +1,18 @@
 package cases.assets;
 
 import gx._internal.lime.assets.LimeAssetBackend;
-import gx._internal.lime.audio.LimeAudioBackend;
 import gx.assets.AssetCatalog;
 import gx.assets.AssetCatalogEntry;
 import gx.assets.AssetKind;
 import gx.assets.AssetManager;
 import gx.assets.AssetRef;
-import gx.audio._internal.AudioClipData;
 import gx.display.BitmapData;
 import gx.textures.Texture;
 import lime.app.Future;
 import lime.graphics.Image;
-import lime.media.AudioBuffer;
 import lime.utils.AssetLibrary;
 import lime.utils.AssetType;
 import lime.utils.Assets;
-import lime.utils.UInt8Array;
 import utest.Assert;
 import utest.Test;
 
@@ -66,16 +62,6 @@ class LetGoOfEvictedAssetsTest extends Test {
 		Assert.equals(0xFF00FF00, loaded[0].getPixel32(1, 1));
 		Assert.equals(0xFFFF0000, loaded[1].getPixel32(1, 1));
 		Assert.isFalse(Assets.cache.image.exists(PICTURE));
-	}
-
-	public function testADisposedSoundLetsGoOfItsSamples():Void {
-		var buffer = new AudioBuffer();
-		buffer.data = new UInt8Array(64);
-		// What plays it, which disposing it unloads
-		@:privateAccess buffer.__srcHowl = cast {unload: () -> {}};
-		Assets.cache.audio.set(LIBRARY + ":sound.ogg", buffer);
-		new LimeAudioBackend().disposeClip(new AudioClipData(buffer, 0, 44100, 2, 16, "sound.ogg", false));
-		Assert.isNull(buffer.data);
 	}
 
 	static function fail(error:Dynamic):Void Assert.fail(Std.string(error));

@@ -125,6 +125,26 @@ Good patterns:
 
 This is useful even in mostly 2D projects when proximity and space matter to the mix.
 
+## Reading A Sound's Samples
+
+`Sound.readFrames(...)` copies a sound's decoded samples, for a spectrum, a level meter or a waveform:
+
+```haxe
+var samples = new haxe.ds.Vector<Float>(1024 * sound.channels);
+var frames = sound.readFrames(Std.int(voice.position * sound.sampleRate), 1024, samples);
+```
+
+A frame holds one sample for each channel, from -1 to 1. Fewer frames come back near the end of the sound, and none
+when its samples can't be read.
+
+On the web, a sound is decoded once, by the browser, and is ready to play as soon as that is done. `readFrames` reads
+the samples the browser plays from, so:
+
+- a loaded sound's samples can be read at once, with nothing to wait for
+- a sound whose samples are never read costs nothing for it, and one whose samples are read costs no more memory
+- the browser decodes every sound to its own sample rate, so use `Sound.sampleRate` rather than the file's
+- a sound the browser plays through an audio element has no samples to read
+
 ## Picking The Right Level
 
 Use `playEffect(...)` and `playMusic(...)` when:

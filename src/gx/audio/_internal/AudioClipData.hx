@@ -8,6 +8,10 @@ class AudioClipData
 	public var length:Float;
 	public var nativeData:Dynamic;
 	public var sampleRate:Int;
+	#if (js && html5)
+	/** The samples, which the browser decoded and plays from; null where they can't be had. */
+	public var samples:js.html.audio.AudioBuffer;
+	#end
 	public var sourcePath:String;
 	public var streaming:Bool;
 
