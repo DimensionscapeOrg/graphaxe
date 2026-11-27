@@ -138,6 +138,9 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 
 	function set_pitch(value:Float):Float
 	{
+		// Set along with everything else whenever any of it changes, as when a sound fades. On the web each time puts off
+		// the timer a sound ends by, which for a streamed one, faded to its end, then never ran out
+		if (value == pitchValue) return value;
 		pitchValue = value;
 		if (source != null) source.pitch = value;
 		return pitchValue;

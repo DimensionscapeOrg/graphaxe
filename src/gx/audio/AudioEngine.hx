@@ -128,6 +128,10 @@ class AudioEngine
 	 * a long track (music, a song) costs a few buffers of memory rather than its whole decoded length. Each voice reads
 	 * the file on its own. Short effects that play often are better loaded fully with `load()`. Where the backend
 	 * cannot stream the file it is loaded fully, and `Sound.streaming` is `false`.
+	 *
+	 * In a browser a streamed sound plays through an audio element as it downloads. It has no pan or position, loops
+	 * with a short gap, and starts in turn rather than on one sample with others; its samples cannot be read
+	 * (`Sound.readFrames`); and its `length` is 0 where the server doesn't tell how long the file is.
 	 */
 	public function stream(path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
 	{

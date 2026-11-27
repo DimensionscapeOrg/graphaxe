@@ -160,7 +160,7 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		#if (sys && lime_cffi)
 		// Lime streams from a file (SDL_sound, else libvorbis) and falls back to decoding it all. It opens files through
 		// SDL, which reads one inside an Android package too, so a song there streams as one on disk does, where it was
-		// decoded whole: tens of MB a song. An embedded asset has no file to stream from, so it loads as usual
+		// decoded whole: tens of MB a song. An embedded asset has no file, and streams from its bytes below
 		var resolvedPath = resolveFilePath(path);
 		if (resolvedPath != null && (sys.FileSystem.exists(resolvedPath) || gx._internal.lime.assets.PackagedFiles.isPackaged(resolvedPath)))
 		{
@@ -171,6 +171,19 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 			}
 			if (buffer != null) onComplete(createClipData(buffer, path));
 			else onError(new AssetError("Could not stream sound `" + path + "`."));
+			return;
+		}
+		#end
+		#if ((sys && lime_cffi) || (js && html5))
+		// Lime streams an asset that is no file too: in a browser through an audio element, which holds no samples, and on
+		// native from the bytes of an embedded one
+		if (isManagedAudioAsset(path))
+		{
+			Assets.loadAudioBufferStream(path, false).onComplete(function(buffer)
+			{
+				if (buffer != null) onComplete(createClipData(buffer, path));
+				else onError(new AssetError("Could not stream sound `" + path + "`."));
+			}).onError(onError);
 			return;
 		}
 		#end
