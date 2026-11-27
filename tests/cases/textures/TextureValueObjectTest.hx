@@ -2,6 +2,7 @@ package cases.textures;
 
 import haxe.io.Bytes;
 import gx.assets.PackedTextureVariantFamily;
+import gx.display.BitmapData;
 import gx.textures.CompressedTextureData;
 import gx.textures.CompressedTextureData.CompressedTextureLevel;
 import gx.textures.DynamicTextureAtlas;
@@ -163,6 +164,47 @@ class TextureValueObjectTest extends Test
 
 		atlas.dispose();
 		texture.dispose();
+	}
+
+	public function testDynamicTextureAtlasCpuPageUploadsOnlyWhatIsAdded():Void
+	{
+		var atlas = new DynamicTextureAtlas(null, new DynamicTextureAtlasOptions(64, 64, 2, 1.0, DynamicTextureAtlasBuildMode.CPU));
+		var bitmap = new BitmapData(8, 6, true, 0xFF336699);
+		atlas.addBitmapData("first", bitmap);
+		var data = atlas.texture.data;
+
+		for (name in ["bitmap", "texture"])
+		{
+			var before = data.contentRevision;
+			if (name == "bitmap") atlas.addBitmapData(name, bitmap);
+			else
+			{
+				var texture = Texture.fromBitmapData(bitmap);
+				atlas.addTexture(name, texture);
+				texture.dispose();
+			}
+
+			var region = atlas.getRegion(name), dirty = @:privateAccess data.__dirtyPixelsSince(before);
+			Assert.notNull(dirty, "Adding to a page should upload the part of it that changed, and not the whole of it.");
+			if (dirty == null) continue;
+			Assert.equals(region.x - 2, dirty.x);
+			Assert.equals(region.y - 2, dirty.y);
+			Assert.equals(12.0, dirty.width);
+			Assert.equals(10.0, dirty.height);
+			// Its edge is extruded as far as the padding.
+			for (at in [{x: 0, y: 0}, {x: -2, y: -2}, {x: 9, y: 7}])
+			{
+				var offset = ((Std.int(region.y) + at.y) * 64 + Std.int(region.x) + at.x) * 4;
+				Assert.equals(0x33, data.pixels.get(offset));
+				Assert.equals(0x66, data.pixels.get(offset + 1));
+				Assert.equals(0x99, data.pixels.get(offset + 2));
+				Assert.equals(0xFF, data.pixels.get(offset + 3));
+			}
+		}
+
+		Assert.equals(0x33, data.pixels.get((Std.int(atlas.getRegion("first").y) * 64 + Std.int(atlas.getRegion("first").x)) * 4));
+		atlas.dispose();
+		bitmap.dispose();
 	}
 
 	public function testTextureEnumsExposeStableConstructors():Void
