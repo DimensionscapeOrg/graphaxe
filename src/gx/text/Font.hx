@@ -6,6 +6,8 @@ import gx.errors.LookupError;
 import gx.textures.TextureTree;
 import gx.text.FontAtlas.GlyphRenderInfo;
 import gx.text._internal.EmbeddedMsdfFontData;
+import gx.text._internal.FontFileNames;
+import gx.text._internal.SystemFontFace;
 import lime.text.Glyph;
 import haxe.io.Bytes;
 import lime.text.Font as LimeFont;
@@ -54,7 +56,8 @@ final class Font{
     private static inline var DEFAULT_FONT_FILE_PATH:String = "C:\\WINDOWS\\FONTS\\TIMES.ttf";
     private static var _registeredFontsByName:Map<String, Font>;
     private static var _registeredFontsByAssetId:Map<String, Font>;
-    private static var _systemFontsByName:Map<String, Font>;
+    /** The system's fonts by every name they answer to, each loaded only once it's asked for. */
+    private static var _systemFacesByName:Map<String, SystemFontFace>;
     private static var _resolvedFontRequests:Map<String, Font>;
 
     /**
@@ -119,7 +122,8 @@ final class Font{
     /**
      * Enumerates registered fonts and optionally device fonts.
      *
-     * @param enumerateDeviceFonts Whether device fonts should also be included.
+     * @param enumerateDeviceFonts Whether device fonts should also be included. Each is then loaded, with its whole file
+     *     in memory on Windows: hundreds of megabytes for all the system has.
      * @return Resolved font list.
      */
     public static function enumerateFonts(enumerateDeviceFonts:Bool = false):Array<Font> {
@@ -139,10 +143,8 @@ final class Font{
 
         if (enumerateDeviceFonts) {
             ensureSystemFonts();
-            if (_systemFontsByName != null) {
-                for (font in _systemFontsByName) {
-                    _appendUniqueEnumeratedFont(result, seenCacheKeys, font);
-                }
+            for (face in _systemFacesByName) {
+                _appendUniqueEnumeratedFont(result, seenCacheKeys, _loadSystemFace(face));
             }
         }
 
@@ -265,7 +267,11 @@ final class Font{
         var seenFonts:Map<String, Bool> = [];
         _resetGlyphAtlasesInMap(_registeredFontsByName, seenFonts);
         _resetGlyphAtlasesInMap(_registeredFontsByAssetId, seenFonts);
-        _resetGlyphAtlasesInMap(_systemFontsByName, seenFonts);
+        if (_systemFacesByName != null) {
+            for (face in _systemFacesByName) {
+                _resetGlyphAtlas(face.font, seenFonts);
+            }
+        }
         _resetGlyphAtlasesInMap(_resolvedFontRequests, seenFonts);
     }
 
@@ -667,12 +673,13 @@ final class Font{
         _clearResolvedFontRequestCache();
     }
 
+    /** Learns the system's fonts' names from their files, loading none of them. */
     private static function ensureSystemFonts():Void {
-        if (_systemFontsByName != null) {
+        if (_systemFacesByName != null) {
             return;
         }
 
-        _systemFontsByName = [];
+        _systemFacesByName = [];
         ensureRegisteredFonts();
 
         #if sys
@@ -758,19 +765,23 @@ final class Font{
             return font;
         }
 
-        var baseName:String = getFontNameBase(font.fontName);
-        if (baseName.length == 0) {
-            baseName = font.fontName;
-        }
-
-        _registerFontAlias(fontsByName, font.fontName, font, true);
-        _registerPreferredFamilyAlias(fontsByName, baseName, font);
-        for (styleAlias in buildRegisteredFontStyleAliases(baseName, font.fontStyle)) {
-            _registerFontAlias(fontsByName, styleAlias, font, true);
-        }
-
+        _registerNamed(fontsByName, font, font.fontName, font.fontStyle, registered -> registered.fontStyle);
         var fontKey:String = normalizeFontLookupKey(font.fontName);
         return fontKey.length == 0 || !fontsByName.exists(fontKey) ? font : fontsByName.get(fontKey);
+    }
+
+    /** Files `entry`, a font or a system face, under its name, its family's and its style's. */
+    private static function _registerNamed<T>(byName:Map<String, T>, entry:T, fontName:String, fontStyle:String, styleOf:T->String):Void {
+        var baseName:String = getFontNameBase(fontName);
+        if (baseName.length == 0) {
+            baseName = fontName;
+        }
+
+        _registerFontAlias(byName, fontName, entry, true);
+        _registerPreferredFamilyAlias(byName, baseName, entry, fontStyle, styleOf);
+        for (styleAlias in buildRegisteredFontStyleAliases(baseName, fontStyle)) {
+            _registerFontAlias(byName, styleAlias, entry, true);
+        }
     }
 
     private static inline function isAbsoluteFontPath(value:String):Bool {
@@ -832,20 +843,24 @@ final class Font{
         }
 
         for (font in fontMap) {
-            if (font == null) {
-                continue;
-            }
-
-            var cacheKey:String = font._cacheKey != null && font._cacheKey.length > 0
-                ? font._cacheKey
-                : font.fontType + "|" + font.fontName + "|" + font.fontStyle;
-            if (seenFonts.exists(cacheKey)) {
-                continue;
-            }
-
-            seenFonts.set(cacheKey, true);
-            font.resetGlyphAtlas();
+            _resetGlyphAtlas(font, seenFonts);
         }
+    }
+
+    private static function _resetGlyphAtlas(font:Font, seenFonts:Map<String, Bool>):Void {
+        if (font == null) {
+            return;
+        }
+
+        var cacheKey:String = font._cacheKey != null && font._cacheKey.length > 0
+            ? font._cacheKey
+            : font.fontType + "|" + font.fontName + "|" + font.fontStyle;
+        if (seenFonts.exists(cacheKey)) {
+            return;
+        }
+
+        seenFonts.set(cacheKey, true);
+        font.resetGlyphAtlas();
     }
 
     private static function appendUniqueFontVariant(target:Array<String>, value:String):Void {
@@ -931,31 +946,32 @@ final class Font{
         return aliases;
     }
 
-    private static function _registerFontAlias(fontsByName:Map<String, Font>, alias:String, font:Font, replaceExisting:Bool):Void {
+    private static function _registerFontAlias<T>(byName:Map<String, T>, alias:String, entry:T, replaceExisting:Bool):Void {
         var aliasKey:String = normalizeFontLookupKey(alias);
         if (aliasKey.length == 0) {
             return;
         }
 
-        if (replaceExisting || !fontsByName.exists(aliasKey)) {
-            fontsByName.set(aliasKey, font);
+        if (replaceExisting || !byName.exists(aliasKey)) {
+            byName.set(aliasKey, entry);
         }
     }
 
-    private static function _registerPreferredFamilyAlias(fontsByName:Map<String, Font>, familyName:String, font:Font):Void {
+    /** The family's name goes to its first face, or to its first regular one once there is one. */
+    private static function _registerPreferredFamilyAlias<T>(byName:Map<String, T>, familyName:String, entry:T, entryStyle:String, styleOf:T->String):Void {
         var familyKey:String = normalizeFontLookupKey(familyName);
         if (familyKey.length == 0) {
             return;
         }
 
-        if (!fontsByName.exists(familyKey)) {
-            fontsByName.set(familyKey, font);
+        if (!byName.exists(familyKey)) {
+            byName.set(familyKey, entry);
             return;
         }
 
-        var existing:Font = fontsByName.get(familyKey);
-        if (existing == null || (_isRegularFontStyle(font.fontStyle) && !_isRegularFontStyle(existing.fontStyle))) {
-            fontsByName.set(familyKey, font);
+        var existing:T = byName.get(familyKey);
+        if (existing == null || (_isRegularFontStyle(entryStyle) && !_isRegularFontStyle(styleOf(existing)))) {
+            byName.set(familyKey, entry);
         }
     }
 
@@ -1010,14 +1026,59 @@ final class Font{
         return resolveNamedFontVariant(source, bold, italic, _registeredFontsByName);
     }
 
+    /** The first of the request's names that a system font answers to, loading that one alone; one that won't load is passed over. */
     private static function resolveSystemFont(source:String, bold:Bool, italic:Bool):Font {
         ensureSystemFonts();
-        return resolveNamedFontVariant(source, bold, italic, _systemFontsByName);
+        for (variant in buildFontNameVariants(source, bold, italic)) {
+            var key:String = normalizeFontLookupKey(variant);
+            var font:Font = key.length > 0 ? _loadSystemFace(_systemFacesByName.get(key)) : null;
+            if (font != null) {
+                return font;
+            }
+        }
+
+        return null;
     }
 
+    /** `face` loaded, once; null if it won't load. */
+    private static function _loadSystemFace(face:SystemFontFace):Font {
+        if (face == null) {
+            return null;
+        }
+
+        if (face.font == null && !face.unloadable) {
+            face.font = _loadSystemFontFile(face.path);
+            face.unloadable = face.font == null;
+        }
+
+        return face.font;
+    }
+
+    /** Loads a system font file, with all of it in memory on Windows; tests stand in for it. */
+    private static var _loadSystemFontFile:String->Font = _loadSystemFontFileFromDisk;
+
+    private static function _loadSystemFontFileFromDisk(path:String):Font {
+        #if sys
+        var loadedFont:LimeFont = null;
+        try {
+            loadedFont = LimeFont.fromFile(path);
+        } catch (error:Dynamic) {}
+
+        if (loadedFont != null) {
+            return fromLimeFont(loadedFont, FONT_TYPE_DEVICE, "systemFile", false, buildResolvedFontCacheKey(loadedFont, path, "systemFile"), path);
+        }
+        #end
+        return null;
+    }
+
+    /**
+        A registered regular font, else a system one, else any font: the first `enumerateFonts(true)` lists of each, but
+        loading only the system font it takes.
+    **/
     private static function resolveAnyAvailableFont():Font {
+        ensureRegisteredFonts();
         var firstFont:Font = null;
-        for (font in enumerateFonts(true)) {
+        for (font in _registeredFontsByName) {
             if (font == null) {
                 continue;
             }
@@ -1031,7 +1092,24 @@ final class Font{
             }
         }
 
-        return firstFont;
+        ensureSystemFonts();
+        for (face in _systemFacesByName) {
+            if (_isRegularFontStyle(face.fontStyle) && _loadSystemFace(face) != null) {
+                return face.font;
+            }
+        }
+
+        if (firstFont != null) {
+            return firstFont;
+        }
+
+        for (face in _systemFacesByName) {
+            if (_loadSystemFace(face) != null) {
+                return face.font;
+            }
+        }
+
+        return null;
     }
 
     private static function resolveFileFont(source:String):Font {
@@ -1134,7 +1212,7 @@ final class Font{
         if (font != null) {
             // Native family names often omit the face style; use FreeType's flags first.
             var nativeBold = Reflect.field(font, "isBold") == true, nativeItalic = Reflect.field(font, "isItalic") == true;
-            if (nativeBold || nativeItalic) return nativeBold ? (nativeItalic ? FONT_STYLE_BOLD_ITALIC : FONT_STYLE_BOLD) : FONT_STYLE_ITALIC;
+            if (nativeBold || nativeItalic) return resolveNativeFontStyle(nativeBold, nativeItalic, fallbackFontName);
             var styleName:Dynamic = Reflect.field(font, "style_name");
             if (styleName == null) {
                 styleName = Reflect.field(font, "styleName");
@@ -1148,6 +1226,15 @@ final class Font{
         }
 
         return inferFontStyle(fallbackFontName);
+    }
+
+    /** A Lime font's style from FreeType's flags, which a native font always has, else from its name, as `getResolvedFontStyle` takes it. */
+    private static function resolveNativeFontStyle(bold:Bool, italic:Bool, fontName:String):String {
+        if (bold || italic) {
+            return bold ? (italic ? FONT_STYLE_BOLD_ITALIC : FONT_STYLE_BOLD) : FONT_STYLE_ITALIC;
+        }
+
+        return inferFontStyle(fontName);
     }
 
     private static function inferFontStyle(fontName:String):String {
@@ -1253,12 +1340,25 @@ final class Font{
         }
 
         for (existing in target) {
-            if (existing == directory) {
+            if (normalizeDirectory(existing) == normalizeDirectory(directory)) {
                 return;
             }
         }
 
         target.push(directory);
+    }
+
+    /** One spelling of a folder, where the system's own and Graphaxe's might differ, as `C:\Windows\Fonts` and `C:\WINDOWS\Fonts` do. */
+    private static function normalizeDirectory(directory:String):String {
+        var normalized:String = StringTools.replace(directory, "\\", "/");
+        while (normalized.length > 1 && StringTools.endsWith(normalized, "/")) {
+            normalized = normalized.substr(0, normalized.length - 1);
+        }
+
+        #if windows
+        normalized = normalized.toLowerCase();
+        #end
+        return normalized;
     }
 
     private static function buildSystemFontSearchDirectories():Array<String> {
@@ -1319,17 +1419,14 @@ final class Font{
                 continue;
             }
 
-            var loadedFont:LimeFont = null;
-            try {
-                loadedFont = LimeFont.fromFile(path);
-            } catch (error:Dynamic) {}
-
-            if (loadedFont == null) {
+            // Known by the name and style the file says it has, as it would be once loaded
+            var names:FontFileNames = FontFileNames.readFile(path);
+            if (names == null || names.name == null || names.name.length == 0) {
                 continue;
             }
 
-            var systemFont:Font = fromLimeFont(loadedFont, FONT_TYPE_DEVICE, "systemFile", false, buildResolvedFontCacheKey(loadedFont, path, "systemFile"), path);
-            _registerNamedFont(_systemFontsByName, systemFont);
+            var face = new SystemFontFace(path, names.name, resolveNativeFontStyle(names.bold, names.italic, names.name));
+            _registerNamed(_systemFacesByName, face, face.fontName, face.fontStyle, registered -> registered.fontStyle);
         }
     }
 

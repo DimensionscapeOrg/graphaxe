@@ -2,6 +2,7 @@ package cases.text;
 
 import gx.text.Font;
 import gx.text.RichTextFormat;
+import gx.text._internal.SystemFontFace;
 import utest.Assert;
 import utest.Test;
 
@@ -31,14 +32,14 @@ class FontTest extends Test
 	{
 		var originalRequests = Font._resolvedFontRequests;
 		var originalRegistered = Font._registeredFontsByName;
-		var originalSystem = Font._systemFontsByName;
+		var originalSystem = Font._systemFacesByName;
 		var fallback = new Font();
 		fallback.setupSynthetic(Font.FONT_TYPE_DEVICE, "test", "Graphaxe Test Fallback", Font.FONT_STYLE_REGULAR, false, "test|fallback", null);
 		try
 		{
 			Font._resolvedFontRequests = [];
 			Font._registeredFontsByName = ["graphaxe test fallback" => fallback];
-			Font._systemFontsByName = [];
+			Font._systemFacesByName = [];
 			var source = "assets/fonts/graphaxe-missing-test.ttf";
 			Assert.isNull(Font.resolve(source));
 			Assert.equals(0, Lambda.count(Font._resolvedFontRequests));
@@ -53,12 +54,75 @@ class FontTest extends Test
 		{
 			Font._resolvedFontRequests = originalRequests;
 			Font._registeredFontsByName = originalRegistered;
-			Font._systemFontsByName = originalSystem;
+			Font._systemFacesByName = originalSystem;
 			throw error;
 		}
 		Font._resolvedFontRequests = originalRequests;
 		Font._registeredFontsByName = originalRegistered;
-		Font._systemFontsByName = originalSystem;
+		Font._systemFacesByName = originalSystem;
+	}
+
+	public function testSystemFontsAreLoadedOnlyWhenAskedFor():Void
+	{
+		var originalFaces = Font._systemFacesByName, originalRequests = Font._resolvedFontRequests, originalLoad = Font._loadSystemFontFile;
+		var originalRegistered = Font._registeredFontsByName;
+		var loads:Array<String> = [];
+		function restore():Void
+		{
+			Font._registeredFontsByName = originalRegistered;
+			Font._systemFacesByName = originalFaces;
+			Font._resolvedFontRequests = originalRequests;
+			Font._loadSystemFontFile = originalLoad;
+		}
+		try
+		{
+			Font._resolvedFontRequests = [];
+			Font._systemFacesByName = [];
+			var faces = [
+				new SystemFontFace("bold.ttf", "Graphaxe Test Sans Bold", Font.FONT_STYLE_BOLD),
+				new SystemFontFace("regular.ttf", "Graphaxe Test Sans", Font.FONT_STYLE_REGULAR),
+				new SystemFontFace("serif.ttf", "Graphaxe Test Serif", Font.FONT_STYLE_REGULAR),
+				new SystemFontFace("broken.ttf", "Graphaxe Test Broken", Font.FONT_STYLE_REGULAR)
+			];
+			for (face in faces) Font._registerNamed(Font._systemFacesByName, face, face.fontName, face.fontStyle, registered -> registered.fontStyle);
+			Font._loadSystemFontFile = path ->
+			{
+				loads.push(path);
+				if (path == "broken.ttf") return null;
+				var face = faces.filter(face -> face.path == path)[0];
+				var font = new Font();
+				font.setupSynthetic(Font.FONT_TYPE_DEVICE, "systemFile", face.fontName, face.fontStyle, false, "test|" + path, path);
+				return font;
+			};
+			Assert.equals("regular.ttf", Font._systemFacesByName.get("graphaxe test sans").path, "the family's name goes to its regular face");
+
+			var bold = Font.resolveSystemFont("Graphaxe Test Sans", true, false);
+			Assert.equals("bold.ttf", bold._sourceReference);
+			Assert.equals("bold.ttf", loads.join(" "), "only the face asked for is loaded");
+			Assert.equals(bold, Font.resolveSystemFont("Graphaxe Test Sans Bold", false, false), "and only once");
+			Assert.equals("bold.ttf", loads.join(" "));
+
+			Assert.equals("Graphaxe Test Serif", Font.resolve("Graphaxe Test Serif").fontName);
+			Assert.equals("bold.ttf serif.ttf", loads.join(" "));
+
+			// One that won't load is tried once
+			Assert.isNull(Font.resolveSystemFont("Graphaxe Test Broken", false, false));
+			Assert.isNull(Font.resolveSystemFont("Graphaxe Test Broken", false, false));
+			Assert.equals("bold.ttf serif.ttf broken.ttf", loads.join(" "));
+			Assert.isNull(Font.resolveSystemFont("Graphaxe Test Mono", false, false));
+			Assert.equals(3, loads.length);
+
+			// Any font at all loads one, not every one to choose from
+			Font._registeredFontsByName = [];
+			Assert.notNull(Font.resolveAnyAvailableFont());
+			Assert.isTrue(loads.length <= 4, loads.join(" "));
+		}
+		catch (error:Dynamic)
+		{
+			restore();
+			throw error;
+		}
+		restore();
 	}
 
 	public function testDefaultFormatKeepsHistoricDefaultFamily():Void
@@ -70,7 +134,7 @@ class FontTest extends Test
 	public function testResolveAnyAvailableFontPrefersRegularRegisteredFont():Void
 	{
 		var originalRegisteredFontsByName = Font._registeredFontsByName;
-		var originalSystemFontsByName = Font._systemFontsByName;
+		var originalSystemFontsByName = Font._systemFacesByName;
 		var originalResolvedFontRequests = Font._resolvedFontRequests;
 
 		var boldFont = new Font();
@@ -80,7 +144,7 @@ class FontTest extends Test
 
 		try {
 			Font._registeredFontsByName = [];
-			Font._systemFontsByName = [];
+			Font._systemFacesByName = [];
 			Font._resolvedFontRequests = [];
 			Font._registerNamedFont(Font._registeredFontsByName, boldFont);
 			Font._registerNamedFont(Font._registeredFontsByName, regularFont);
@@ -90,13 +154,13 @@ class FontTest extends Test
 			Assert.equals("Graphaxe Test Regular", resolved.fontName);
 		} catch (error:Dynamic) {
 			Font._registeredFontsByName = originalRegisteredFontsByName;
-			Font._systemFontsByName = originalSystemFontsByName;
+			Font._systemFacesByName = originalSystemFontsByName;
 			Font._resolvedFontRequests = originalResolvedFontRequests;
 			throw error;
 		}
 
 		Font._registeredFontsByName = originalRegisteredFontsByName;
-		Font._systemFontsByName = originalSystemFontsByName;
+		Font._systemFacesByName = originalSystemFontsByName;
 		Font._resolvedFontRequests = originalResolvedFontRequests;
 	}
 }

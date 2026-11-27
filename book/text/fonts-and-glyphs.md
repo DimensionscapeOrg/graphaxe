@@ -214,6 +214,13 @@ As a rule of thumb:
 - lean on device fonts when convenience and platform integration matter more than perfect
   consistency
 
+On native targets, a device font is found by name among the files in the system's font folders.
+Graphaxe reads each file's name and style from a few small tables the first time it looks, and
+loads a font only when a text asks for it. A loaded font takes its whole file in memory on Windows,
+which is a few hundred kilobytes for most and tens of megabytes for some, such as those for Chinese,
+Japanese and Korean. `enumerateFonts(true)` loads every one, hundreds of megabytes in all, so keep it
+for tools.
+
 ## GPU Page Ownership And Batching
 
 Graphaxe text renderers share one GPU texture payload per `TextTileset`, rather than uploading
