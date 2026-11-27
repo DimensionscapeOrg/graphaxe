@@ -30,6 +30,7 @@ class RuntimeTestMain
 		runner.addCase(new cases.text.GlyphPrewarmTest());
 		runner.addCase(new cases.text.GlyphBackingLifetimeTest());
 		runner.addCase(new cases.text.GlyphTextureTreeTest());
+		runner.addCase(new cases.text.MiniFontLettersTest());
 		runner.addCase(new cases.text.SharedGlyphTextureTest());
 		runner.addCase(new cases.text.StyleSheetTest());
 		runner.addCase(new cases.text.TextAppearanceTest());
