@@ -101,7 +101,6 @@ class BaseTextEditorControl extends Control
 
 	public override function dispose():Void
 	{
-		Mouse.reset();
 		removeEventListener(MouseEvent.MOUSE_DOWN, onMouseDown);
 		removeEventListener(MouseEvent.ROLL_OVER, onRollOver);
 		removeEventListener(MouseEvent.ROLL_OUT, onRollOut);
@@ -298,7 +297,6 @@ class BaseTextEditorControl extends Control
 		focusedValue = false;
 		syncTextFromDisplay(true);
 		removeEventListener(Event.ENTER_FRAME, onEnterFrame);
-		Mouse.reset();
 		invalidate();
 	}
 

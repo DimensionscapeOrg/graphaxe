@@ -1,7 +1,10 @@
 package cases.ui;
 
+import gx.events.FocusEvent;
 import gx.text.RichTextFormat;
 import gx.text.TextFieldAutoSize;
+import gx.ui.Mouse;
+import gx.ui.MouseCursor;
 import gx.ui.TextArea;
 import gx.ui.TextInput;
 import utest.Assert;
@@ -21,6 +24,21 @@ class TextEditorControlTest extends Test
 		Assert.equals(5, input.selectionEndIndex);
 		Assert.equals(5, input.caretIndex);
 		Assert.equals(8, input.length);
+	}
+
+	public function testCursorOverrideSurvivesFocusAndDisposal():Void
+	{
+		var input = new TextInput("Graphaxe");
+		Mouse.cursor = MouseCursor.CROSSHAIR;
+		input.textDisplay.dispatchEvent(new FocusEvent(FocusEvent.FOCUS_IN));
+		input.textDisplay.dispatchEvent(new FocusEvent(FocusEvent.FOCUS_OUT));
+		var unfocused = Mouse.cursor;
+		input.dispose();
+		var disposed = Mouse.cursor;
+		Mouse.reset();
+
+		Assert.equals(MouseCursor.CROSSHAIR, unfocused);
+		Assert.equals(MouseCursor.CROSSHAIR, disposed);
 	}
 
 	public function testRunFormatsSurviveValidation():Void
