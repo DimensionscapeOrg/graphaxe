@@ -162,10 +162,20 @@ class LimeXmlExporter
 			], pack.condition)));
 		}
 
+		// Lines under one condition go in one section, so an element written over several of them stays whole
+		var rawSection = "";
 		for (raw in resolved.rawXmlLines)
 		{
-			lines.push("\t" + StringTools.trim(raw.xml));
+			var section = withCondition([], raw.condition).join(" ");
+			if (section != rawSection)
+			{
+				if (rawSection != "") lines.push("	</section>");
+				if (section != "") lines.push("	<section " + section + ">");
+				rawSection = section;
+			}
+			lines.push((section != "" ? "		" : "	") + StringTools.trim(raw.xml));
 		}
+		if (rawSection != "") lines.push("	</section>");
 
 		lines.push("</project>");
 		return lines.join("\n");
