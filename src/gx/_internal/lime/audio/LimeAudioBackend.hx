@@ -158,10 +158,11 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	public function streamClip(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
 	{
 		#if (sys && lime_cffi)
-		// Lime streams from a file (SDL_sound, else libvorbis) and falls back to decoding it all; an embedded asset has
-		// no file to stream from, so it loads as usual
+		// Lime streams from a file (SDL_sound, else libvorbis) and falls back to decoding it all. It opens files through
+		// SDL, which reads one inside an Android package too, so a song there streams as one on disk does, where it was
+		// decoded whole: tens of MB a song. An embedded asset has no file to stream from, so it loads as usual
 		var resolvedPath = resolveFilePath(path);
-		if (resolvedPath != null && sys.FileSystem.exists(resolvedPath))
+		if (resolvedPath != null && (sys.FileSystem.exists(resolvedPath) || gx._internal.lime.assets.PackagedFiles.isPackaged(resolvedPath)))
 		{
 			var buffer = try AudioBuffer.fromFileStream(resolvedPath) catch (error:Dynamic)
 			{
