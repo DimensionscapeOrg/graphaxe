@@ -101,6 +101,8 @@ class Painter
 	private var tempMaskBounds:Rectangle;
 	private var filterBoundsScratch:Rectangle;
 	private var filterReachScratch:Rectangle;
+	private var filterTargetScratch:Rectangle;
+	private var filterCoverScratch:Rectangle;
 	private var filterMatrixScratch:Matrix;
 
 	public function new()
@@ -122,6 +124,8 @@ class Painter
 		tempMaskBounds = new Rectangle();
 		filterBoundsScratch = new Rectangle();
 		filterReachScratch = new Rectangle();
+		filterTargetScratch = new Rectangle();
+		filterCoverScratch = new Rectangle();
 		filterMatrixScratch = new Matrix();
 		#if telemetry
 		telemetryCapture = new RenderTelemetryCapture();
@@ -853,18 +857,32 @@ class Painter
 
 	private function drawFilteredObjectNested(object:DisplayObject, filter:FragmentFilter, context:RenderContext, worldTransform:Matrix, worldAlpha:Float, depth:Int):Void
 	{
-		var bounds = getFilteredContentBounds(object, tempBounds);
-		var objectClipRect = object._clipRect;
-		if (objectClipRect != null)
-		{
-			bounds = bounds.intersection(objectClipRect, tempBounds);
-		}
-
 		var filterScale = object.runtime != null && object.runtime.config != null ? object.runtime.config.contentScaleFactor : 1.0;
 		var paddingLeft = filter.getPaddingLeftForScale(filterScale);
 		var paddingRight = filter.getPaddingRightForScale(filterScale);
 		var paddingTop = filter.getPaddingTopForScale(filterScale);
 		var paddingBottom = filter.getPaddingBottomForScale(filterScale);
+
+		// Only the part on the target (and what bleeds onto it from just off it) is captured: a filter on a whole scene
+		// (a stage zoomed in, a world far wider than the screen) would otherwise ask for a target past what the GPU makes
+		var worldScale = Math.max(Math.sqrt(worldTransform.a * worldTransform.a + worldTransform.b * worldTransform.b),
+			Math.sqrt(worldTransform.c * worldTransform.c + worldTransform.d * worldTransform.d));
+		var bleed = Math.max(Math.max(paddingLeft, paddingRight), Math.max(paddingTop, paddingBottom)) * worldScale;
+		var target = getLocalTarget(worldTransform, FILTER_CLIP_MARGIN + bleed, depth, filterTargetScratch);
+
+		// So the content needn't be measured past that part, nor past the clip rectangle
+		var objectClipRect = object._clipRect;
+		var cover = target;
+		if (objectClipRect != null) cover = target != null ? target.intersection(objectClipRect, filterCoverScratch) : objectClipRect;
+		// With less padding than none, what is past it could still show
+		if (paddingLeft < 0.0 || paddingRight < 0.0 || paddingTop < 0.0 || paddingBottom < 0.0) cover = null;
+
+		var bounds = getFilteredContentBounds(object, tempBounds, cover);
+		if (objectClipRect != null)
+		{
+			bounds = bounds.intersection(objectClipRect, tempBounds);
+		}
+
 		if (paddingLeft != 0.0 || paddingRight != 0.0 || paddingTop != 0.0 || paddingBottom != 0.0)
 		{
 			bounds.x -= paddingLeft;
@@ -873,12 +891,7 @@ class Painter
 			bounds.height += paddingTop + paddingBottom;
 		}
 
-		// Only the part on the target (and what bleeds onto it from just off it) is captured: a filter on a whole scene
-		// (a stage zoomed in, a world far wider than the screen) would otherwise ask for a target past what the GPU makes
-		var worldScale = Math.max(Math.sqrt(worldTransform.a * worldTransform.a + worldTransform.b * worldTransform.b),
-			Math.sqrt(worldTransform.c * worldTransform.c + worldTransform.d * worldTransform.d));
-		var bleed = Math.max(Math.max(paddingLeft, paddingRight), Math.max(paddingTop, paddingBottom)) * worldScale;
-		clipToTarget(bounds, worldTransform, FILTER_CLIP_MARGIN + bleed, depth);
+		if (target != null) clipToRectangle(bounds, target);
 		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
 		if (object.runtime == null) return;
 
@@ -1075,8 +1088,18 @@ class Painter
 	**/
 	private function clipToTarget(bounds:Rectangle, worldTransform:Matrix, margin:Float, depth:Int, slack:Float = 0.0):Void
 	{
+		var target = getLocalTarget(worldTransform, margin, depth, filterTargetScratch, slack);
+		if (target != null) clipToRectangle(bounds, target);
+	}
+
+	/**
+		The active render target, grown by `margin` and by `slack` times its size on each side, mapped back through
+		`worldTransform` into `out`; `null` when there isn't one.
+	**/
+	private function getLocalTarget(worldTransform:Matrix, margin:Float, depth:Int, out:Rectangle, slack:Float = 0.0):Rectangle
+	{
 		var width = activeViewport.width, height = activeViewport.height;
-		if (width <= 0 || height <= 0) return;
+		if (width <= 0 || height <= 0) return null;
 		var inverse = getMatrixAtDepth(depth + 1).copyFrom(worldTransform);
 		inverse.invert();
 		var left = -margin - width * slack, top = -margin - height * slack;
@@ -1091,8 +1114,14 @@ class Painter
 			if (localY < minY) minY = localY;
 			if (localY > maxY) maxY = localY;
 		}
-		var clipLeft = Math.max(bounds.x, minX), clipTop = Math.max(bounds.y, minY);
-		var clipRight = Math.min(bounds.right, maxX), clipBottom = Math.min(bounds.bottom, maxY);
+		return out.setTo(minX, minY, maxX - minX, maxY - minY);
+	}
+
+	/** Narrows `bounds` to `rect`; empty when they don't overlap. **/
+	private function clipToRectangle(bounds:Rectangle, rect:Rectangle):Void
+	{
+		var clipLeft = Math.max(bounds.x, rect.x), clipTop = Math.max(bounds.y, rect.y);
+		var clipRight = Math.min(bounds.right, rect.right), clipBottom = Math.min(bounds.bottom, rect.bottom);
 		if (clipRight <= clipLeft || clipBottom <= clipTop) bounds.setTo(bounds.x, bounds.y, 0, 0);
 		else bounds.setTo(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
 	}
@@ -1814,12 +1843,15 @@ class Painter
 	/**
 	 * `object`'s local bounds, grown to hold what the filters of its descendants draw outside their own bounds (a
 	 * glow, a shadow), as OpenFL's cached bitmaps do: a capture or source cache of the content alone cuts that off.
+	 * With `cover`, what is outside that local rectangle doesn't matter, so content that covers it isn't measured further.
 	 */
-	private function getFilteredContentBounds(object:DisplayObject, out:Rectangle):Rectangle
+	private function getFilteredContentBounds(object:DisplayObject, out:Rectangle, ?cover:Rectangle):Rectangle
 	{
-		object.getLocalBounds(out);
+		if (cover != null && (cover.width <= 0.0 || cover.height <= 0.0)) cover = null;
 		var container:DisplayObjectContainer = Std.downcast(object, DisplayObjectContainer);
-		if (container != null)
+		if (container != null && cover != null) container.__getLocalBoundsCovering(cover, out);
+		else object.getLocalBounds(out);
+		if (container != null && (cover == null || !out.containsRect(cover)))
 		{
 			var scale = object.runtime != null && object.runtime.config != null ? object.runtime.config.contentScaleFactor : 1.0;
 			growByDescendantFilters(container, container, scale, out);

@@ -2,6 +2,7 @@ package gx.display;
 
 import gx.errors.StateError;
 import gx.events.Event;
+import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.textures.RenderTexture;
 
@@ -10,7 +11,17 @@ import gx.textures.RenderTexture;
  */
 class DisplayObjectContainer extends DisplayObject
 {
+	/** How far short of what it covers a child's bounds may come, by rounding on the way into its space and back. */
+	private static inline final COVER_ROUNDING:Float = 0.001;
+	private static var coverMatrix:Matrix = new Matrix();
+	/** How many times any container's measuring stopped before its last child. */
+	private static var coverStops:Int = 0;
+
 	private var boundsRect:Rectangle = new Rectangle();
+	/** With `_boundsCovering`: the part of the container, in its own space, that its bounds are wanted for. */
+	private var _boundsCover:Rectangle = null;
+	/** The next measuring of the bounds may stop once they cover `_boundsCover`. */
+	private var _boundsCovering:Bool = false;
 	private var children:Array<DisplayObject> = [];
 	@:allow(gx.rendering.Painter)
 	private var _cacheMode:CacheMode = CacheMode.NONE;
@@ -718,8 +729,58 @@ class DisplayObjectContainer extends DisplayObject
 		_sourceCacheBounds.setTo(0.0, 0.0, 0.0, 0.0);
 	}
 
+	/**
+	 * The container's local bounds for a caller that only wants the part of them in `cover` (in local space): the same as
+	 * {@link getLocalBounds}, or, once the children measured cover all of `cover`, the bounds of those alone. Either way
+	 * they overlap `cover` in the same rectangle, without measuring a whole world to learn that it fills the screen.
+	 */
+	@:allow(gx.rendering.Painter)
+	private function __getLocalBoundsCovering(cover:Rectangle, out:Rectangle):Rectangle
+	{
+		var stops = coverStops;
+		__coverBounds(cover);
+		getLocalBounds(out);
+		_boundsCovering = false;
+		// A container whose own getLocalBounds does more with what it measured can leave a gap where one in it stopped
+		if (coverStops != stops && !nearlyContains(out, cover)) getLocalBounds(out);
+		return out;
+	}
+
+	private static inline function nearlyContains(outer:Rectangle, inner:Rectangle):Bool
+	{
+		return outer.x <= inner.x + COVER_ROUNDING && outer.y <= inner.y + COVER_ROUNDING
+			&& outer.right >= inner.right - COVER_ROUNDING && outer.bottom >= inner.bottom - COVER_ROUNDING;
+	}
+
+	private function __coverBounds(rect:Rectangle):Void
+	{
+		if (_boundsCover == null) _boundsCover = new Rectangle();
+		_boundsCover.copyFrom(rect);
+		_boundsCovering = true;
+	}
+
+	private function measureChildCovering(child:DisplayObject, cover:Rectangle, out:Rectangle):Void
+	{
+		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
+		if (container != null)
+		{
+			var matrix = coverMatrix.copyFrom(child.transformationMatrix);
+			if (matrix.a * matrix.d - matrix.b * matrix.c != 0.0)
+			{
+				container.__coverBounds(matrix.invert().transformBounds(cover, out));
+			}
+		}
+
+		child.getBounds(this, out);
+		if (container != null) container._boundsCovering = false;
+	}
+
 	private function measureBounds():Rectangle
 	{
+		// Taken up at once, so that nothing else that measures the container stops short
+		var cover = _boundsCovering ? _boundsCover : null;
+		_boundsCovering = false;
+
 		var result = boundsRect;
 		if (children.length == 0)
 		{
@@ -734,7 +795,14 @@ class DisplayObjectContainer extends DisplayObject
 
 		for (child in children)
 		{
-			child.getBounds(this, result);
+			var covered = false;
+			if (cover != null)
+			{
+				var stops = coverStops;
+				measureChildCovering(child, cover, result);
+				covered = coverStops != stops && nearlyContains(result, cover);
+			}
+			else child.getBounds(this, result);
 
 			if (first)
 			{
@@ -750,6 +818,21 @@ class DisplayObjectContainer extends DisplayObject
 				if (result.y < minY) minY = result.y;
 				if (result.right > maxX) maxX = result.right;
 				if (result.bottom > maxY) maxY = result.bottom;
+			}
+
+			if (covered)
+			{
+				// All of it, to the last bit
+				if (cover.x < minX) minX = cover.x;
+				if (cover.y < minY) minY = cover.y;
+				if (cover.right > maxX) maxX = cover.right;
+				if (cover.bottom > maxY) maxY = cover.bottom;
+				break;
+			}
+			if (cover != null && minX <= cover.x && minY <= cover.y && maxX >= cover.right && maxY >= cover.bottom)
+			{
+				coverStops++;
+				break;
 			}
 		}
 
