@@ -365,6 +365,7 @@ class ProjectResolver
 		clone.minimized = window.minimized;
 		clone.borderless = window.borderless;
 		clone.alwaysOnTop = window.alwaysOnTop;
+		clone.orientation = window.orientation;
 		clone.hardware = window.hardware;
 		clone.antialiasing = window.antialiasing;
 		clone.colorDepth = window.colorDepth;

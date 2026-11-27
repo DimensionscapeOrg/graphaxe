@@ -534,6 +534,13 @@ class WindowBuilder
 		return this;
 	}
 
+	/** Which ways up a phone or tablet may show the app. */
+	public function orientation(value:WindowOrientation):WindowBuilder
+	{
+		window.orientation = value;
+		return this;
+	}
+
 	public function hardware(?value:Bool = true):WindowBuilder
 	{
 		window.hardware = value;

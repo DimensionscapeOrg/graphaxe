@@ -18,6 +18,7 @@ import gx.build.ProjectSpec.LibrarySpec;
 import gx.build.ProjectSpec.NativeLibrarySpec;
 import gx.build.ProjectSpec.TargetRule;
 import gx.build.ProjectSpec.WindowSpec;
+import gx.build.WindowOrientation;
 import gx.rendering.AntialiasMode;
 import gx.rendering.GraphicsProfile;
 import gx.runtime.FrameMetricsMode;
@@ -115,6 +116,7 @@ class NestedBuilderTest extends Test
 		Assert.isTrue(windowBuilder.minimized(true) == windowBuilder);
 		Assert.isTrue(windowBuilder.borderless(true) == windowBuilder);
 		Assert.isTrue(windowBuilder.alwaysOnTop(true) == windowBuilder);
+		Assert.isTrue(windowBuilder.orientation(WindowOrientation.LANDSCAPE) == windowBuilder);
 		Assert.isTrue(windowBuilder.hardware(false) == windowBuilder);
 		Assert.isTrue(windowBuilder.antialiasing(8) == windowBuilder);
 		Assert.isTrue(windowBuilder.colorDepth(30) == windowBuilder);
@@ -136,6 +138,7 @@ class NestedBuilderTest extends Test
 		Assert.isTrue(window.minimized);
 		Assert.isTrue(window.borderless);
 		Assert.isTrue(window.alwaysOnTop);
+		Assert.equals("landscape", (window.orientation : String));
 		Assert.isFalse(window.hardware);
 		Assert.equals(8, window.antialiasing);
 		Assert.equals(30, window.colorDepth);

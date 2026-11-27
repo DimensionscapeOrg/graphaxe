@@ -81,6 +81,7 @@ class ProjectCoercion
 		window.minimized = field(value, "minimized", window.minimized);
 		window.borderless = field(value, "borderless", window.borderless);
 		window.alwaysOnTop = field(value, "alwaysOnTop", window.alwaysOnTop);
+		window.orientation = field(value, "orientation", window.orientation);
 		window.hardware = field(value, "hardware", window.hardware);
 		window.antialiasing = field(value, "antialiasing", window.antialiasing);
 		window.colorDepth = field(value, "colorDepth", window.colorDepth);

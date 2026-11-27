@@ -97,6 +97,8 @@ class WindowSpec
 	public var minimized:Bool = false;
 	public var borderless:Bool = false;
 	public var alwaysOnTop:Bool = false;
+	/** Which ways up a phone or tablet may show the app; `null` leaves it to the device. */
+	public var orientation:Null<WindowOrientation> = null;
 	public var hardware:Bool = true;
 	public var antialiasing:Int = 0;
 	public var colorDepth:Int = 0;

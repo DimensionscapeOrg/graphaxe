@@ -51,6 +51,7 @@ class LimeXmlExporter
 			attr("minimized", optionalBool(resolved.window.minimized)),
 			attr("borderless", optionalBool(resolved.window.borderless)),
 			attr("always-on-top", optionalBool(resolved.window.alwaysOnTop)),
+			attr("orientation", resolved.window.orientation),
 			attr("hardware", optionalBool(!resolved.window.hardware ? false : null)),
 			attr("antialiasing", resolved.window.antialiasing > 0 ? Std.string(resolved.window.antialiasing) : null),
 			attr("color-depth", resolved.window.colorDepth > 0 ? Std.string(resolved.window.colorDepth) : null),
