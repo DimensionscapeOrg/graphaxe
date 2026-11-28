@@ -93,6 +93,12 @@ class ShaderMaterial extends Material
 		return count;
 	}
 
+	@:dox(hide)
+	public override function drawsWhereVerticesAre():Bool
+	{
+		return hasExactMaterialClass(ShaderMaterial) && (_effect == null || _effect.getVertexSource() == null);
+	}
+
 	/** @return `true` for shader materials. */
 	public override function isShaderMaterial():Bool
 	{

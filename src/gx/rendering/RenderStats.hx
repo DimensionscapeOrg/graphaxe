@@ -13,6 +13,10 @@ class RenderStats
 	public var drawCalls:Int = 0;
 	/** Approximate quad count rendered during the frame. */
 	public var quads:Int = 0;
+	/** Display objects that were drawn, or looked through for others that were. */
+	public var drawnObjects:Int = 0;
+	/** Display objects left out, with all that was in them, for being off the screen or clipped away. */
+	public var skippedObjects:Int = 0;
 	/** Lower-level renderer phase metrics for the frame. */
 	public var rendererMetrics(default, null):RenderPhaseMetrics;
 	/** Number of texture uploads performed during the frame. */
@@ -36,6 +40,8 @@ class RenderStats
 	{
 		drawCalls = 0;
 		quads = 0;
+		drawnObjects = 0;
+		skippedObjects = 0;
 		rendererMetrics.reset();
 		textureUploads = 0;
 		#if telemetry
@@ -48,6 +54,8 @@ class RenderStats
 	{
 		drawCalls += other.drawCalls;
 		quads += other.quads;
+		drawnObjects += other.drawnObjects;
+		skippedObjects += other.skippedObjects;
 		textureUploads += other.textureUploads;
 		rendererMetrics.addFrom(other.rendererMetrics);
 		#if telemetry

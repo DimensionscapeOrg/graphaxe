@@ -304,18 +304,24 @@ class RenderingStateHelpersTest extends Test
 		statsA.drawCalls = 2;
 		statsA.quads = 8;
 		statsA.textureUploads = 1;
+		statsA.drawnObjects = 30;
+		statsA.skippedObjects = 7;
 		statsA.rendererMetrics.copyFrom(phaseA);
 
 		var statsB = new RenderStats();
 		statsB.drawCalls = 3;
 		statsB.quads = 5;
 		statsB.textureUploads = 4;
+		statsB.drawnObjects = 12;
+		statsB.skippedObjects = 20;
 		statsB.rendererMetrics.copyFrom(phaseB);
 
 		statsA.addFrom(statsB);
 		Assert.equals(5, statsA.drawCalls);
 		Assert.equals(13, statsA.quads);
 		Assert.equals(5, statsA.textureUploads);
+		Assert.equals(42, statsA.drawnObjects);
+		Assert.equals(27, statsA.skippedObjects);
 		Assert.floatEquals(3.0, statsA.rendererMetrics.batchSubmitUs);
 		Assert.equals(38, statsA.rendererMetrics.arrayTextureBatchDrawCalls);
 
@@ -323,6 +329,8 @@ class RenderingStateHelpersTest extends Test
 		Assert.equals(0, statsA.drawCalls);
 		Assert.equals(0, statsA.quads);
 		Assert.equals(0, statsA.textureUploads);
+		Assert.equals(0, statsA.drawnObjects);
+		Assert.equals(0, statsA.skippedObjects);
 		Assert.floatEquals(0.0, statsA.rendererMetrics.batchSubmitUs);
 		Assert.equals(0, statsA.rendererMetrics.arrayTextureBatchDrawCalls);
 	}

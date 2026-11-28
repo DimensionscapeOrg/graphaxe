@@ -56,6 +56,8 @@ The most useful top-level counters are:
 - `drawCalls`
 - `quads`
 - `textureUploads`
+- `drawnObjects` and `skippedObjects`: the display objects that were drawn, and those
+  [left out for being off the screen](../display/display-tree.md#only-what-is-on-the-screen-is-drawn)
 - `rendererMetrics`
 
 And `rendererMetrics` gives the deeper detail you usually want when tuning batching or submission

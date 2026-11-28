@@ -841,7 +841,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
 		context.drawFilteredQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, fxaaFilter);
-		painter.drawDeferredNative(context, sceneTransform, hostTransform);
+		painter.drawDeferredNative(context, sceneTransform, hostTransform, viewportState);
 		painter.finishContextFrame(context);
 
 		antialiasStatsScratch.drawCalls = context.getDrawCallCount();
@@ -888,7 +888,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
 		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, filteredTexture, presentSampler());
-		painter.drawDeferredNative(context, sceneTransform, hostTransform);
+		painter.drawDeferredNative(context, sceneTransform, hostTransform, viewportState);
 		painter.finishContextFrame(context);
 		if (filteredTexture != sceneTexture)
 		{
@@ -935,7 +935,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
 		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, presentSampler());
-		painter.drawDeferredNative(context, sceneTransform, hostTransform);
+		painter.drawDeferredNative(context, sceneTransform, hostTransform, viewportState);
 		painter.finishContextFrame(context);
 
 		antialiasStatsScratch.drawCalls = context.getDrawCallCount();
@@ -973,7 +973,7 @@ class GraphaxeRuntime extends EventDispatcher
 		renderPresentTransformHelper.identity();
 		context.beginFrame(viewportState, renderPresentTransformHelper, config.clearColor, config.clearAlpha, clear, null);
 		context.drawTexturedQuad(hostTransform, sceneTexture.width, sceneTexture.height, 1.0, BlendMode.NORMAL, sceneTexture, PRESENT_LINEAR_SAMPLER);
-		painter.drawDeferredNative(context, sceneTransform, hostTransform);
+		painter.drawDeferredNative(context, sceneTransform, hostTransform, viewportState);
 		painter.finishContextFrame(context);
 
 		antialiasStatsScratch.drawCalls = context.getDrawCallCount();

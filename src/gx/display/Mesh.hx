@@ -21,6 +21,8 @@ class Mesh extends DisplayObject
 	@:allow(gx.display)
 	@:allow(gx.rendering.Painter)
 	private static inline final KIND_BATCH:Int = 1;
+	/** A mesh of more vertices than this takes long to measure. */
+	private static inline final EXTENT_MANY_VERTICES:Int = 256;
 
 	/** Triangle index data used by the mesh. */
 	public var indexData(default, null):IndexData;
@@ -187,7 +189,7 @@ class Mesh extends DisplayObject
 	private function __setVertexAppearanceChanged():Void
 	{
 		_vertexDataRevision++;
-		invalidateRenderState();
+		invalidateAppearance();
 	}
 
 	/** Marks the index buffer dirty after external edits. */
@@ -301,6 +303,22 @@ class Mesh extends DisplayObject
 		_material.__setOwnerMaterialInvalidation(setMaterialChanged);
 		setMaterialChanged();
 		return value;
+	}
+
+	override private function __measureExtent():Int
+	{
+		var count = numVertices;
+		if (count == 0) return DisplayObject.EXTENT_NOWHERE;
+		// One that moves its vertices as it's drawn
+		if (_material == null || !_material.drawsWhereVerticesAre()) return DisplayObject.EXTENT_ANYWHERE;
+		if (count > EXTENT_MANY_VERTICES && _boundsDirty && __extentSettling()) return DisplayObject.EXTENT_UNKNOWN;
+
+		var bounds = getMeshBounds();
+		_extentLeft = bounds.x;
+		_extentTop = bounds.y;
+		_extentRight = bounds.x + bounds.width;
+		_extentBottom = bounds.y + bounds.height;
+		return DisplayObject.EXTENT_KNOWN;
 	}
 
 	private function getMeshBounds():Rectangle

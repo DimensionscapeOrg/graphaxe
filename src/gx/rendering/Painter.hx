@@ -24,6 +24,7 @@ import gx.textures.Texture;
 import gx.utils.TimeTools;
 import gx.video.Video;
 import gx.rendering.Material;
+import gx.rendering._internal.DrawView;
 
 @:dox(hide)
 class Painter
@@ -78,6 +79,12 @@ class Painter
 	private var rectStack:Array<Rectangle>;
 	private var activeViewport:Viewport;
 	private var currentViewRect:Rectangle;
+	/** What can be seen of the target being drawn into, and under it of each target and clip rectangle that one is drawn for. */
+	private var views:Array<DrawView>;
+	private var view:DrawView;
+	private var viewDepth:Int = 0;
+	/** Whether objects off the target, or clipped away, are left out: what is seen is the same either way. */
+	public var skipsUnseen:Bool = true;
 	private var frameViewport:Viewport;
 	private var renderViewViewport:Viewport;
 	#if telemetry
@@ -118,6 +125,7 @@ class Painter
 		rectStack = [];
 		activeViewport = new Viewport();
 		currentViewRect = new Rectangle();
+		views = [view = new DrawView()];
 		frameViewport = new Viewport();
 		renderViewViewport = new Viewport();
 		tempBounds = new Rectangle();
@@ -148,7 +156,7 @@ class Painter
 		#end
 		var sceneRevision = stage.__consumeRenderRevision();
 		var repeatedFrame = allowRetainedReuse && canReuseScene(sceneRevision, viewport, hostTransform);
-		currentViewRect.setTo(0.0, 0.0, viewport.width, viewport.height);
+		setView(viewport.width, viewport.height);
 		copyViewport(frameViewport, viewport);
 		copyViewport(activeViewport, viewport);
 		var beginFrameUs = 0.0;
@@ -232,11 +240,12 @@ class Painter
 	/**
 		Draws the subtrees the scene render left out, in the order met, into the frame `context` has open: each from its
 		parent's world transform in the scene's target (`sceneTransform` there), moved onto `hostTransform`. The caller
-		has begun the frame and finishes it.
+		has begun the frame, in `viewport`, and finishes it.
 	**/
-	public function drawDeferredNative(context:RenderContext, sceneTransform:Matrix, hostTransform:Matrix):Void
+	public function drawDeferredNative(context:RenderContext, sceneTransform:Matrix, hostTransform:Matrix, viewport:Viewport):Void
 	{
 		if (deferredNative.length == 0) return;
+		setView(viewport.width, viewport.height);
 		deferredSceneInverse.copyFrom(sceneTransform);
 		deferredSceneInverse.invert();
 		var was = deferNativeResolution;
@@ -269,7 +278,7 @@ class Painter
 		offscreenViewport.width = width;
 		offscreenViewport.height = height;
 		offscreenViewport.pixelRatio = 1.0;
-		currentViewRect.setTo(0.0, 0.0, width, height);
+		setView(width, height);
 		copyViewport(frameViewport, offscreenViewport);
 		copyViewport(activeViewport, offscreenViewport);
 
@@ -333,7 +342,7 @@ class Painter
 		offscreenViewport.width = width;
 		offscreenViewport.height = height;
 		offscreenViewport.pixelRatio = 1.0;
-		currentViewRect.setTo(0.0, 0.0, width, height);
+		setView(width, height);
 		copyViewport(frameViewport, offscreenViewport);
 		copyViewport(activeViewport, offscreenViewport);
 
@@ -397,12 +406,14 @@ class Painter
 		var previousRectStack = rectStack;
 		var previousProjectionStack = projectionStack;
 		var previousPointStack = pointStack;
+		var previousViews = views, previousViewDepth = viewDepth;
 		var caughtError:Dynamic = null;
 		var targetOpened:Bool = false;
 		matrixStack = [];
 		rectStack = [];
 		projectionStack = [];
 		pointStack = [];
+		views = [new DrawView()];
 		beginTargetBundle(context, target, width, height, clearColor, clearAlpha, clear);
 		targetOpened = true;
 		try
@@ -432,6 +443,9 @@ class Painter
 		rectStack = previousRectStack;
 		projectionStack = previousProjectionStack;
 		pointStack = previousPointStack;
+		views = previousViews;
+		viewDepth = previousViewDepth;
+		view = views[viewDepth];
 		inlineTargetActive = previousInlineActive;
 		inlineTargetInterop = previousInlineInterop;
 		inlineTargetFinalizeInterop = previousFinalizeInterop;
@@ -580,7 +594,7 @@ class Painter
 		offscreenViewport.width = width;
 		offscreenViewport.height = height;
 		offscreenViewport.pixelRatio = 1.0;
-		currentViewRect.setTo(0.0, 0.0, width, height);
+		setView(width, height);
 		inlineTargetClearColor = clearColor;
 		inlineTargetClearAlpha = clearAlpha;
 		inlineTargetClearDepthStencil = target != null ? target.useDepthStencil : true;
@@ -593,15 +607,111 @@ class Painter
 	private function drawStageChildren(stage:Stage, context:RenderContext, hostTransform:Matrix):Void
 	{
 		if (stage == null) return;
-		var rootChildren = stage.__getChildrenUnsafe();
+		DisplayObject.__extentFrame++;
+		drawChildren(stage.__getChildrenUnsafe(), context, hostTransform, 1.0, 0, null);
+	}
+
+	/** Draws children of an object drawn with `world`: those that are on the target, and aren't clipped off it. */
+	private function drawChildren(children:Array<DisplayObject>, context:RenderContext, world:Matrix, worldAlpha:Float, depth:Int, projection:Projection3D):Void
+	{
 		var childIndex = 0;
-		var childCount = rootChildren.length;
+		var childCount = children.length;
+		var view = this.view;
+		var determinant = world.a * world.d - world.b * world.c;
+		// One child is where its parent is, which has been looked at
+		if (childCount < 2 || view.allIn || !skipsUnseen || projection != null || determinant == 0.0)
+		{
+			while (childIndex < childCount)
+			{
+				drawObject(children[childIndex], context, world, worldAlpha, depth, false, false, projection);
+				childIndex++;
+			}
+			return;
+		}
+
+		// The view, as the children are placed
+		var a = world.d / determinant, b = -world.b / determinant, c = -world.c / determinant, d = world.a / determinant;
+		var viewLeft = view.left - VIEW_MARGIN - world.tx, viewRight = view.right + VIEW_MARGIN - world.tx;
+		var viewTop = view.top - VIEW_MARGIN - world.ty, viewBottom = view.bottom + VIEW_MARGIN - world.ty;
+		var aLeft = a * viewLeft, aRight = a * viewRight, cTop = c * viewTop, cBottom = c * viewBottom;
+		var bLeft = b * viewLeft, bRight = b * viewRight, dTop = d * viewTop, dBottom = d * viewBottom;
+		var left = (aLeft < aRight ? aLeft : aRight) + (cTop < cBottom ? cTop : cBottom);
+		var right = (aLeft < aRight ? aRight : aLeft) + (cTop < cBottom ? cBottom : cTop);
+		var top = (bLeft < bRight ? bLeft : bRight) + (dTop < dBottom ? dTop : dBottom);
+		var bottom = (bLeft < bRight ? bRight : bLeft) + (dTop < dBottom ? dBottom : dTop);
+		// The view turned is a box that holds more than the view, so what is in the box may not be
+		var upright = (world.b == 0.0 && world.c == 0.0) || (world.a == 0.0 && world.d == 0.0);
+
 		while (childIndex < childCount)
 		{
-			var child = rootChildren[childIndex];
-			drawObject(child, context, hostTransform, 1.0, 0);
-			childIndex++;
+			var child = children[childIndex++];
+			if (!child.visible || child.alpha <= 0.0) continue;
+			if (child._extentState != DisplayObject.EXTENT_UNKNOWN || child.__knowExtent())
+			{
+				switch (child._extentState)
+				{
+					case DisplayObject.EXTENT_NOWHERE:
+						continue;
+					case DisplayObject.EXTENT_KNOWN:
+						if (child._extentLeft > right || child._extentRight < left || child._extentTop > bottom || child._extentBottom < top)
+						{
+							stats.skippedObjects++;
+							continue;
+						}
+						if (upright && child._extentLeft >= left && child._extentRight <= right && child._extentTop >= top && child._extentBottom <= bottom)
+						{
+							view.allIn = true;
+							drawObject(child, context, world, worldAlpha, depth, false, false, projection);
+							view.allIn = false;
+							continue;
+						}
+					default:
+				}
+			}
+			drawObject(child, context, world, worldAlpha, depth, false, false, projection);
 		}
+	}
+
+	/** How far past the edges of what can be seen something still counts as seen, in pixels: what is drawn may be moved on to whole ones. */
+	private static inline final VIEW_MARGIN:Float = 2.0;
+
+	/** The target being drawn into is this large, and nothing clips what is drawn into it. */
+	private function setView(width:Float, height:Float):Void
+	{
+		currentViewRect.setTo(0.0, 0.0, width, height);
+		viewDepth = 0;
+		view = views[0];
+		view.setTo(0.0, 0.0, width, height);
+	}
+
+	/** Another target, this large, is drawn into until {@link popView}. @return What to give it. */
+	private inline function pushView(width:Float, height:Float):Int
+	{
+		var outerDepth = viewDepth;
+		nextView().setTo(0.0, 0.0, width, height);
+		return outerDepth;
+	}
+
+	/** Nothing is drawn outside `clip`, in pixels of the target, until {@link popView}. @return What to give it. */
+	private function pushClippedView(clip:Rectangle):Int
+	{
+		var outer = view, outerDepth = viewDepth;
+		var right = clip.x + clip.width, bottom = clip.y + clip.height;
+		nextView().setTo(clip.x > outer.left ? clip.x : outer.left, clip.y > outer.top ? clip.y : outer.top, right < outer.right ? right : outer.right,
+			bottom < outer.bottom ? bottom : outer.bottom);
+		return outerDepth;
+	}
+
+	private inline function nextView():DrawView
+	{
+		if (++viewDepth == views.length) views.push(new DrawView());
+		return view = views[viewDepth];
+	}
+
+	private inline function popView(outerDepth:Int):Void
+	{
+		viewDepth = outerDepth;
+		view = views[outerDepth];
 	}
 
 	private inline function resetInlineTargetState():Void
@@ -732,6 +842,7 @@ class Painter
 		{
 		#end
 		if (!object.visible || object.alpha <= 0.0) return;
+		stats.drawnObjects++;
 		// Display objects that are currently assigned as masks render through drawMaskTree
 		// and should not also appear in the normal scene traversal.
 		if (object.__isAssignedMask()) return;
@@ -777,10 +888,13 @@ class Painter
 		}
 
 		var clipRect = !flattened ? object._clipRect : null;
+		var outerView = viewDepth;
 		if (clipRect != null)
 		{
 			finishClipRectBarrier(context);
-			context.pushClipRect(activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth)));
+			var clip = activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth));
+			context.pushClipRect(clip);
+			pushClippedView(clip);
 		}
 
 		var mask = !flattened ? object.mask : null;
@@ -841,6 +955,7 @@ class Painter
 		{
 			finishClipRectBarrier(context);
 			context.popClipRect();
+			popView(outerView);
 		}
 		#if telemetry
 		});
@@ -931,7 +1046,9 @@ class Painter
 			outerRatio = activeViewport.pixelRatio;
 		context.pushRenderTarget(filterTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
 		copyViewport(activeViewport, offscreenViewport);
+		var outerView = pushView(renderWidth, renderHeight);
 		drawObject(object, context, translation, 1.0, depth, true, true);
+		popView(outerView);
 		finishFilterCaptureBarrier(context);
 		context.popRenderTarget();
 		activeViewport.setTo(outerX, outerY, outerWidth, outerHeight, outerRatio);
@@ -1065,15 +1182,9 @@ class Painter
 			offscreenViewport.pixelRatio = 1.0;
 
 			context.pushRenderTarget(sourceTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
-			var children = container.__getChildrenUnsafe();
-			var childIndex = 0;
-			var childCount = children.length;
-			while (childIndex < childCount)
-			{
-				var child = children[childIndex];
-				drawObject(child, context, sourceTranslation, 1.0, depth + 1);
-				childIndex++;
-			}
+			var outerView = pushView(sourceWidth, sourceHeight);
+			drawChildren(container.__getChildrenUnsafe(), context, sourceTranslation, 1.0, depth + 1, null);
+			popView(outerView);
 			finishSourceCacheBarrier(context);
 			context.popRenderTarget();
 			container.__markSourceCacheClean(bounds);
@@ -1334,12 +1445,15 @@ class Painter
 					var previousRenderBlendOverride = object.__renderBlendOverride;
 					ignoredCompositeRoot = object;
 					object.__renderBlendOverride = BlendMode.NORMAL;
+					var outerView = pushView(sourceWidth, sourceHeight);
 					try
 					{
 						drawObject(object, context, sourceTranslation, 1.0, depth, true, true);
+						popView(outerView);
 					}
 					catch (error:Dynamic)
 					{
+						popView(outerView);
 						ignoredCompositeRoot = previousIgnoredCompositeRoot;
 						object.__renderBlendOverride = previousRenderBlendOverride;
 						throw error;
@@ -1526,15 +1640,7 @@ class Painter
 
 	private inline function drawContainerChildren(container:DisplayObjectContainer, context:RenderContext, world:Matrix, worldAlpha:Float, depth:Int, ?projection:Projection3D):Void
 	{
-		var children = container.__getChildrenUnsafe();
-		var childIndex = 0;
-		var childCount = children.length;
-		while (childIndex < childCount)
-		{
-			var child = children[childIndex];
-			drawObject(child, context, world, worldAlpha, depth + 1, false, false, projection);
-			childIndex++;
-		}
+		drawChildren(container.__getChildrenUnsafe(), context, world, worldAlpha, depth + 1, projection);
 	}
 
 	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void

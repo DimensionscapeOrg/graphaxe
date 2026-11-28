@@ -228,6 +228,40 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	@:allow(gx.rendering.Painter) private var _nativeResolution:Bool = false;
 	private var _x:Float = 0.0;
 	private var _y:Float = 0.0;
+
+	/** Something in the object changed since its extent was last worked out. */
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private static inline final EXTENT_UNKNOWN:Int = 0;
+	/** It draws nothing. */
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private static inline final EXTENT_NOWHERE:Int = 1;
+	/** It draws nothing outside `_extentLeft` to `_extentBottom`. */
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private static inline final EXTENT_KNOWN:Int = 2;
+	/** Where it draws can't be told without drawing it. */
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private static inline final EXTENT_ANYWHERE:Int = 3;
+	/** An object that takes long to measure, and changed in this many frames, is left unmeasured. */
+	private static inline final EXTENT_SETTLING_FRAMES:Int = 30;
+	/** The frames drawn so far, by any runtime. */
+	@:allow(gx.rendering.Painter)
+	private static var __extentFrame:Int = 0;
+
+	// Where the object and everything in it draws, in its parent's space, so what is off the screen is left out. It takes in
+	// what a clip rectangle hides, which is left to the drawing. Where it is known for an object, it is known (or beside the
+	// point) for everything visible in it.
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private var _extentState:Int = EXTENT_UNKNOWN;
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private var _extentLeft:Float = 0.0;
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private var _extentTop:Float = 0.0;
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private var _extentRight:Float = 0.0;
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private var _extentBottom:Float = 0.0;
+	/** The frame its extent was last lost in. */
+	private var _extentLostAt:Int = -EXTENT_SETTLING_FRAMES;
 	@:allow(gx.rendering.Painter)
 	@:allow(gx.runtime.GraphaxeRuntime)
 	private var __renderBlendOverride:Null<BlendMode> = null;
@@ -305,13 +339,13 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		if (_clipRect == null)
 		{
 			_clipRect = new Rectangle(x, y, width, height);
-			invalidateRenderState();
+			invalidateAppearance();
 			return;
 		}
 
 		if (_clipRect.x == x && _clipRect.y == y && _clipRect.width == width && _clipRect.height == height) return;
 		_clipRect.setTo(x, y, width, height);
-		invalidateRenderState();
+		invalidateAppearance();
 	}
 
 	/**
@@ -771,7 +805,8 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		_alpha = alpha;
 		if (blendMode != null) _blendMode = blendMode;
 		if (visible != null) _visible = visible;
-		invalidateRenderState();
+		if (visibleChanged) __forgetParentExtent();
+		invalidateAppearance();
 	}
 
 	/**
@@ -952,7 +987,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		{
 			if (_clipRect == null) return null;
 			_clipRect = null;
-			invalidateRenderState();
+			invalidateAppearance();
 			return null;
 		}
 
@@ -962,7 +997,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		}
 
 		_clipRect = value.clone();
-		invalidateRenderState();
+		invalidateAppearance();
 		return value;
 	}
 
@@ -1024,7 +1059,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		var clamped = value < 0.0 ? 0.0 : (value > 1.0 ? 1.0 : value);
 		if (_alpha == clamped) return value;
 		_alpha = clamped;
-		invalidateRenderState();
+		invalidateAppearance();
 		return value;
 	}
 
@@ -1038,7 +1073,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		value = normalizeBlendMode(value);
 		if (_blendMode == value) return value;
 		_blendMode = value;
-		invalidateRenderState();
+		invalidateAppearance();
 		return value;
 	}
 
@@ -1181,7 +1216,8 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	{
 		if (_visible == value) return value;
 		_visible = value;
-		invalidateRenderState();
+		__forgetParentExtent();
+		invalidateAppearance();
 		return value;
 	}
 
@@ -1227,10 +1263,85 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	@:allow(gx.rendering.Painter)
 	private function __onRenderTransform(world:Null<Matrix>):Void {}
 
+	/**
+	 * Works out where the object draws ({@link _extentState}), if it isn't known.
+	 *
+	 * @return Whether it is now: not for what takes long to measure and is still changing.
+	 */
+	@:allow(gx.display) @:allow(gx.rendering.Painter)
+	private function __knowExtent():Bool
+	{
+		if (_extentState != EXTENT_UNKNOWN) return true;
+
+		var state = _flattenTexture != null || _filter != null || _backdropFilter != null ? EXTENT_ANYWHERE : __measureExtent();
+		if (state == EXTENT_UNKNOWN) return false;
+		// Text may only lay its glyphs out once it's drawn.
+		if (state == EXTENT_NOWHERE && __observesRenderTransform) state = EXTENT_ANYWHERE;
+
+		if (state == EXTENT_KNOWN)
+		{
+			// From its own space to its parent's
+			var matrix = transformationMatrix;
+			var left = _extentLeft, top = _extentTop, right = _extentRight, bottom = _extentBottom;
+			var aLeft = matrix.a * left, aRight = matrix.a * right, cTop = matrix.c * top, cBottom = matrix.c * bottom;
+			var bLeft = matrix.b * left, bRight = matrix.b * right, dTop = matrix.d * top, dBottom = matrix.d * bottom;
+			_extentLeft = (aLeft < aRight ? aLeft : aRight) + (cTop < cBottom ? cTop : cBottom) + matrix.tx;
+			_extentRight = (aLeft < aRight ? aRight : aLeft) + (cTop < cBottom ? cBottom : cTop) + matrix.tx;
+			_extentTop = (bLeft < bRight ? bLeft : bRight) + (dTop < dBottom ? dTop : dBottom) + matrix.ty;
+			_extentBottom = (bLeft < bRight ? bRight : bLeft) + (dTop < dBottom ? dBottom : dTop) + matrix.ty;
+		}
+
+		_extentState = state;
+		return true;
+	}
+
+	/**
+	 * Measures where the object draws in its own space, but for its clip rectangle, into `_extentLeft` to `_extentBottom`.
+	 *
+	 * @return `EXTENT_KNOWN`, or another of the states, which sets none of them.
+	 */
+	private function __measureExtent():Int
+	{
+		return _renderKind == KIND_DISPLAY_OBJECT ? EXTENT_NOWHERE : EXTENT_ANYWHERE;
+	}
+
+	/** Whether the object's extent was lost so lately that it is likely to be again. */
+	private inline function __extentSettling():Bool
+	{
+		return __extentFrame - _extentLostAt < EXTENT_SETTLING_FRAMES;
+	}
+
+	/** Where the object draws may have changed, and so where everything it is in does. */
+	@:allow(gx.display)
+	private function __forgetExtent():Void
+	{
+		var object:DisplayObject = this;
+		while (object != null && object._extentState != EXTENT_UNKNOWN)
+		{
+			object._extentState = EXTENT_UNKNOWN;
+			object._extentLostAt = __extentFrame;
+			object = object.parent;
+		}
+	}
+
+	/** It is drawn now, or isn't: where its parent draws may have changed. */
+	private inline function __forgetParentExtent():Void
+	{
+		if (parent != null && parent._extentState != EXTENT_UNKNOWN) parent.__forgetExtent();
+	}
+
 	@:allow(gx.display.TileMap)
 	@:allow(gx.display.TileMapView)
 	@:allow(gx.video.Video)
 	private function invalidateRenderState():Void
+	{
+		if (_extentState != EXTENT_UNKNOWN) __forgetExtent();
+		invalidateAppearance();
+	}
+
+	/** As {@link invalidateRenderState}, for a change that draws nothing anywhere it wasn't drawn before. */
+	@:allow(gx.display)
+	private function invalidateAppearance():Void
 	{
 		if (_hasSourceCacheAncestor && parent != null)
 		{
@@ -1243,7 +1354,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		}
 		else if (_maskOwner != null)
 		{
-			_maskOwner.invalidateRenderState();
+			_maskOwner.invalidateAppearance();
 		}
 	}
 

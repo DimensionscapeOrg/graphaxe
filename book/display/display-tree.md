@@ -55,6 +55,27 @@ Keeping a list in order is cheap. `sortChildren(...)` looks for the children tha
 moves only those, so a world that draws what is nearer over what is farther can sort its objects every
 frame. Where nothing moved, it costs one comparison for each child and draws nothing again.
 
+## Only What Is On The Screen Is Drawn
+
+A container's children that are off the screen are left out of the frame, with everything in them, and so
+are those outside a clip rectangle they are in. You don't have to hide them or take them off the stage: a
+world of thousands of objects costs about what the few hundred in view do, and a long list what its
+visible rows do.
+
+Graphaxe knows where an object draws from its own pictures and those in it, which it measures once and
+again when one of them changes. It makes no difference to anything but the frame's time: an object that is
+left out still gets its events, still runs its tweens, and still has its bounds.
+
+These are always drawn, as where they draw isn't known beforehand:
+
+- an object with a `filter` or `backdropFilter`, and one that is flattened
+- a sprite turned in 3D
+- particles, tile maps, canvases, videos and render views (a tile map leaves out its own tiles)
+- a mesh whose shader moves its vertices, or whose `Material` subclass does
+- a container with any of these in it, though what else is in it is still looked at one by one
+
+`RenderStats.drawnObjects` and `RenderStats.skippedObjects` count both kinds each frame.
+
 ## Stage, Root, And Runtime
 
 `GraphaxeRuntime` creates the `Stage`, builds your root, and adds that root to the stage.

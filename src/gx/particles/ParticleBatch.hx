@@ -458,6 +458,12 @@ class ParticleBatch extends MeshBatch
 		if (geometryDirty) rebuildBatch();
 	}
 
+	/** Measuring every particle of every frame takes as long as drawing them. */
+	override private function __measureExtent():Int
+	{
+		return gx.display.DisplayObject.EXTENT_ANYWHERE;
+	}
+
 	/** Measured from the particles: the instanced path builds no geometry to measure. */
 	override private function getMeshBounds():Rectangle
 	{

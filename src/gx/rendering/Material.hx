@@ -170,6 +170,16 @@ class Material
 		return _isBaseMaterialClass && getVertexFormat().isStandard();
 	}
 
+	/**
+	 * Whether what this material draws is where the mesh's vertices are. One that moves them as it draws, in a shader or a
+	 * copy hook, is drawn even where its mesh is off the screen.
+	 */
+	@:dox(hide)
+	public function drawsWhereVerticesAre():Bool
+	{
+		return supportsDirectQuadWriting();
+	}
+
 	/** @return Whether vertex colors supplied to this material are already premultiplied. */
 	public function usesPremultipliedVertexColor():Bool
 	{

@@ -20,6 +20,8 @@ class DisplayObjectContainer extends DisplayObject
 	private static final ZONE_SORT:Int = Profile.zone("display.sortChildren");
 	/** Past this many places moved, for each child there is, a list is sorted as one that isn't in order at all. */
 	private static inline final SORT_STEPS_PER_CHILD:Int = 24;
+	/** A container of more children than this takes long to measure. */
+	private static inline final EXTENT_MANY_CHILDREN:Int = 64;
 
 	private var boundsRect:Rectangle = new Rectangle();
 	/** With `_boundsCovering`: the part of the container, in its own space, that its bounds are wanted for. */
@@ -261,7 +263,7 @@ class DisplayObjectContainer extends DisplayObject
 		children.splice(currentIndex, 1);
 		children.insert(index, child);
 		markOwnSourceCacheDirty();
-		invalidateRenderState();
+		invalidateAppearance();
 	}
 
 	/**
@@ -290,7 +292,7 @@ class DisplayObjectContainer extends DisplayObject
 		children[index1] = children[index2];
 		children[index2] = child;
 		markOwnSourceCacheDirty();
-		invalidateRenderState();
+		invalidateAppearance();
 	}
 
 	/**
@@ -309,7 +311,7 @@ class DisplayObjectContainer extends DisplayObject
 		Profile.end(ZONE_SORT);
 		if (!sorted) return;
 		markOwnSourceCacheDirty();
-		invalidateRenderState();
+		invalidateAppearance();
 	}
 
 	/**
@@ -832,6 +834,32 @@ class DisplayObjectContainer extends DisplayObject
 
 		child.getBounds(this, out);
 		if (container != null) container._boundsCovering = false;
+	}
+
+	override private function __measureExtent():Int
+	{
+		// Anything turned in 3D
+		if (_renderKind != DisplayObject.KIND_CONTAINER) return DisplayObject.EXTENT_ANYWHERE;
+		if (children.length > EXTENT_MANY_CHILDREN && __extentSettling()) return DisplayObject.EXTENT_UNKNOWN;
+
+		var left = Math.POSITIVE_INFINITY, top = Math.POSITIVE_INFINITY, right = Math.NEGATIVE_INFINITY, bottom = Math.NEGATIVE_INFINITY;
+		for (child in children)
+		{
+			if (!child._visible) continue;
+			if (!child.__knowExtent()) return DisplayObject.EXTENT_UNKNOWN;
+			if (child._extentState == DisplayObject.EXTENT_ANYWHERE) return DisplayObject.EXTENT_ANYWHERE;
+			if (child._extentState == DisplayObject.EXTENT_NOWHERE) continue;
+			if (child._extentLeft < left) left = child._extentLeft;
+			if (child._extentTop < top) top = child._extentTop;
+			if (child._extentRight > right) right = child._extentRight;
+			if (child._extentBottom > bottom) bottom = child._extentBottom;
+		}
+		if (right < left) return DisplayObject.EXTENT_NOWHERE;
+		_extentLeft = left;
+		_extentTop = top;
+		_extentRight = right;
+		_extentBottom = bottom;
+		return DisplayObject.EXTENT_KNOWN;
 	}
 
 	private function measureBounds():Rectangle
