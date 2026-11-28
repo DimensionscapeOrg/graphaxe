@@ -4,6 +4,7 @@ import gx.errors.StateError;
 import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Rectangle;
+import gx.telemetry.Profile;
 import gx.textures.RenderTexture;
 
 /**
@@ -16,6 +17,9 @@ class DisplayObjectContainer extends DisplayObject
 	private static var coverMatrix:Matrix = new Matrix();
 	/** How many times any container's measuring stopped before its last child. */
 	private static var coverStops:Int = 0;
+	private static final ZONE_SORT:Int = Profile.zone("display.sortChildren");
+	/** Past this many places moved, for each child there is, a list is sorted as one that isn't in order at all. */
+	private static inline final SORT_STEPS_PER_CHILD:Int = 24;
 
 	private var boundsRect:Rectangle = new Rectangle();
 	/** With `_boundsCovering`: the part of the container, in its own space, that its bounds are wanted for. */
@@ -290,16 +294,71 @@ class DisplayObjectContainer extends DisplayObject
 	}
 
 	/**
-	 * Sorts the child list with a custom compare function.
+	 * Sorts the child list with a custom compare function. Children that compare equal keep their order.
 	 *
-	 * @param compareFunction Compare callback passed to the child array sort.
+	 * It is cheap where few children are out of place, so a list can be kept in order by sorting it every frame. Sorting a
+	 * list that is in order already changes nothing, and draws nothing again.
+	 *
+	 * @param compareFunction Compare callback: below zero where the first child it is given goes before the second.
 	 */
 	public function sortChildren(compareFunction:DisplayObject->DisplayObject->Int):Void
 	{
 		if (compareFunction == null || children.length < 2) return;
-		children.sort(compareFunction);
+		Profile.begin(ZONE_SORT);
+		var sorted = sortMostlySorted(children, compareFunction);
+		Profile.end(ZONE_SORT);
+		if (!sorted) return;
 		markOwnSourceCacheDirty();
 		invalidateRenderState();
+	}
+
+	/**
+	 * Sorts a list by moving each child that is out of place back to its place, for as long as that is little work.
+	 *
+	 * @return Whether any child moved.
+	 */
+	private static function sortMostlySorted(list:Array<DisplayObject>, compare:DisplayObject->DisplayObject->Int):Bool
+	{
+		var count = list.length, moved = false;
+		var budget = count * SORT_STEPS_PER_CHILD;
+		for (index in 1...count)
+		{
+			var child = list[index];
+			if (compare(list[index - 1], child) <= 0) continue;
+
+			// Its place is after the last of those before it that don't go after it: looked for in steps that double, and then
+			// by halves
+			moved = true;
+			var above = index - 1, step = 1, below = index - 2;
+			while (below >= 0 && compare(list[below], child) > 0)
+			{
+				above = below;
+				step += step;
+				below -= step;
+			}
+			if (below < -1) below = -1;
+			while (above - below > 1)
+			{
+				var middle = (above + below) >> 1;
+				if (compare(list[middle], child) > 0) above = middle;
+				else below = middle;
+			}
+
+			budget -= index - above;
+			if (budget < 0)
+			{
+				list.sort(compare);
+				return true;
+			}
+			var at = index;
+			while (at > above)
+			{
+				list[at] = list[at - 1];
+				at--;
+			}
+			list[above] = child;
+		}
+		return moved;
 	}
 
 	/**

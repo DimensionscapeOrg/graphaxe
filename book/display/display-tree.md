@@ -51,6 +51,10 @@ pointer.
 `interactiveChildren` is another useful knob. When it is `false`, the container can behave like one
 interactive surface even if it has many child objects inside.
 
+Keeping a list in order is cheap. `sortChildren(...)` looks for the children that are out of place and
+moves only those, so a world that draws what is nearer over what is farther can sort its objects every
+frame. Where nothing moved, it costs one comparison for each child and draws nothing again.
+
 ## Stage, Root, And Runtime
 
 `GraphaxeRuntime` creates the `Stage`, builds your root, and adds that root to the stage.
