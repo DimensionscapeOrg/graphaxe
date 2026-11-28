@@ -33,9 +33,11 @@ jobs:
           haxelib --always install format --quiet
           haxelib --always install emitter 2.0.0 --quiet
           haxelib --always install hxp --quiet
-          # Lime's tools need hxcpp; install the release build, as Lime's own CI does.
-          curl -sSL -o "$RUNNER_TEMP/hxcpp.zip" https://github.com/HaxeFoundation/hxcpp/releases/download/v4.3.45/hxcpp-4.3.45.zip
-          haxelib --always install "$RUNNER_TEMP/hxcpp.zip" --quiet
+          # Lime's tools and natives need libhxcpp, the continuation of hxcpp, as Lime's own CI installs it: the
+          # OpenAL Soft in the pinned Lime commit needs C++20, which hxcpp 4.3 doesn't compile with.
+          haxelib --always install libhxcpp 6.0.4 --quiet
+          export HXCPP_NONINTERACTIVE=1  # libhxcpp's tool asks nothing, as on Lime's CI
+          haxelib run libhxcpp setup
           # Graphaxe targets Lime 8.4, which is not on haxelib yet: use the same develop commit as the unit tests.
           git init -q "$RUNNER_TEMP/lime"
           git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime 012eaffa623b3230d39776a1ac7bd97bf2664e61
