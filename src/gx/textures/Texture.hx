@@ -178,6 +178,10 @@ class Texture
 		// labelled as pre-multiplied while holding straight values, so
 		// nothing composited and every partial alpha came out opaque.
 		resolvedOptions.premultipliedAlpha = false;
+		#if (js && html5)
+		// Its canvas stays off the graphics card, which would have to finish all it had been given before it gave the pixels back
+		if (bitmapData.image != null) bitmapData.image.willReadFrequently = true;
+		#end
 		return fromPixels(bitmapData.width, bitmapData.height, bitmapData.getPixels(bitmapData.rect), resolvedOptions);
 	}
 
