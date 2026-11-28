@@ -314,21 +314,25 @@ class DefaultTheme extends Theme
 		list.minWidth = 180.0;
 		list.itemRendererFactory = function()
 		{
-			var item = new ListItemRenderer<Dynamic>();
-			item.textFormat = createTextFormat(13.0, Align.LEFT, Align.CENTER);
-			item.padding.copyFrom(new Padding(10.0, 10.0, 8.0, 8.0));
-			item.gap = 8.0;
-			item.minWidth = 0.0;
-			item.minHeight = 34.0;
-			item.contentAlign = Align.LEFT;
-			item.scaleWhenDown = 1.0;
-			item.scaleWhenOver = 1.0;
-			item.alphaWhenDisabled = 0.65;
-			item.skinFactory = function(state)
-			{
-				return createThemedPickerItemSkin(state);
-			};
-			return item;
+			return new ListItemRenderer<Dynamic>();
+		};
+	}
+
+	public override function styleListItem(item:ListItemRenderer<Dynamic>):Void
+	{
+		item.textFormat = createTextFormat(13.0, Align.LEFT, Align.CENTER);
+		item.padding.copyFrom(new Padding(10.0, 10.0, 8.0, 8.0));
+		item.gap = 8.0;
+		item.minWidth = 0.0;
+		item.minHeight = 34.0;
+		item.contentAlign = Align.LEFT;
+		item.iconPosition = Align.LEFT;
+		item.scaleWhenDown = 1.0;
+		item.scaleWhenOver = 1.0;
+		item.alphaWhenDisabled = 0.65;
+		item.skinFactory = function(state)
+		{
+			return createThemedPickerItemSkin(state);
 		};
 	}
 

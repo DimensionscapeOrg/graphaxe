@@ -1,8 +1,12 @@
 package cases.ui;
 
 import gx.display.Stage;
+import gx.ui.Button;
 import gx.ui.CheckBox;
 import gx.ui.Control;
+import gx.ui.DataProvider;
+import gx.ui.List;
+import gx.ui.ListItemRenderer;
 import gx.ui.RadioButton;
 import gx.ui.Theme;
 import utest.Assert;
@@ -47,15 +51,58 @@ class ThemeVariantTest extends Test
 		Assert.isTrue(theme.styled.contains(radio));
 		stage.dispose();
 	}
+
+	public function testRowsAreStyledAsRowsNotButtons():Void
+	{
+		var stage = new Stage(240, 100);
+		var parent = new Control();
+		var theme = new NamingTheme();
+		parent.theme = theme;
+		var list = new List<String>(new DataProvider(["One", "Two"]));
+		list.setSize(200, 80);
+		parent.addChild(list);
+		stage.addChild(parent);
+		list.validate();
+		Assert.equals(2, theme.rows);
+		Assert.equals(0, theme.buttons);
+
+		// A theme with no style for them has its buttons'.
+		var plain = new PlainTheme();
+		parent.theme = plain;
+		Assert.equals(2, plain.buttons);
+		stage.dispose();
+	}
+}
+
+private class PlainTheme extends Theme
+{
+	public var buttons:Int = 0;
+
+	override public function styleButton(button:Button):Void
+	{
+		buttons++;
+	}
 }
 
 private class NamingTheme extends Theme
 {
 	public final styled:Array<Control> = [];
+	public var rows:Int = 0;
+	public var buttons:Int = 0;
 
 	override public function styleControl(control:Control):Void
 	{
 		styled.push(control);
+	}
+
+	override public function styleButton(button:Button):Void
+	{
+		buttons++;
+	}
+
+	override public function styleListItem(item:ListItemRenderer<Dynamic>):Void
+	{
+		rows++;
 	}
 }
 

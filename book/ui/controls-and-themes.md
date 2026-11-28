@@ -97,7 +97,7 @@ It styles by control type through hooks such as:
 - `styleCheckBox(...)`
 - `styleRadioButton(...)`
 - `styleSlider(...)`
-- `styleList(...)`
+- `styleList(...)`, and `styleListItem(...)` for its rows
 - `styleDropDown(...)`
 - `styleLabel(...)`
 

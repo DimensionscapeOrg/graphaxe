@@ -68,6 +68,7 @@ class Theme
 		else if (Std.isOfType(control, TextArea)) styleTextArea(cast control);
 		else if (Std.isOfType(control, TextInput)) styleTextInput(cast control);
 		else if (Std.isOfType(control, Label)) styleLabel(cast control);
+		else if (Std.isOfType(control, ListItemRenderer)) styleListItem(cast control);
 		else if (Std.isOfType(control, Button)) styleButton(cast control);
 		else if (Std.isOfType(control, VirtualButton)) styleVirtualButton(cast control);
 		else if (Std.isOfType(control, VirtualDPad)) styleVirtualDPad(cast control);
@@ -110,6 +111,11 @@ class Theme
 	public function styleVirtualDPad(dpad:VirtualDPad):Void {}
 	/** On-screen stick styling hook. */
 	public function styleVirtualStick(stick:VirtualStick):Void {}
+	/** Styling hook for a list's rows. A theme that has none of its own styles them as buttons. */
+	public function styleListItem(item:ListItemRenderer<Dynamic>):Void
+	{
+		styleButton(item);
+	}
 	/** List-item overlay styling hook. */
 	public function styleListItemOverlay(overlay:Image, state:ControlState):Void
 	{
