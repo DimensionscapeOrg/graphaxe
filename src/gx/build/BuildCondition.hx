@@ -157,24 +157,25 @@ class BuildCondition
 	 */
 	public static function toIfAttribute(value:BuildCondition):String
 	{
-		return joinTokens(value != null ? value.ifTokens : null);
+		return joinTokens(value != null ? value.ifTokens : null, " ");
 	}
 
 	/**
 	 * Formats the `unless` side of a build condition as a Lime XML attribute value.
 	 *
 	 * @param value Condition to format.
-	 * @return A space-delimited token string, or `null` when no `unless` tokens exist.
+	 * @return The tokens with `||` between them, or `null` when no `unless` tokens exist. Lime takes a space to mean "and",
+	 * which would let the rule through until every one of them was active.
 	 */
 	public static function toUnlessAttribute(value:BuildCondition):String
 	{
-		return joinTokens(value != null ? value.unlessTokens : null);
+		return joinTokens(value != null ? value.unlessTokens : null, " || ");
 	}
 
-	private static function joinTokens(tokens:Array<BuildToken>):String
+	private static function joinTokens(tokens:Array<BuildToken>, separator:String):String
 	{
 		var normalized = normalizeTokens(tokens);
-		return normalized.length > 0 ? normalized.join(" ") : null;
+		return normalized.length > 0 ? normalized.join(separator) : null;
 	}
 
 	private static function normalizeTokens(tokens:Array<BuildToken>):Array<BuildToken>

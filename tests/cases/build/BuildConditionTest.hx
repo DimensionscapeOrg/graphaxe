@@ -66,4 +66,13 @@ class BuildConditionTest extends Test
 		Assert.isNull(BuildCondition.toIfAttribute(BuildCondition.both([], [])));
 		Assert.isNull(BuildCondition.toUnlessAttribute(null));
 	}
+
+	public function testAnyUnlessTokenIsEnoughForLimeToo():Void
+	{
+		var tokens = [BuildToken.HTML5, BuildToken.ANDROID, BuildToken.IOS];
+		Assert.equals("html5 || android || ios", BuildCondition.toUnlessAttribute(BuildCondition.unlessAny(tokens)));
+		var combined = BuildCondition.combine(BuildCondition.unless(BuildToken.HTML5), BuildCondition.unless(BuildToken.ANDROID));
+		Assert.equals("html5 || android", BuildCondition.toUnlessAttribute(combined));
+		Assert.equals("windows debug", BuildCondition.toIfAttribute(BuildCondition.whenAll([BuildToken.WINDOWS, BuildToken.DEBUG])));
+	}
 }
