@@ -176,6 +176,11 @@ It is still exactly the right tool when you care about things like:
 
 It also gives you `globalX` and `globalY` directly, which keeps code short.
 
+Each button has press, release and click events of its own: `MOUSE_DOWN`, `MOUSE_UP` and `CLICK` are the left
+button's only, the right has `RIGHT_MOUSE_DOWN`, `RIGHT_MOUSE_UP` and `RIGHT_CLICK`, and the middle has
+`MIDDLE_MOUSE_DOWN`, `MIDDLE_MOUSE_UP` and `MIDDLE_CLICK`. Buttons past those have none; look for their
+`pointer.button` in a `PointerEvent`.
+
 This is a good fit for desktop-heavy interfaces, inspectors, editors, and menu surfaces.
 
 ```haxe

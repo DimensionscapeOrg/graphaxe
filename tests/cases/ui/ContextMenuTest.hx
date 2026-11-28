@@ -49,6 +49,20 @@ class ContextMenuTest extends Test {
 		Assert.isNull(menu.presenter.overlay);
 		stage.dispose();
 	}
+	public function testAPressOfAnyButtonElsewhereClosesIt():Void {
+		for (press in [MouseEvent.MOUSE_DOWN, MouseEvent.MIDDLE_MOUSE_DOWN, MouseEvent.RIGHT_MOUSE_DOWN]) {
+			var stage = new Stage(700, 400), child = new Quad(100, 100);
+			stage.addChild(child);
+			var menu = child.contextMenu = new ContextMenu();
+			menu.customItems.push(new ContextMenuItem("Duplicate caption"));
+			click(child);
+			Assert.notNull(menu.presenter.overlay);
+			Assert.isTrue(menu.presenter.overlay.isShowing());
+			stage.dispatchEvent(new MouseEvent(press, new Pointer(1)));
+			Assert.isTrue(menu.presenter.overlay == null || !menu.presenter.overlay.isShowing(), press);
+			stage.dispose();
+		}
+	}
 	public function testCancelDisableAndClone():Void {
 		var stage = new Stage(700, 400), parent = new Sprite(), child = new Quad(100, 100);
 		stage.addChild(parent); parent.addChild(child);

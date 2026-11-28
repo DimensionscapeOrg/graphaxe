@@ -118,6 +118,8 @@ class TextContextMenuOverlay extends Sprite {
 	public static inline var PADDING_X:Float = 14.0;
 	public static inline var PADDING_Y:Float = 7.0;
 
+	/** A press of any button outside the menu closes it. */
+	private static final PRESSES:Array<String> = [MouseEvent.MOUSE_DOWN, MouseEvent.MIDDLE_MOUSE_DOWN, MouseEvent.RIGHT_MOUSE_DOWN];
 	private static inline var ITEM_HEIGHT:Float = 27.0;
 	private static inline var SEPARATOR_GAP:Float = 8.0;
 	private static inline var SEPARATOR_INSET:Float = 8.0;
@@ -169,9 +171,7 @@ class TextContextMenuOverlay extends Sprite {
 
 	public override function dispose():Void {
 		_content.removeEventListener(Event.TRIGGERED, content_onTriggered);
-		if (stage != null) {
-			stage.removeEventListener(MouseEvent.MOUSE_DOWN, stage_onMouseDown);
-		}
+		_stopWatchingPresses();
 		super.dispose();
 	}
 
@@ -180,9 +180,7 @@ class TextContextMenuOverlay extends Sprite {
 	}
 
 	public function hide():Void {
-		if (stage != null) {
-			stage.removeEventListener(MouseEvent.MOUSE_DOWN, stage_onMouseDown);
-		}
+		_stopWatchingPresses();
 		_menuX = 0.0;
 		_menuY = 0.0;
 		while (_content.numChildren > 0) {
@@ -230,8 +228,19 @@ class TextContextMenuOverlay extends Sprite {
 		_menuX = nextX;
 		_menuY = nextY;
 		_layoutForStage(stage.stageWidth, stage.stageHeight);
-		stage.removeEventListener(MouseEvent.MOUSE_DOWN, stage_onMouseDown);
-		stage.addEventListener(MouseEvent.MOUSE_DOWN, stage_onMouseDown);
+		_stopWatchingPresses();
+		for (press in PRESSES) {
+			stage.addEventListener(press, stage_onMouseDown);
+		}
+	}
+
+	private function _stopWatchingPresses():Void {
+		if (stage == null) {
+			return;
+		}
+		for (press in PRESSES) {
+			stage.removeEventListener(press, stage_onMouseDown);
+		}
 	}
 
 	private function _render(actions:Array<TextContextMenuAction>):Void {

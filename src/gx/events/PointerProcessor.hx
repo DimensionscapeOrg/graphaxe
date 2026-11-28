@@ -615,9 +615,10 @@ class PointerProcessor
 
 			case PointerPhase.BEGAN:
 				mouseDownTargets.set(pointer.button, currentHoverTarget);
-				dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MOUSE_DOWN, pointer, null, shift, ctrl, alt, command);
 				switch (pointer.button)
 				{
+					case 0:
+						dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MOUSE_DOWN, pointer, null, shift, ctrl, alt, command);
 					case 1:
 						dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MIDDLE_MOUSE_DOWN, pointer, null, shift, ctrl, alt, command);
 					case 2:
@@ -628,9 +629,10 @@ class PointerProcessor
 			case PointerPhase.ENDED:
 				var downTarget = mouseDownTargets.get(pointer.button);
 				mouseDownTargets.remove(pointer.button);
-				dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MOUSE_UP, pointer, null, shift, ctrl, alt, command);
 				switch (pointer.button)
 				{
+					case 0:
+						dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MOUSE_UP, pointer, null, shift, ctrl, alt, command);
 					case 1:
 						dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.MIDDLE_MOUSE_UP, pointer, null, shift, ctrl, alt, command);
 					case 2:

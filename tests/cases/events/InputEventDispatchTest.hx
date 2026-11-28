@@ -58,9 +58,9 @@ class InputEventDispatchTest extends Test
 		};
 	}
 
-	private function mouse(phase:PointerPhase, x:Float, y:Float):Void
+	private function mouse(phase:PointerPhase, x:Float, y:Float, button:Int = 0):Void
 	{
-		processor.enqueue(0, phase, x, y, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0);
+		processor.enqueue(0, phase, x, y, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, button);
 		processor.advanceTime(0.016);
 	}
 
@@ -196,6 +196,28 @@ class InputEventDispatchTest extends Test
 		mouse(PointerPhase.ENDED, 20, 20);
 		Assert.same(["down:quad>container", "up:quad>quad", "click:quad>container"], log);
 		Assert.same([true], bubbles);
+	}
+
+	public function testEachMouseButtonHasEventsOfItsOwn():Void
+	{
+		for (type in [
+			MouseEvent.MOUSE_DOWN, MouseEvent.MOUSE_UP, MouseEvent.CLICK,
+			MouseEvent.MIDDLE_MOUSE_DOWN, MouseEvent.MIDDLE_MOUSE_UP, MouseEvent.MIDDLE_CLICK,
+			MouseEvent.RIGHT_MOUSE_DOWN, MouseEvent.RIGHT_MOUSE_UP, MouseEvent.RIGHT_CLICK
+		]) quad.addEventListener(type, function(event:MouseEvent):Void log.push(event.type));
+		var expected = [
+			["mouseDown", "mouseUp", "click"],
+			["middleMouseDown", "middleMouseUp", "middleClick"],
+			["rightMouseDown", "rightMouseUp", "rightClick"],
+			[]
+		];
+		for (button in 0...4)
+		{
+			log = [];
+			mouse(PointerPhase.BEGAN, 20, 20, button);
+			mouse(PointerPhase.ENDED, 20, 20, button);
+			Assert.same(expected[button], log);
+		}
 	}
 
 	public function testRollEventsReachTheObjectsEnteredAndLeft():Void
