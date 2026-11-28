@@ -1,5 +1,6 @@
 package gx.ui;
 
+import gx.text.RichTextField;
 import gx.text.TextFieldAutoSize;
 import gx.utils.Align;
 import gx.utils.Padding;
@@ -22,9 +23,16 @@ class TextInput extends BaseTextEditorControl
 	public var minHeight:Float = 36.0;
 	/** Minimum measured width. */
 	public var minWidth:Float = 160.0;
+	/** Quiet words shown while the input is empty, such as what to type. They are never part of `text`. */
+	public var prompt(get, set):String;
+	/** How strongly the prompt is drawn, in the text's own color: 0 is clear, 1 as strong as the text. */
+	public var promptAlpha(get, set):Float;
 	/** Vertical text alignment inside the padded content area. */
 	public var verticalAlign(get, set):Align;
 
+	private var promptAlphaValue:Float = 0.5;
+	private var promptDisplay:RichTextField;
+	private var promptValue:String = "";
 	private var verticalAlignValue:Align = Align.CENTER;
 
 	/**
@@ -69,8 +77,35 @@ class TextInput extends BaseTextEditorControl
 		textDisplay.y = Math.floor(verticalOffset - TEXT_VERTICAL_BUFFER);
 		textDisplay.width = contentWidth;
 		textDisplay.height = editorHeight;
+		layoutPrompt();
 
 		setCommonAlpha();
+	}
+
+	/** The prompt is a second field laid over the editor's, so its words sit where typed ones will. */
+	private function layoutPrompt():Void
+	{
+		var shown = promptValue != "" && textValue == "";
+		if (promptDisplay == null)
+		{
+			if (!shown) return;
+			promptDisplay = new RichTextField();
+			promptDisplay.interactive = false;
+			promptDisplay.selectable = false;
+			promptDisplay.autoSize = TextFieldAutoSize.NONE;
+			getTextClipHost().addChildAt(promptDisplay, 0);
+		}
+		promptDisplay.visible = shown;
+		if (!shown) return;
+		promptDisplay.defaultTextFormat = textFormatValue;
+		if (promptDisplay.text != promptValue) promptDisplay.text = promptValue;
+		promptDisplay.textColor = textDisplay.textColor;
+		promptDisplay.setTextFormat(textFormatValue, 0, promptDisplay.length);
+		promptDisplay.alpha = promptAlphaValue;
+		promptDisplay.x = textDisplay.x;
+		promptDisplay.y = textDisplay.y;
+		promptDisplay.width = textDisplay.width;
+		promptDisplay.height = textDisplay.height;
 	}
 
 	private function get_displayAsPassword():Bool
@@ -81,6 +116,33 @@ class TextInput extends BaseTextEditorControl
 	private function set_displayAsPassword(value:Bool):Bool
 	{
 		if (textDisplay != null) textDisplay.displayAsPassword = value;
+		invalidate();
+		return value;
+	}
+
+	private function get_prompt():String
+	{
+		return promptValue;
+	}
+
+	private function set_prompt(value:String):String
+	{
+		if (value == null) value = "";
+		if (promptValue == value) return value;
+		promptValue = value;
+		invalidate();
+		return value;
+	}
+
+	private function get_promptAlpha():Float
+	{
+		return promptAlphaValue;
+	}
+
+	private function set_promptAlpha(value:Float):Float
+	{
+		if (promptAlphaValue == value) return value;
+		promptAlphaValue = value;
 		invalidate();
 		return value;
 	}

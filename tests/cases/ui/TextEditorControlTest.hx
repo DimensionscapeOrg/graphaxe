@@ -1,6 +1,9 @@
 package cases.ui;
 
+import gx.display.Stage;
+import gx.events.Event;
 import gx.events.FocusEvent;
+import gx.text.RichTextField;
 import gx.text.RichTextFormat;
 import gx.text.TextFieldAutoSize;
 import gx.ui.Mouse;
@@ -63,6 +66,57 @@ told");
 		area.textFormat = new RichTextFormat("_sans", 12, 0x00FF00);
 		area.validate();
 		Assert.equals(0x00FF00, field.getTextFormat(5, field.length).color);
+	}
+
+	public function testThePromptShowsOnlyWhileTheInputIsEmpty():Void
+	{
+		var stage = new Stage(400, 200);
+		var input = new TextInput();
+		stage.addChild(input);
+		Assert.equals(1, fields(input).length);
+
+		input.prompt = "Find by name...";
+		input.textFormat = new RichTextFormat("_sans", 12, 0x00FF00);
+		var prompt = fields(input)[0];
+		Assert.equals("Find by name...", prompt.text);
+		Assert.isTrue(prompt.visible);
+		Assert.equals(0x00FF00, prompt.getTextFormat(0, 4).color);
+		Assert.equals(input.textDisplay.y, prompt.y);
+		Assert.equals(input.textDisplay.width, prompt.width);
+		// It isn't the input's text, and a click goes to the field that is.
+		Assert.equals("", input.text);
+		Assert.equals(0, input.length);
+		Assert.equals(input.textDisplay, input.hitTest(20, 18));
+
+		input.text = "Tom";
+		Assert.isFalse(prompt.visible);
+		input.text = "";
+		Assert.isTrue(prompt.visible);
+		input.prompt = null;
+		Assert.equals("", input.prompt);
+		Assert.isFalse(prompt.visible);
+		stage.dispose();
+	}
+
+	public function testThePromptGoesWhenTypingStarts():Void
+	{
+		var stage = new Stage(400, 200);
+		var input = new TextInput();
+		input.prompt = "Name";
+		stage.addChild(input);
+		var prompt = fields(input)[0];
+		stage.focus = input.textDisplay;
+		Assert.isTrue(prompt.visible);
+		input.textDisplay.appendText("T");
+		stage.broadcastEventWith(Event.ENTER_FRAME);
+		Assert.isFalse(prompt.visible);
+		stage.dispose();
+	}
+
+	static function fields(input:TextInput):Array<RichTextField>
+	{
+		var host = input.textDisplay.parent;
+		return [for (i in 0...host.numChildren) cast host.getChildAt(i)];
 	}
 
 	public function testTextAreaScrollAndSelectionSurviveValidation():Void

@@ -68,9 +68,22 @@ The built-in set already covers a lot of practical UI:
 - `ScrollBar`, `ScrollContainer`
 - `List`, `ListItemRenderer`, `DropDown`
 - `TabBar`
+- `TextInput`, `TextArea`
 
 That is enough to build tool panels, settings screens, launcher UIs, and in-game menus without
 inventing a base widget set from scratch.
+
+## TextInput
+
+`TextInput` is one line of text to type in. Give it a `prompt` to say what goes there:
+
+```haxe
+var find = new TextInput();
+find.prompt = "Find by name...";
+find.addEventListener(Event.CHANGE, _ -> showOnly(find.text));
+```
+
+The prompt shows only while the input is empty, and is never part of its `text`. `promptAlpha` sets how faint it is.
 
 ## Button
 
