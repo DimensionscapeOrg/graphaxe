@@ -20,24 +20,29 @@ class HeapStats
 		};
 		var process = gx.system._internal.ProcessMemory.privateBytes();
 		if (process >= 0) heap.processBytes = process;
+		return withTextures(heap, runtime);
+		#elseif js
+		// Chromium only; other browsers do not expose heap size to pages.
+		var memory:Dynamic = js.Syntax.code("(typeof performance !== 'undefined' && performance.memory) ? performance.memory : null");
+		return withTextures(memory == null ? {} : {
+			jsUsedBytes: memory.usedJSHeapSize,
+			jsTotalBytes: memory.totalJSHeapSize,
+			jsLimitBytes: memory.jsHeapSizeLimit
+		}, runtime);
+		#else
+		return null;
+		#end
+	}
+
+	private static function withTextures(heap:Dynamic, runtime:gx.runtime.GraphaxeRuntime):Dynamic
+	{
 		var textures = runtime != null ? runtime.getTextureMemoryStats() : null;
-		if (textures != null) {
+		if (textures != null)
+		{
 			heap.gpuTextureBytes = textures.totalBytes;
 			heap.gpuRenderTargetBytes = textures.renderTargetBytes;
 		}
 		return heap;
-		#elseif js
-		// Chromium only; other browsers do not expose heap size to pages.
-		var memory:Dynamic = js.Syntax.code("(typeof performance !== 'undefined' && performance.memory) ? performance.memory : null");
-		if (memory == null) return null;
-		return {
-			jsUsedBytes: memory.usedJSHeapSize,
-			jsTotalBytes: memory.totalJSHeapSize,
-			jsLimitBytes: memory.jsHeapSizeLimit
-		};
-		#else
-		return null;
-		#end
 	}
 }
 #end

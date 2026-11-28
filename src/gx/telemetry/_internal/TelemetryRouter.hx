@@ -116,15 +116,21 @@ class TelemetryRouter implements RuntimeTelemetry
 		return false;
 	}
 
-	/** Emits a typed render-frame event through the generic telemetry pipeline. */
-	public function emitFrame(event:RenderTelemetryEvent):Void
+	/**
+	 * Emits a typed render-frame event through the generic telemetry pipeline.
+	 *
+	 * @param gpuTimes The frames the graphics card has answered for since the last one, each with its microseconds.
+	 */
+	public function emitFrame(event:RenderTelemetryEvent, ?gpuTimes:Array<Array<Int>>):Void
 	{
 		if (event == null || sinks.length == 0) return;
 		ensureSessionStarted(event.timestampUs);
 		var payload:Dynamic = RenderFrameTelemetryPayload.fromEvent(event).toDynamic();
 		var heap = HeapStats.sample(event.runtime);
 		if (heap != null) Reflect.setField(payload, "heap", heap);
+		if (gpuTimes != null && gpuTimes.length > 0) Reflect.setField(payload, "gpuTimes", gpuTimes);
 		emit("render", "frame", event.timestampUs, payload, event.frameIndex);
+		if (MemoryReport.isDue(event.frameIndex)) emit("memory", "report", event.timestampUs, MemoryReport.build(event.runtime), event.frameIndex);
 	}
 
 	/** Emits the zones recorded since the last call. Only the primary runtime's router emits them. */

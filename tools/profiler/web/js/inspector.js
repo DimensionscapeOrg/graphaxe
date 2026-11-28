@@ -116,7 +116,19 @@ export class Inspector {
 				vertexBytes += Number(frame.renderer.vertexUploadBytes) || 0;
 			}
 		}
+		const average = frames.length > 1 ? " avg" : "";
+		let gpu = summarize(frames.map((frame) => frame.gpuUs).filter((value) => value != null));
+		// The newest frames' times aren't known yet.
+		if (!gpu && !this.view.selection) gpu = summarize(session.frames.slice(-12).map((frame) => frame.gpuUs).filter((value) => value != null).slice(-1));
+		const drawn = frames.filter((frame) => frame.drawnObjects != null);
+		const rows = [];
+		if (gpu) rows.push(["GPU time", formatMs(gpu.avg, 2) + average]);
+		if (drawn.length) {
+			rows.push(["Objects drawn", formatCount(drawn.reduce((sum, frame) => sum + frame.drawnObjects, 0) / drawn.length) + average]);
+			rows.push(["Off screen, skipped", formatCount(drawn.reduce((sum, frame) => sum + frame.skippedObjects, 0) / drawn.length) + average]);
+		}
 		html += "<section class=\"card\"><div class=\"card-kicker\">Renderer</div>" + statGrid([
+			...rows,
 			["Draw calls", formatCount(draws.avg) + (frames.length > 1 ? " avg" : "")],
 			["Quads", formatCount(quads.avg) + (frames.length > 1 ? " avg" : "")],
 			["Texture binds", formatCount(binds / frames.length) + (frames.length > 1 ? " avg" : "")],

@@ -263,6 +263,41 @@ final class Font{
         GlyphCacheManager.releasePinnedRequestsByPrefix(prefix);
     }
 
+    #if telemetry
+    /** The font files that are in memory, for the profiler. */
+    @:dox(hide)
+    public static function __loadedFiles():Array<{name:String, bytes:Float}> {
+        var files:Array<{name:String, bytes:Float}> = [];
+        #if sys
+        var seen:Map<String, Bool> = [];
+        function add(font:Font):Void {
+            if (font == null || font._sourceReference == null || seen.exists(font._sourceReference)) {
+                return;
+            }
+            seen.set(font._sourceReference, true);
+            try {
+                if (FileSystem.exists(font._sourceReference)) {
+                    files.push({name: haxe.io.Path.withoutDirectory(font._sourceReference), bytes: FileSystem.stat(font._sourceReference).size});
+                }
+            } catch (_:Dynamic) {}
+        }
+        if (_systemFacesByName != null) {
+            for (face in _systemFacesByName) {
+                add(face.font);
+            }
+        }
+        for (fonts in [_registeredFontsByName, _resolvedFontRequests]) {
+            if (fonts != null) {
+                for (font in fonts) {
+                    add(font);
+                }
+            }
+        }
+        #end
+        return files;
+    }
+    #end
+
     public static function resetAllGlyphAtlases():Void {
         var seenFonts:Map<String, Bool> = [];
         _resetGlyphAtlasesInMap(_registeredFontsByName, seenFonts);

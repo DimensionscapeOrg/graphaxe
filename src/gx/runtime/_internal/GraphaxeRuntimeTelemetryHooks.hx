@@ -103,9 +103,19 @@ class GraphaxeRuntimeTelemetryHooks
 		var activeRouter = router;
 		var hasRouterSinks = activeRouter != null && activeRouter.hasSinks();
 		var hasFrameListeners = runtime != null && runtime.hasEventListener(gx.events.RenderTelemetryEvent.FRAME);
-		if (stats == null || (!hasRouterSinks && !hasFrameListeners) || runtime == null || context == null) return;
+		var gpuTimed:gx.rendering._internal.IGpuTimedContext = Std.isOfType(context, gx.rendering._internal.IGpuTimedContext) ? cast context : null;
+		if (stats == null || (!hasRouterSinks && !hasFrameListeners) || runtime == null || context == null)
+		{
+			if (gpuTimed != null) gpuTimed.timeGpu(false);
+			return;
+		}
 
 		renderTelemetryFrameIndex++;
+		if (gpuTimed != null)
+		{
+			gpuTimed.endGpuFrame(renderTelemetryFrameIndex);
+			gpuTimed.timeGpu(true);
+		}
 		#if (cpp && telemetry_cpu)
 		gx.telemetry._internal.native.HxcppSampler.beginOwnWork();
 		#end
@@ -126,7 +136,8 @@ class GraphaxeRuntimeTelemetryHooks
 			context.supportsParticleInstancing(),
 			context.getTextureArraySupportReason()
 		);
-		if (hasRouterSinks) activeRouter.emitFrame(event);
+		var gpuTimes = gpuTimed != null ? gpuTimed.takeGpuTimes() : null;
+		if (hasRouterSinks) activeRouter.emitFrame(event, gpuTimes);
 		#if (cpp && telemetry_cpu)
 		gx.telemetry._internal.native.HxcppSampler.endOwnWork();
 		#end

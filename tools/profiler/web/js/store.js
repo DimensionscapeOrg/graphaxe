@@ -36,6 +36,18 @@ export class Session {
 		this.version = 0;
 		this.hasCpu = false;
 		this.hasAllocations = false;
+		/** What memory is made of, by frame: one `memory/report` every few hundred frames. */
+		this.memoryReports = [];
+	}
+
+	/** The last memory report up to frame `index`, or the first there is after it. */
+	memoryReport(index) {
+		let found = null;
+		for (const report of this.memoryReports) {
+			if (found && report.frame > index) break;
+			found = report;
+		}
+		return found;
 	}
 
 	get firstFrame() {
@@ -111,6 +123,9 @@ export class Frame {
 		this.drawCalls = 0;
 		this.quads = 0;
 		this.textureUploads = 0;
+		this.drawnObjects = null;
+		this.skippedObjects = null;
+		this.gpuUs = null;
 		this.renderer = null;
 		this.update = null;
 		this.heap = null;
@@ -297,6 +312,13 @@ function applyRecord(session, stream, kind, record, payload) {
 		frame.drawCalls = Number(payload.drawCalls) || 0;
 		frame.quads = Number(payload.quads) || 0;
 		frame.textureUploads = Number(payload.textureUploads) || 0;
+		frame.drawnObjects = payload.drawnObjects != null ? Number(payload.drawnObjects) : null;
+		frame.skippedObjects = payload.skippedObjects != null ? Number(payload.skippedObjects) : null;
+		// The graphics card answers for a frame some frames later.
+		for (const [index, us] of payload.gpuTimes || []) {
+			const timed = session.frame(Number(index));
+			if (timed) timed.gpuUs = Number(us);
+		}
 		frame.renderer = payload.rendererMetrics || null;
 		frame.update = payload.updateMetrics || null;
 		frame.heap = payload.heap || null;
@@ -321,6 +343,10 @@ function applyRecord(session, stream, kind, record, payload) {
 		frame.cpu = Array.isArray(payload.weights) ? payload.weights : [];
 		session.tickUs = Number(payload.tickUs) || session.tickUs;
 		session.hasCpu = true;
+		return;
+	}
+	if (stream === "memory" && kind === "report") {
+		session.memoryReports.push({ frame: frameIndex, payload });
 		return;
 	}
 	if (stream === "memory") {

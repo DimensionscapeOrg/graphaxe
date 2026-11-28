@@ -1,5 +1,5 @@
 // Frame timeline: the selected frames laid out in real time. Zones are drawn where they ran, nested by depth;
-// frame blocks and counter tracks (draw calls, quads, texture uploads, heap) share the same time axis.
+// frame blocks and counter tracks (GPU time, draw calls, quads, texture uploads, heap) share the same time axis.
 // Wheel zooms around the cursor, dragging pans, clicking a zone focuses it, double-click fits the selection.
 
 import { framePhases } from "./store.js";
@@ -14,6 +14,7 @@ const COUNTER_LANE = 30;
 const LANE_GAP = 6;
 
 const COUNTERS = [
+	{ key: "gpu", label: "GPU", color: "#f472b6", value: (frame) => frame.gpuUs, format: formatMs },
 	{ key: "drawCalls", label: "Draw calls", color: "#f97316", value: (frame) => frame.drawCalls, format: formatCount },
 	{ key: "quads", label: "Quads", color: "#fbbf24", value: (frame) => frame.quads, format: formatCount },
 	{ key: "uploads", label: "Tex uploads", color: "#a78bfa", value: (frame) => frame.textureUploads, format: formatCount },

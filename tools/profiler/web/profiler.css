@@ -663,6 +663,35 @@ code {
 	height: 150px;
 }
 
+.memory-kinds {
+	padding: 0 12px;
+}
+
+.memory-table {
+	max-width: 720px;
+}
+
+.memory-table tr.inside td:first-child {
+	padding-left: 28px;
+}
+
+.memory-table .share {
+	width: 40%;
+}
+
+.memory-table .meter {
+	width: 100%;
+	margin-right: 0;
+}
+
+.memory-table td {
+	text-overflow: clip;
+}
+
+.memory-table tr.inside .meter span {
+	opacity: 0.5;
+}
+
 .allocations {
 	padding: 0 12px 12px;
 }

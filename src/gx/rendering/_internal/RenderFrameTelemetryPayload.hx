@@ -14,14 +14,18 @@ class RenderFrameTelemetryPayload
 	public var drawCalls(default, null):Int;
 	public var quads(default, null):Int;
 	public var textureUploads(default, null):Int;
+	public var drawnObjects(default, null):Int;
+	public var skippedObjects(default, null):Int;
 	public var batchGroups(default, null):Array<RenderBatchGroupTelemetry>;
 	public var rendererMetrics(default, null):RenderPhaseMetrics;
 	public var updateMetrics(default, null):UpdatePhaseMetrics;
 
 	public function new(drawCalls:Int, quads:Int, textureUploads:Int, batchGroups:Array<RenderBatchGroupTelemetry>, rendererMetrics:RenderPhaseMetrics,
-			updateMetrics:UpdatePhaseMetrics)
+			updateMetrics:UpdatePhaseMetrics, drawnObjects:Int = 0, skippedObjects:Int = 0)
 	{
 		this.drawCalls = drawCalls;
+		this.drawnObjects = drawnObjects;
+		this.skippedObjects = skippedObjects;
 		this.quads = quads;
 		this.textureUploads = textureUploads;
 		this.batchGroups = RenderBatchGroupTelemetry.cloneArray(batchGroups);
@@ -36,6 +40,8 @@ class RenderFrameTelemetryPayload
 			drawCalls: drawCalls,
 			quads: quads,
 			textureUploads: textureUploads,
+			drawnObjects: drawnObjects,
+			skippedObjects: skippedObjects,
 			batchGroups: [],
 			batchGroupsCompressed: compressedBatchGroups,
 			rendererMetrics: toRenderPhaseMetricsDynamic(rendererMetrics),
@@ -45,7 +51,8 @@ class RenderFrameTelemetryPayload
 
 	public static function fromEvent(event:RenderTelemetryEvent):RenderFrameTelemetryPayload
 	{
-		return new RenderFrameTelemetryPayload(event.drawCalls, event.quads, event.textureUploads, event.batchGroups, event.rendererMetrics, event.updateMetrics);
+		return new RenderFrameTelemetryPayload(event.drawCalls, event.quads, event.textureUploads, event.batchGroups, event.rendererMetrics, event.updateMetrics,
+			event.drawnObjects, event.skippedObjects);
 	}
 
 	private static function toRenderPhaseMetricsDynamic(metrics:RenderPhaseMetrics):Dynamic

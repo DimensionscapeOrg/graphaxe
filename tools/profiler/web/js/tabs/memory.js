@@ -22,7 +22,7 @@ export const memoryTab = {
 
 	mount(pane) {
 		pane.innerHTML = "<div class=\"toolbar\"><span class=\"legend\"></span><span class=\"muted toolbar-note\"></span></div>"
-			+ "<div class=\"scroll\"><canvas class=\"heap-chart\"></canvas><div class=\"allocations\"></div></div>";
+			+ "<div class=\"scroll\"><canvas class=\"heap-chart\"></canvas><div class=\"memory-kinds\"></div><div class=\"allocations\"></div></div>";
 		const canvas = pane.querySelector("canvas");
 		this.surface = new CanvasSurface(canvas, () => this.context && this.update(pane, this.context));
 		canvas.addEventListener("mousemove", (event) => {
@@ -54,6 +54,9 @@ export const memoryTab = {
 		const gc = frames.reduce((sum, frame) => sum + (frame.gcUs || 0), 0);
 		pane.querySelector(".toolbar-note").textContent = session && session.hasCpu ? "GC " + formatMs(gc, 3) + " in the selection" : "";
 		this.drawChart(chartFrames, series);
+		const last = frames.length ? frames[frames.length - 1] : session && session.lastFrame;
+		const report = session && last ? session.memoryReport(last.index) : null;
+		pane.querySelector(".memory-kinds").innerHTML = report ? this.kindsHtml(report) : "";
 		pane.querySelector(".allocations").innerHTML = session ? this.allocationsHtml(session, frames) : "";
 	},
 
@@ -105,6 +108,31 @@ export const memoryTab = {
 		context.font = "10px Inter, system-ui, sans-serif";
 		context.fillText(formatBytes(max), 4, 12);
 		context.fillText("GC", 4, height - 10);
+	},
+
+	/** What memory is made of, from the app's last report of it. */
+	kindsHtml(report) {
+		const { total, kinds, graphics, textures, blocks, blockCount, blockBytes } = report.payload;
+		const largest = Math.max(1, ...kinds.map((kind) => kind.bytes), ...graphics.map((kind) => kind.bytes));
+		// Each kind, and under it what is part of it
+		const ordered = (list) => list.filter((kind) => !kind.inside).flatMap((kind) => [kind, ...list.filter((part) => part.inside === kind.name)]);
+		const row = (kind) => "<tr" + (kind.inside ? " class=\"inside\"" : "") + "><td>" + escapeHtml(kind.name)
+			+ (kind.count != null ? " <span class=\"muted\">" + formatCount(kind.count) + "</span>" : "") + "</td><td class=\"num\">" + formatBytes(kind.bytes)
+			+ "</td><td class=\"share\"><span class=\"meter\"><span style=\"width:" + (100 * kind.bytes / largest).toFixed(1) + "%\"></span></span></td></tr>"
+			+ (kind.largest ? "<tr class=\"inside muted\"><td colspan=\"3\">Largest: " + kind.largest.map((entry) => escapeHtml(entry[0]) + " " + formatBytes(entry[1])).join(", ") + "</td></tr>" : "");
+		let html = "<h4>What memory is made of <span class=\"muted\">at frame " + report.frame + (total != null ? ", " + formatBytes(total) + " in all" : "") + "</span></h4>"
+			+ "<table class=\"grid memory-table\"><tbody>" + ordered(kinds).map(row).join("")
+			+ (graphics.length ? "<tr><th colspan=\"3\">On the graphics card</th></tr>" + ordered(graphics).map(row).join("") : "") + "</tbody></table>";
+		if (textures && textures.length) {
+			html += "<h4>Largest textures</h4><table class=\"grid memory-table\"><tbody><tr><th>Texture</th><th class=\"num\">On the card</th><th class=\"num\">Kept in memory</th></tr>"
+				+ textures.map(([name, width, height, bytes, kept]) => "<tr><td>" + escapeHtml(name) + " " + width + " × " + height + "</td><td class=\"num\">" + formatBytes(bytes) + "</td><td class=\"num\">"
+					+ (kept ? formatBytes(kept) : "") + "</td></tr>").join("") + "</tbody></table>";
+		}
+		if (blocks && blocks.length) {
+			html += "<h4>Largest blocks of memory</h4><p class=\"muted note\">" + formatCount(blockCount) + " of a megabyte or more, " + formatBytes(blockBytes) + " in all. A block is often one file or picture: its size says which. "
+				+ blocks.map((bytes) => formatBytes(bytes)).join(", ") + (blockCount > blocks.length ? "…" : "") + "</p>";
+		}
+		return html;
 	},
 
 	allocationsHtml(session, frames) {

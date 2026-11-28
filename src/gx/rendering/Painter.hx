@@ -736,12 +736,25 @@ class Painter
 		flushPendingInlineTargetClear(context);
 	}
 
+	#if telemetry
 	private function tryDrawInlineSimpleObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float):Bool
 	{
-		#if telemetry
-		return withTelemetryObject(object, 0, function()
+		if (!telemetryDetailCaptureEnabled) return tryDrawInlineSimpleObjectUnrecorded(object, context, parentTransform, parentAlpha);
+		telemetryCapture.pushObject(object, 0);
+		var drawn = try tryDrawInlineSimpleObjectUnrecorded(object, context, parentTransform, parentAlpha) catch (error:Dynamic)
 		{
-		#end
+			telemetryCapture.popObject();
+			throw error;
+		}
+		telemetryCapture.popObject();
+		return drawn;
+	}
+
+	private function tryDrawInlineSimpleObjectUnrecorded(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float):Bool
+	#else
+	private function tryDrawInlineSimpleObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float):Bool
+	#end
+	{
 		if (!object.visible || object.alpha <= 0.0) return true;
 		if (object._clipRect != null || object.mask != null || object.filter != null) return false;
 		if (object._renderKind != DisplayObject.KIND_MESH) return false;
@@ -773,9 +786,6 @@ class Painter
 		}
 
 		return true;
-		#if telemetry
-		});
-		#end
 	}
 
 	private inline function canUseStandaloneMeshBatchFastPath(meshBatch:MeshBatch, ?projection:Projection3D):Bool
@@ -834,13 +844,35 @@ class Painter
 			&& Math.abs(maxY - inlineTargetHeight) <= 0.0001;
 	}
 
+	#if telemetry
 	private function drawObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, skipOwnTransform:Bool = false,
 			ignoreCurrentFilter:Bool = false, ?projection:Projection3D):Void
 	{
-		#if telemetry
-		withTelemetryObject(object, depth, function()
+		if (!telemetryDetailCaptureEnabled)
 		{
-		#end
+			drawObjectUnrecorded(object, context, parentTransform, parentAlpha, depth, skipOwnTransform, ignoreCurrentFilter, projection);
+			return;
+		}
+		telemetryCapture.pushObject(object, depth);
+		try
+		{
+			drawObjectUnrecorded(object, context, parentTransform, parentAlpha, depth, skipOwnTransform, ignoreCurrentFilter, projection);
+		}
+		catch (error:Dynamic)
+		{
+			telemetryCapture.popObject();
+			throw error;
+		}
+		telemetryCapture.popObject();
+	}
+
+	private function drawObjectUnrecorded(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int,
+			skipOwnTransform:Bool, ignoreCurrentFilter:Bool, projection:Projection3D):Void
+	#else
+	private function drawObject(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, skipOwnTransform:Bool = false,
+			ignoreCurrentFilter:Bool = false, ?projection:Projection3D):Void
+	#end
+	{
 		if (!object.visible || object.alpha <= 0.0) return;
 		stats.drawnObjects++;
 		// Display objects that are currently assigned as masks render through drawMaskTree
@@ -957,9 +989,6 @@ class Painter
 			context.popClipRect();
 			popView(outerView);
 		}
-		#if telemetry
-		});
-		#end
 	}
 
 	/** Nested in its own target: native-resolution subtrees inside draw with it, not over the scene. */
@@ -1643,12 +1672,32 @@ class Painter
 		drawChildren(container.__getChildrenUnsafe(), context, world, worldAlpha, depth + 1, projection);
 	}
 
+	#if telemetry
 	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void
 	{
-		#if telemetry
-		withTelemetryObject(object, depth, function()
+		if (!telemetryDetailCaptureEnabled)
 		{
-		#end
+			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection);
+			return;
+		}
+		telemetryCapture.pushObject(object, depth);
+		try
+		{
+			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection);
+		}
+		catch (error:Dynamic)
+		{
+			telemetryCapture.popObject();
+			throw error;
+		}
+		telemetryCapture.popObject();
+	}
+
+	private function drawMaskTreeUnrecorded(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, projection:Projection3D):Void
+	#else
+	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void
+	#end
+	{
 		if (!object.visible || object.alpha <= 0.0) return;
 		var flattened = object._flattenTexture != null;
 
@@ -1777,9 +1826,6 @@ class Painter
 			finishClipRectBarrier(context);
 			context.popClipRect();
 		}
-		#if telemetry
-		});
-		#end
 	}
 
 	#if telemetry
@@ -1806,26 +1852,6 @@ class Painter
 		{
 			stats.batchGroups.resize(0);
 		}
-	}
-
-	private function withTelemetryObject<T>(object:DisplayObject, depth:Int, callback:Void->T):T
-	{
-		if (telemetryCapture == null || !telemetryDetailCaptureEnabled) return callback();
-
-		telemetryCapture.pushObject(object, depth);
-		var caughtError:Dynamic = null;
-		var result:T = null;
-		try
-		{
-			result = callback();
-		}
-		catch (error:Dynamic)
-		{
-			caughtError = error;
-		}
-		telemetryCapture.popObject();
-		if (caughtError != null) throw caughtError;
-		return result;
 	}
 
 	private inline function recordDirectDrawGroup(kind:String, blendMode:BlendMode, quadCount:Int, vertexCount:Int, indexCount:Int, projected:Bool,

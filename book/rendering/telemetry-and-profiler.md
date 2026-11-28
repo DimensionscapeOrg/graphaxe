@@ -112,6 +112,8 @@ The most important record today is the per-frame render payload, which includes:
 - draw calls
 - quads
 - texture uploads
+- display objects drawn, and left out for being off the screen
+- how long the graphics card took, where it can say
 - renderer metrics
 - update metrics
 - optional draw-call groups with object provenance
@@ -175,7 +177,7 @@ The viewer is one screen, built around frames:
   30 fps budget are marked red in both. Drag to select frames, wheel to zoom, shift+wheel to pan; the minimap
   below covers the whole session.
 - **Timeline** (middle): the selected frames in real time. Zones are drawn where they ran, nested by depth,
-  with draw calls, quads, texture uploads and heap as tracks on the same time axis. Wheel zooms, dragging
+  with GPU time, draw calls, quads, texture uploads and heap as tracks on the same time axis. Wheel zooms, dragging
   pans, clicking a zone inspects it, double-click (or F) fits the selection.
 - **Inspector** (right): the selection's frame times, how they split into phases, what the renderer did, and
   memory; or, with a zone focused, that zone across the selection.
@@ -186,6 +188,28 @@ The viewer is one screen, built around frames:
 Draw-call detail is captured every 30th frame; turn on "Draw detail every frame" in the top bar to capture
 it on every frame. Press `?` in the viewer for keyboard shortcuts, and drop a trace file on the page to open
 it. Save writes the session as a trace (`.gxtrace.ndjson`) in the same format as `live.ndjson`.
+
+### The graphics card's time
+
+Zones time the processor. A frame can also be slow on the graphics card, where a screen-sized filter or
+too many layers drawn over each other show up and nowhere else. **GPU time**, in the inspector and on the
+timeline, is how long the card worked on each frame. It can be asked on Windows, on Linux and in Chromium
+browsers; elsewhere it isn't shown. Times on a fast card are too small to compare when its clock is idling,
+so make the scene heavy enough to keep it busy, or measure on the slowest card you mean to support.
+
+### What memory is made of
+
+The Memory tab's chart follows the program's memory frame by frame. Under it is what that memory is made of,
+from a report the app makes after 30 frames and then every 300:
+
+- the **whole program**, as the operating system counts it (Windows and Linux)
+- the **Haxe heap** or the JavaScript heap, and how much of it is in use
+- **font files** in memory, with the largest
+- **pictures** kept in memory beside their textures
+- **everything else**: the graphics driver, sounds and libraries
+- the **largest textures** on the graphics card
+- the **largest blocks of memory** (Windows). Each is usually one file or one picture, so a size you recognize
+  often names it
 
 ### Zones
 

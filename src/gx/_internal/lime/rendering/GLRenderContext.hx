@@ -73,7 +73,7 @@ import gx.video._internal.NativeVideoFrameMode;
 import gx.video._internal.NativeVideoRenderPath;
 import gx.video._internal.NativeVideoRenderSelector;
 
-class GLRenderContext implements gx.rendering.IContextLossContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext implements gx.rendering.ITextureRegionWriteContext
+class GLRenderContext implements gx.rendering.IContextLossContext implements RenderContext implements gx.rendering.ITextureArrayPreparationContext implements gx.rendering.ITextureArraySourcePreparationContext implements gx.rendering.ITextureArrayRefreshContext implements gx.rendering.ITexturePreparationContext implements gx.rendering.ITextureSamplingContext implements gx.rendering.ITextureMemoryContext implements gx.rendering.ITextureGenerationContext implements gx.rendering.ITextureArrayBindingContext implements gx.rendering.IGLInstancingContext implements gx.rendering.IGLManagedDrawContext implements gx.rendering.IBatchShaderPreparationContext implements gx.rendering.IUiShaderPreparationContext implements gx.rendering.ITextureUploadContext implements gx.rendering.ITextureRegionWriteContext #if telemetry implements gx.rendering._internal.IGpuTimedContext implements gx.rendering._internal.ITextureInventoryContext #end
 {
 	private static final ZONE_ARRAY_ALLOCATION=Profile.zone("texture.array.allocate");
 	private static final ZONE_ARRAY_VALIDATE=Profile.zone("texture.array.validate");
@@ -347,6 +347,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var graphicsProfileDecision:String = "not evaluated";
 	private var frameMetrics:RenderPhaseMetrics;
 	private var textureMemory=new gx.rendering._internal.TextureMemoryLedger();
+	#if telemetry
+	private final gpuTimer = new GpuTimer();
+	#end
 	private var stencilRestoreStateDirty:Bool = true;
 	private var currentStencilRestoreEnabled:Bool = false;
 	private var currentStencilRestoreReference:Int = -1;
@@ -546,6 +549,9 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		blockUploadBC7Supported = blockUploadASTCSupported = false;
 		sharedTextureHandles.resize(0);
 		textureMemory.invalidate();
+		#if telemetry
+		gpuTimer.forget();
+		#end
 		dynamicVertexBufferOrphaned = false;
 		dynamicIndexBufferOrphaned = false;
 		dynamicSelectorBufferOrphaned = false;
@@ -4176,6 +4182,43 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		for(handle in textureArrayHandles) if(handle.preparation!=null) result.decoderReservedBytes+=handle.preparation.decoderReservedBytes;
 		return result;
 	}
+	#if telemetry
+	public function timeGpu(wanted:Bool):Void
+	{
+		// Query objects are WebGL 2's, OpenGL ES 3's and OpenGL 3's: WebGL 1 has its timer queries on the extension alone
+		gpuTimer.wanted = wanted && switch (detectedGLProfile)
+		{
+			case GLProfile.WEBGL2, GLProfile.OPENGLES3, GLProfile.OPENGL3: true;
+			default: false;
+		};
+	}
+
+	public function endGpuFrame(frame:Int):Void gpuTimer.end(frame);
+
+	public function takeGpuTimes():Array<Array<Int>> return gpuTimer.take();
+
+	public function listTextures():Array<gx.rendering._internal.ITextureInventoryContext.TextureInventoryEntry>
+	{
+		var list:Array<gx.rendering._internal.ITextureInventoryContext.TextureInventoryEntry> = [];
+		for (data in textureHandles.keys())
+		{
+			// One in an array family is there
+			var bytes = textureMemory.bytes(textureHandles.get(data));
+			var kept:Float = data.pixels != null ? data.pixels.length : 0.0;
+			if (bytes > 0.0 || kept > 0.0) list.push({name: "Texture", width: data.width, height: data.height, bytes: bytes, keptBytes: kept});
+		}
+		for (family in textureArrayHandles.keys())
+		{
+			list.push({name: "Texture array of " + family.layerCount, width: family.width, height: family.height,
+				bytes: textureMemory.bytes(textureArrayHandles.get(family)), keptBytes: 0.0});
+		}
+		for (target in renderTargetHandles.keys())
+		{
+			list.push({name: "Render target", width: target.width, height: target.height, bytes: textureMemory.bytes(renderTargetHandles.get(target)), keptBytes: 0.0});
+		}
+		return list;
+	}
+	#end
 	public function getTextureGeneration():Int return contextGeneration;
 	public function getTextureDataMemoryBytes(data:TextureData):Float {
 		if(data==null)return 0;
@@ -4306,6 +4349,10 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	public function pushRenderTarget(?target:RenderTarget, ?viewport:Viewport, clearColor:Int = 0, clearAlpha:Float = 0.0, clear:Bool = false):Void
 	{
 		ensureInitialized();
+		#if telemetry
+		// Everything drawn is drawn into a target, so this comes before the first of a frame
+		gpuTimer.begin();
+		#end
 		// Allocation can fail. Do not leave a phantom stack frame for the caller to pop.
 		var targetHandle = target != null ? ensureRenderTarget(target) : null;
 

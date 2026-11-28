@@ -33,6 +33,10 @@ class RenderTelemetryEvent extends Event
 	public var quads(default, null):Int = 0;
 	/** Number of texture uploads performed during the frame. */
 	public var textureUploads(default, null):Int = 0;
+	/** Display objects drawn, or looked through for others that were. */
+	public var drawnObjects(default, null):Int = 0;
+	/** Display objects left out, with all that was in them, for being off the screen or clipped away. */
+	public var skippedObjects(default, null):Int = 0;
 
 	/** Copy of low-level renderer phase metrics for this frame. */
 	public var rendererMetrics(default, null):RenderPhaseMetrics;
@@ -96,6 +100,8 @@ class RenderTelemetryEvent extends Event
 			this.drawCalls = stats.drawCalls;
 			this.quads = stats.quads;
 			this.textureUploads = stats.textureUploads;
+			this.drawnObjects = stats.drawnObjects;
+			this.skippedObjects = stats.skippedObjects;
 			if (stats.rendererMetrics != null) this.rendererMetrics.copyFrom(stats.rendererMetrics);
 			if (stats.batchGroups != null) this.batchGroups = RenderBatchGroupTelemetry.cloneArray(stats.batchGroups);
 		}

@@ -74,7 +74,8 @@ These are always drawn, as where they draw isn't known beforehand:
 - a mesh whose shader moves its vertices, or whose `Material` subclass does
 - a container with any of these in it, though what else is in it is still looked at one by one
 
-`RenderStats.drawnObjects` and `RenderStats.skippedObjects` count both kinds each frame.
+`RenderStats.drawnObjects` and `RenderStats.skippedObjects` count both kinds each frame, and the
+[profiler](../rendering/telemetry-and-profiler.md) shows them.
 
 ## Stage, Root, And Runtime
 
