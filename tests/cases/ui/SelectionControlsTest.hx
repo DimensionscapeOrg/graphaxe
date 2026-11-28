@@ -23,6 +23,24 @@ import utest.Test;
 @:access(gx.ui.List)
 class SelectionControlsTest extends Test
 {
+	public function testALabelFunctionIsOnlyAskedAboutItems():Void
+	{
+		var asked:Array<{name:String}> = [];
+		var list = new List<{name:String}>(new DataProvider([]));
+		list.labelFunction = function(item)
+		{
+			asked.push(item);
+			return item.name;
+		};
+		list.setSize(200, 200);
+		list.validate();
+		list.dataProvider.replaceAll([{name: "Old Tom"}, {name: "Guard"}]);
+		list.validate();
+		Assert.isTrue(asked.length >= 2);
+		Assert.isFalse(asked.contains(null));
+		list.dispose();
+	}
+
 	public function testListSelectionFollowsItsItem():Void
 	{
 		var data = new DataProvider(["a", "b", "c"]);

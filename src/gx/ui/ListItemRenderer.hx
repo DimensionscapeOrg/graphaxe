@@ -102,7 +102,8 @@ class ListItemRenderer<T> extends Button
 	private function set_owner(value:List<T>):List<T>
 	{
 		ownerValue = value;
-		refreshData();
+		// A new renderer gets its item after its owner, and a label function shouldn't be asked about no item.
+		if (dataValue != null) refreshData();
 		return value;
 	}
 }
