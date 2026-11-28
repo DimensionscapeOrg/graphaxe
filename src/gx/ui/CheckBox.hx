@@ -21,6 +21,8 @@ class CheckBox extends Button
 	public function new(text:String = "")
 	{
 		super(text, false);
+		// The theme was only held back until the checkbox was made, not for good.
+		__setAutomaticTheme(true);
 		toggle = true;
 		contentAlign = gx.utils.Align.LEFT;
 		applyCurrentTheme();

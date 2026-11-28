@@ -1,7 +1,9 @@
 package cases.ui;
 
 import gx.display.Stage;
+import gx.ui.CheckBox;
 import gx.ui.Control;
+import gx.ui.RadioButton;
 import gx.ui.Theme;
 import utest.Assert;
 import utest.Test;
@@ -29,6 +31,31 @@ class ThemeVariantTest extends Test
 		Assert.equals(24.0, child.height);
 		Assert.equals(draws + 2, child.draws);
 		stage.dispose();
+	}
+
+	public function testCheckBoxesTakeTheThemeRoundThem():Void
+	{
+		var stage = new Stage(240, 100);
+		var parent = new Control();
+		var theme = new NamingTheme();
+		parent.theme = theme;
+		var box = new CheckBox("Hidden"), radio = new RadioButton("Only this");
+		parent.addChild(box);
+		parent.addChild(radio);
+		stage.addChild(parent);
+		Assert.isTrue(theme.styled.contains(box));
+		Assert.isTrue(theme.styled.contains(radio));
+		stage.dispose();
+	}
+}
+
+private class NamingTheme extends Theme
+{
+	public final styled:Array<Control> = [];
+
+	override public function styleControl(control:Control):Void
+	{
+		styled.push(control);
 	}
 }
 
