@@ -362,6 +362,8 @@ with the rest of the framework instead of bolted on.
 ## Small Tricks That Pay Off
 
 - Set `cursor` on interactive objects so desktop users get better affordances for free.
+- For a mouse cursor of your own, set `Mouse.cursor = MouseCursor.CUSTOM(picture, x, y)`: a `BitmapData` of up to
+  32 by 32 pixels, and the point in it that clicks. `Mouse.reset()` goes back to what each object asks for.
 - Use `MouseEvent.MOUSE_WHEEL` for zoom or scrub behavior instead of inventing a separate desktop
   path.
 - Prefer `PointerEvent` over separate mouse and touch listeners when building something new.

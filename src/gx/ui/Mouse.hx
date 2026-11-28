@@ -4,7 +4,9 @@ import gx.runtime.GraphaxeRuntime;
 import gx.runtime.Window;
 import gx.utils.CursorStyle;
 #if lime
+import gx.display.BitmapData;
 import lime.ui.MouseCursor as LimeMouseCursor;
+import lime.ui.Window as LimeWindow;
 #end
 
 /**
@@ -34,6 +36,10 @@ class Mouse
 	private static function set_cursor(value:MouseCursor):MouseCursor
 	{
 		sCursor = value != null ? value : MouseCursor.AUTO;
+		#if lime
+		// A picture set again may have been drawn on since
+		shownPicture = null;
+		#end
 		for (window in Window.windows)
 		{
 			if (window != null)
@@ -82,9 +88,40 @@ class Mouse
 	}
 
 	#if lime
+	// The last picture that was made a cursor, the point in it that clicks, the window it was made for, and whether it could be.
+	private static var shownPicture:BitmapData;
+	private static var shownX:Int;
+	private static var shownY:Int;
+	private static var shownIn:LimeWindow;
+	private static var shownMade:Bool;
+
+	/** Shows a cursor over a window. */
 	@:allow(gx.runtime.Window)
 	@:allow(gx._internal.lime.GraphaxeApplication)
 	@:allow(gx.compat.openfl.GraphaxeView)
+	private static function show(value:MouseCursor, window:LimeWindow):Void
+	{
+		switch (value)
+		{
+			case MouseCursor.CUSTOM(picture, hotSpotX, hotSpotY) if (picture != null && picture.image != null):
+				// Cursors are shown over and over as the mouse moves, and Lime makes one of the picture each time it's given.
+				if (picture != shownPicture || hotSpotX != shownX || hotSpotY != shownY || window != shownIn)
+				{
+					shownPicture = picture;
+					shownX = hotSpotX;
+					shownY = hotSpotY;
+					shownIn = window;
+					shownMade = window.setCustomCursor(picture.image, hotSpotX, hotSpotY);
+					if (shownMade) return;
+				}
+				window.cursor = shownMade ? LimeMouseCursor.CUSTOM : LimeMouseCursor.DEFAULT;
+			case MouseCursor.CUSTOM(_, _, _):
+				window.cursor = LimeMouseCursor.DEFAULT;
+			default:
+				window.cursor = toLimeCursor(value);
+		}
+	}
+
 	private static function toLimeCursor(value:MouseCursor):LimeMouseCursor
 	{
 		return switch (value != null ? value : MouseCursor.AUTO)

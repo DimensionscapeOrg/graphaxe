@@ -766,12 +766,12 @@ class GraphaxeApplication extends Application
 	{
 		cursorStale = false;
 		if (window == null || runtime == null) return;
-		window.cursor = Mouse.toLimeCursor(Mouse.resolveWindowCursor(runtime));
+		Mouse.show(Mouse.resolveWindowCursor(runtime), window);
 	}
 
 	private inline function resetCursor():Void
 	{
-		if (window != null) window.cursor = Mouse.toLimeCursor(Mouse.resolveWindowCursor(null));
+		if (window != null) Mouse.show(Mouse.resolveWindowCursor(null), window);
 	}
 
 	private static inline function normalizeMouseButton(button:Int):Int

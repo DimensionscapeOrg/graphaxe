@@ -2201,7 +2201,7 @@ class Window extends EventDispatcher
 		cursorValue = value != null ? value : MouseCursor.DEFAULT;
 		if (nativeWindow != null)
 		{
-			nativeWindow.cursor = Mouse.toLimeCursor(cursorValue);
+			Mouse.show(cursorValue, nativeWindow);
 		}
 		return cursorValue;
 	}

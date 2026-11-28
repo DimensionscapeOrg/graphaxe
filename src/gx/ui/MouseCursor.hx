@@ -5,10 +5,8 @@ import gx.display.BitmapData;
 /**
  * Canonical Graphaxe mouse cursor values.
  *
- * `CUSTOM` is part of the public API surface so callers can describe a bitmap-backed
- * cursor in Graphaxe terms. The current Lime backend used by this repo only exposes
- * the generic native `CUSTOM` cursor slot, so bitmap payload application remains a
- * backend concern for future work.
+ * `CUSTOM` is a picture: its pixels, and the point in it that clicks. Most platforms show one of up to 32 by 32 pixels
+ * as it is. Where there is no mouse, or the picture can't be had, the default cursor shows.
  */
 enum MouseCursor
 {

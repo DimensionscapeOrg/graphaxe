@@ -475,7 +475,7 @@ class GraphaxeView extends Sprite
 		#if lime
 		if (stage != null && stage.window != null && runtime != null)
 		{
-			stage.window.cursor = Mouse.toLimeCursor(Mouse.resolveWindowCursor(runtime));
+			Mouse.show(Mouse.resolveWindowCursor(runtime), stage.window);
 		}
 		#end
 	}
@@ -483,7 +483,7 @@ class GraphaxeView extends Sprite
 	private inline function resetCursor():Void
 	{
 		#if lime
-		if (stage != null && stage.window != null) stage.window.cursor = Mouse.toLimeCursor(Mouse.resolveWindowCursor(null));
+		if (stage != null && stage.window != null) Mouse.show(Mouse.resolveWindowCursor(null), stage.window);
 		#end
 	}
 
