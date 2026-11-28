@@ -8,6 +8,7 @@ import gx.errors.StateError;
 import gx.events.Event;
 import gx.events.FocusEvent;
 import gx.math.Rectangle;
+import gx.runtime.GraphaxeRuntime;
 
 /**
  * Base class for Graphaxe UI controls with measurement, validation, theming, and focus support.
@@ -32,6 +33,7 @@ class Control extends Sprite implements IFocusable
 	private var actualWidthValue:Float = 0.0;
 	private var appliedThemeValue:Theme = null;
 	private var automaticThemeValue:Bool = true;
+	private var drawnRuntime:GraphaxeRuntime = null;
 	private var boundsHelper:Rectangle = new Rectangle();
 	private var enabledValue:Bool = true;
 	private var explicitHeightValue:Null<Float> = null;
@@ -246,6 +248,12 @@ class Control extends Sprite implements IFocusable
 	private function onAddedToStage(_):Void
 	{
 		__refreshCurrentTheme();
+		// What a control draws with may belong to the window it was in.
+		if (drawnRuntime != runtime)
+		{
+			drawnRuntime = runtime;
+			invalid = true;
+		}
 		validate();
 	}
 

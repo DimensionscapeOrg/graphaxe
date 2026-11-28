@@ -385,6 +385,8 @@ private class ThemeTextureSkin extends Sprite implements IControlSkin
 	private var image:Image;
 	private var owner:Theme;
 	private var resolvedRevision:Int = -1;
+	// Each window's runtime has pictures of its own, which go with it, and a skin may be moved from one to another.
+	private var resolvedRuntime:GraphaxeRuntime = null;
 	private var resolvedScaleKey:Null<Int> = null;
 	private var scale9Grid:Rectangle;
 	private var sizeMode:ThemeTextureSkinSizeMode;
@@ -459,7 +461,7 @@ private class ThemeTextureSkin extends Sprite implements IControlSkin
 		var cache = owner.__getTextureCache();
 		var revision = owner.__getTextureCacheRevision();
 		var scaleKey = cache.getScaleKey(runtime);
-		if (resolvedRevision == revision && resolvedScaleKey == scaleKey && image != null)
+		if (resolvedRuntime == runtime && resolvedRevision == revision && resolvedScaleKey == scaleKey && image != null)
 		{
 			return;
 		}
@@ -482,6 +484,7 @@ private class ThemeTextureSkin extends Sprite implements IControlSkin
 			return;
 		}
 
+		resolvedRuntime = runtime;
 		resolvedRevision = revision;
 		resolvedScaleKey = scaleKey;
 		if (fallbackSkin != null)
@@ -519,6 +522,7 @@ private class ThemeTextureSkin extends Sprite implements IControlSkin
 
 	private function clearAtlasImage():Void
 	{
+		resolvedRuntime = null;
 		resolvedScaleKey = null;
 		if (image == null) return;
 		if (image.parent == this) removeChild(image);

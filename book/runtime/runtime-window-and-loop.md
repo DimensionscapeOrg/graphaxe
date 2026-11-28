@@ -127,6 +127,18 @@ The native relay sample in `samples/showcase/src/showcase/demo/NativeRelayDemo.h
 reference because it changes loop mode, VSync, fullscreen, borderless state, and scale mode live
 through `runtime.window`.
 
+## More Than One Window
+
+On a desktop, a project with `.define(Define.multiwindow(BuildCondition.unless(BuildToken.HTML5)))` can open more
+windows with `new Window(root, attributes)`. Each has a runtime and a stage of its own.
+
+You can move display objects from one window's stage to another's. Controls, text, and pictures made from pixels go with
+them. A `RenderTexture` doesn't: it belongs to the window it was made in, so draw it again after the move, when
+`ADDED_TO_STAGE` is dispatched.
+
+A window that closes disposes of what's in it, so take out anything you want to keep when it dispatches `Event.CLOSE`,
+which comes first. A window with `parkOnClose` set is only hidden.
+
 ## View Layout
 
 Graphaxe keeps three sizes separate on purpose:
