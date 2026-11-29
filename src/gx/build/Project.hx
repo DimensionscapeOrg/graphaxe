@@ -6,6 +6,7 @@ import gx.build.ProjectSpec.AssetCatalogSpec;
 import gx.build.ProjectSpec.AssetDecoderSource;
 import gx.build.ProjectSpec.AssetDecoderSpec;
 import gx.build.ProjectSpec.HaxeFlag;
+import gx.build.ProjectSpec.IconSize;
 import gx.build.ProjectSpec.LibrarySpec;
 import gx.build.ProjectSpec.NativeLibrarySpec;
 import gx.build.ProjectSpec.RawLimePassthrough;
@@ -138,6 +139,26 @@ class ProjectBuilder
 	public function icon(path:String):ProjectBuilder
 	{
 		spec.app.icon = path;
+		return this;
+	}
+
+	/**
+	 * Gives one size of the icon a picture of its own, used there in place of `icon` made larger or smaller. A picture
+	 * drawn for 16 or 24 pixels stays clear where a large one brought down to them blurs. Windows shows an icon at 16, 24,
+	 * 32, 40, 48, 64, 96 and 128 pixels and larger; a web page gives the browser one of 192, which it makes smaller itself.
+	 *
+	 * @param path The square picture, relative to the project.
+	 * @param size How many pixels across it is.
+	 * @param condition Optional build condition controlling where it is used.
+	 * @return This builder.
+	 */
+	public function iconSize(path:String, size:Int, ?condition:BuildCondition):ProjectBuilder
+	{
+		var icon = new IconSize();
+		icon.path = path;
+		icon.size = size;
+		icon.condition = condition;
+		spec.app.iconSizes.push(icon);
 		return this;
 	}
 

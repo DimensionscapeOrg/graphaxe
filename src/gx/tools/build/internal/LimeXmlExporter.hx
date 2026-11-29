@@ -34,6 +34,13 @@ class LimeXmlExporter
 		{
 			lines.push("\t" + emptyElement("icon", [attr("path", resolveExportPath(resolved, resolved.app.icon, projectFileDirectory))]));
 		}
+		for (icon in resolved.app.iconSizes)
+		{
+			lines.push("\t" + emptyElement("icon", withCondition([
+				attr("path", resolveExportPath(resolved, icon.path, projectFileDirectory)),
+				attr("size", Std.string(icon.size))
+			], icon.condition)));
+		}
 		lines.push("");
 		lines.push("\t" + emptyElement("window", [
 			attr("width", Std.string(resolved.window.width)),

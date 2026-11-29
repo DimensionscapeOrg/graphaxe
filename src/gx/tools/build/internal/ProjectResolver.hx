@@ -17,6 +17,7 @@ import gx.build.ProjectSpec.AssetRule;
 import gx.build.ProjectSpec.HaxeFlag;
 import gx.build.ProjectSpec.LibrarySpec;
 import gx.build.ProjectSpec.NativeLibrarySpec;
+import gx.build.ProjectSpec.IconSize;
 import gx.build.ProjectSpec.RawLimePassthrough;
 import gx.build.ProjectSpec.GraphaxeMainLoopSpec;
 import gx.build.ProjectSpec.GraphaxeRuntimeSpec;
@@ -204,6 +205,15 @@ class ProjectResolver
 		{
 			throw new BuildError("Missing app icon path `" + resolved.app.icon + "` in Graphaxe project config.");
 		}
+
+		for (icon in resolved.app.iconSizes)
+		{
+			if (icon.size <= 0) throw new BuildError("The icon `" + icon.path + "` needs a size above 0 in Graphaxe project config.");
+			if (icon.path == null || icon.path.length == 0 || !FileSystem.exists(PathTools.toAbsolute(resolved.cwd, icon.path)))
+			{
+				throw new BuildError("Missing icon path `" + icon.path + "` for size " + icon.size + " in Graphaxe project config.");
+			}
+		}
 	}
 
 	private static function rejectUnsafeRuntimeRoot(field:String, value:String):Void
@@ -343,6 +353,15 @@ class ProjectResolver
 		clone.version = app.version;
 		clone.company = app.company;
 		clone.icon = app.icon;
+		for (icon in app.iconSizes)
+		{
+			if (icon == null) continue;
+			var copy = new IconSize();
+			copy.path = icon.path;
+			copy.size = icon.size;
+			copy.condition = BuildCondition.clone(icon.condition);
+			clone.iconSizes.push(copy);
+		}
 		return clone;
 	}
 

@@ -13,6 +13,7 @@ import gx.build.ProjectSpec.AssetPictureSpec;
 import gx.build.ProjectSpec.AssetRule;
 import gx.build.ProjectSpec.AssetTextureSpec;
 import gx.build.ProjectSpec.HaxeFlag;
+import gx.build.ProjectSpec.IconSize;
 import gx.build.ProjectSpec.LibrarySpec;
 import gx.build.ProjectSpec.NativeLibrarySpec;
 import gx.build.ProjectSpec.RawLimePassthrough;
@@ -59,6 +60,14 @@ class ProjectCoercion
 		app.version = field(value, "version");
 		app.company = field(value, "company");
 		app.icon = field(value, "icon");
+		for (entry in asArray(field(value, "iconSizes")))
+		{
+			var icon = new IconSize();
+			icon.path = field(entry, "path");
+			icon.size = field(entry, "size", icon.size);
+			icon.condition = coerceCondition(field(entry, "condition"));
+			app.iconSizes.push(icon);
+		}
 		return app;
 	}
 

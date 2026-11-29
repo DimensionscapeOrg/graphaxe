@@ -74,7 +74,25 @@ class AppSpec
 	public var company:String = null;
 	public var icon:String = null;
 
+	/** Pictures drawn for one size of the icon, used there in place of `icon` made larger or smaller. */
+	public var iconSizes:Array<IconSize> = [];
+
 	/** Creates an empty application spec. */
+	public function new() {}
+}
+
+@:structInit
+/** A picture for one size of the application's icon. */
+class IconSize
+{
+	/** The square picture, which is `size` pixels across. */
+	public var path:String = null;
+	public var size:Int = 0;
+
+	/** Optional build condition controlling where the picture is used. */
+	public var condition:BuildCondition = null;
+
+	/** Creates an empty icon size. */
 	public function new() {}
 }
 
