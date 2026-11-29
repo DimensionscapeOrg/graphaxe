@@ -223,6 +223,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var dynamicVertexBufferOrphaned:Bool = false;
 	private var drawCallCount:Int = 0;
 	private var frameActive:Bool = false;
+	/** Whether the frame is the window's own, over a background that nothing shows through. */
+	private var frameIsOpaqueWindow:Bool = false;
 	private var frameStateStack:Array<FrameState> = [];
 	private var managedDrawStates:Array<ManagedDrawState> = [];
 	private var managedDrawDepth:Int = 0;
@@ -1304,6 +1306,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		pushRenderTarget(target, viewport, clearColor, clearAlpha, clear);
 		frameActive = true;
+		frameIsOpaqueWindow = target == null && clear && clearAlpha >= 1.0;
 	}
 
 	public inline function isFrameActive():Bool
@@ -2761,7 +2764,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	public function supportsOpaqueNormalAdditiveBatching():Bool
 	{
-		return false;
+		return frameActive && frameIsOpaqueWindow && frameStateStack.length == 1 && currentRenderTargetHandle == null && !currentMaskDrawMode;
 	}
 
 	public function drawFilteredQuad(transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode, texture:Texture, filter:FragmentFilter):Void

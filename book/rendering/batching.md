@@ -54,6 +54,11 @@ Things that draw themselves are counted too: `tile_map 25` is a [tile map](../di
 that took a draw for each chunk, layer and texture, because its mode isn't `SHARED`. The passes of filters and the shapes of
 masks aren't counted.
 
+One of them often costs nothing:
+
+- `BlendMode.ADD` in the window itself, when it is cleared to an opaque color. What glows then shares a draw with what
+  doesn't. In a render texture, or under a filter or antialiasing that needs one, it is still a draw of its own.
+
 This is why "put everything in one atlas" is not a complete performance strategy. It helps, but it
 does not solve every batch split.
 

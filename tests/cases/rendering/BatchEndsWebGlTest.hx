@@ -133,6 +133,51 @@ class BatchEndsWebGlTest extends Test {
 		expect("frame_end 1, texture_slot_capacity 1", [for (_ in 0...slots + 1) image(picture())]);
 	}
 
+	/** In the window, what glows shares a draw with what doesn't, and looks as it does drawn apart. */
+	public function testGlowsShareADrawInTheWindow():Void {
+		if (!drawable()) return;
+		var sheet = picture(), soft = PictureFixture.numbered(8, 6);
+		for (i in 0...soft.width * soft.height) soft.pixels.set(i * 4 + 3, i * 5);
+		var glow = soft.texture(), seed = 7;
+		pictures.push(glow);
+		var below = (n:Int) -> {
+			seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF;
+			return (seed >> 8) % n;
+		};
+		for (round in 0...40) {
+			var scene = new Sprite();
+			for (_ in 0...12) {
+				var made:DisplayObject = switch below(3) {
+					case 0: new Quad(4 + below(20), 4 + below(20), below(0xFFFFFF));
+					case 1: image(sheet);
+					case _: image(glow);
+				}
+				made.x = below(SIZE) - 4;
+				made.y = below(SIZE) - 4;
+				made.alpha = (1 + below(10)) / 10;
+				if (below(2) == 0) made.blendMode = BlendMode.ADD;
+				scene.addChild(made);
+			}
+			// Over a background that isn't opaque each is blended its own way
+			var apart = inWindow(scene, 0), draws = painter.stats.drawCalls;
+			Assert.equals(apart, inWindow(scene, 1), 'scene $round');
+			Assert.equals("frame_end 1", painter.stats.batchEnds.toString());
+			Assert.isTrue(draws > 1);
+			Assert.isTrue(~/[1-9]/.match(apart));
+			// So it is in a texture, where what is behind it can matter later
+			PictureFixture.drawn(painter, context, scene, SIZE, SIZE);
+			Assert.equals(draws, painter.stats.drawCalls);
+			scene.dispose();
+		}
+	}
+
+	function inWindow(scene:Sprite, clearAlpha:Float):String {
+		painter.renderToTarget(scene, context, null, SIZE, SIZE, new Matrix(), 1, 0, clearAlpha, true);
+		var bytes = new js.lib.Uint8Array(SIZE * SIZE * 4), native:js.html.webgl.WebGL2RenderingContext = cast GL.context;
+		native.readPixels(0, 0, SIZE, SIZE, js.html.webgl.GL.RGBA, js.html.webgl.GL.UNSIGNED_BYTE, bytes);
+		return [for (i in 0...SIZE * SIZE) bytes[i * 4] + " " + bytes[i * 4 + 1] + " " + bytes[i * 4 + 2]].join(",");
+	}
+
 	function expect(ends:String, objects:Array<DisplayObject>, ?pos:haxe.PosInfos):Void {
 		draw(objects);
 		Assert.equals(ends, painter.stats.batchEnds.toString(), null, pos);
