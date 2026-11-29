@@ -9923,7 +9923,13 @@ void main() {
 		if (enabled)
 		{
 			if (!previousEnabled) GL.enable(GL.SCISSOR_TEST);
-			if (!previousEnabled || geometryChanged) GL.scissor(x, y, resolvedWidth, resolvedHeight);
+			if (!previousEnabled || geometryChanged)
+			{
+				// Some drivers clip nothing at all by a box that is wholly left of the target or below it
+				var left = x > 0 ? x : 0, bottom = y > 0 ? y : 0;
+				var width = x + resolvedWidth - left, height = y + resolvedHeight - bottom;
+				GL.scissor(left, bottom, width > 0 ? width : 0, height > 0 ? height : 0);
+			}
 		}
 		else
 		{

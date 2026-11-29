@@ -54,8 +54,10 @@ Things that draw themselves are counted too: `tile_map 25` is a [tile map](../di
 that took a draw for each chunk, layer and texture, because its mode isn't `SHARED`. The passes of filters and the shapes of
 masks aren't counted.
 
-One of them often costs nothing:
+Two of them often cost nothing:
 
+- a clip rectangle, or a plain upright `Quad` as a mask, that cuts nothing off. A list that fits its box shares a draw with
+  what is round it, and one that has been scrolled doesn't.
 - `BlendMode.ADD` in the window itself, when it is cleared to an opaque color. What glows then shares a draw with what
   doesn't. In a render texture, or under a filter or antialiasing that needs one, it is still a draw of its own.
 
@@ -253,7 +255,7 @@ Graphaxe supports this directly through things like:
 ## Text And Solid UI Fills
 
 A control's box, the picture on it and the words over it are one draw, and so are all of those on a panel, in whatever
-order they're in. Clipping does split them, so clip only what can overflow.
+order they're in. Clipping splits them when it cuts something off.
 
 That's because all fonts, at all sizes, share the same pages of glyphs, and the first few of those are drawn as ordinary
 pictures are. An app with more than four of them, which is a great many sizes or a language of many letters, has its

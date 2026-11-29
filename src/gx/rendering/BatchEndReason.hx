@@ -37,7 +37,7 @@ enum abstract BatchEndReason(String) to String
 	var DRAW_TYPE_CHANGE = "draw_type_change";
 	/** Something seen in perspective came next. */
 	var PROJECTION = "projection";
-	/** A clip rectangle started or stopped. */
+	/** A clip rectangle that cuts something started or stopped. */
 	var CLIP_RECT = "clip_rect";
 	/** A mask started or stopped. */
 	var MASK_STATE = "mask_state";

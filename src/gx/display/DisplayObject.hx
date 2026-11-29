@@ -241,6 +241,8 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	/** Where it draws can't be told without drawing it. */
 	@:allow(gx.display) @:allow(gx.rendering.Painter)
 	private static inline final EXTENT_ANYWHERE:Int = 3;
+	/** Text moves its glyphs on to whole pixels as it's drawn, which is after it was measured. */
+	private static inline final EXTENT_SETTLES_BY:Float = 2.0;
 	/** An object that takes long to measure, and changed in this many frames, is left unmeasured. */
 	private static inline final EXTENT_SETTLING_FRAMES:Int = 30;
 	/** The frames drawn so far, by any runtime. */
@@ -1283,6 +1285,13 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 			// From its own space to its parent's
 			var matrix = transformationMatrix;
 			var left = _extentLeft, top = _extentTop, right = _extentRight, bottom = _extentBottom;
+			if (__observesRenderTransform)
+			{
+				left -= EXTENT_SETTLES_BY;
+				top -= EXTENT_SETTLES_BY;
+				right += EXTENT_SETTLES_BY;
+				bottom += EXTENT_SETTLES_BY;
+			}
 			var aLeft = matrix.a * left, aRight = matrix.a * right, cTop = matrix.c * top, cBottom = matrix.c * bottom;
 			var bLeft = matrix.b * left, bRight = matrix.b * right, dTop = matrix.d * top, dBottom = matrix.d * bottom;
 			_extentLeft = (aLeft < aRight ? aLeft : aRight) + (cTop < cBottom ? cTop : cBottom) + matrix.tx;

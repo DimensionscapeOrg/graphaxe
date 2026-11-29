@@ -687,6 +687,37 @@ class Painter
 		return outerDepth;
 	}
 
+	/** Whether nothing that can be seen is inside `clip`, in pixels of the target. */
+	private function cutsAll(clip:Rectangle):Bool
+	{
+		if (!skipsUnseen) return false;
+		// The whole pixels a renderer clips to
+		var left = Math.ffloor(clip.x), bottom = Math.fceil(clip.y + clip.height);
+		var right = left + Math.fceil(clip.width), top = bottom - Math.fceil(clip.height);
+		return right <= left || bottom <= top || right <= view.left || left >= view.right || bottom <= view.top || top >= view.bottom;
+	}
+
+	/**
+		Whether everything `object` draws where it can be seen is inside `clip`, in pixels of the target. Then it is drawn along
+		with what is around it: a clip ends the batch where it starts, and again where it stops.
+	**/
+	private function cutsNothing(clip:Rectangle, object:DisplayObject, parentTransform:Matrix, skipOwnTransform:Bool, projection:Projection3D):Bool
+	{
+		if (!skipsUnseen) return false;
+		// The whole pixels a renderer clips to
+		var left = Math.ffloor(clip.x), bottom = Math.fceil(clip.y + clip.height);
+		var right = left + Math.fceil(clip.width), top = bottom - Math.fceil(clip.height);
+		if (left <= Math.ffloor(view.left) && top <= Math.ffloor(view.top) && right >= Math.fceil(view.right) && bottom >= Math.fceil(view.bottom)) return true;
+
+		if (projection != null || skipOwnTransform || !object.__knowExtent()) return false;
+		if (object._extentState != DisplayObject.EXTENT_KNOWN) return false;
+		var x1 = object._extentLeft, y1 = object._extentTop, x2 = object._extentRight, y2 = object._extentBottom;
+		if (parentTransform == null) return x1 >= left && x2 <= right && y1 >= top && y2 <= bottom;
+		var a = parentTransform.a, b = parentTransform.b, c = parentTransform.c, d = parentTransform.d, tx = parentTransform.tx, ty = parentTransform.ty;
+		return (a < 0.0 ? a * x2 : a * x1) + (c < 0.0 ? c * y2 : c * y1) + tx >= left && (a < 0.0 ? a * x1 : a * x2) + (c < 0.0 ? c * y1 : c * y2) + tx <= right
+			&& (b < 0.0 ? b * x2 : b * x1) + (d < 0.0 ? d * y2 : d * y1) + ty >= top && (b < 0.0 ? b * x1 : b * x2) + (d < 0.0 ? d * y1 : d * y2) + ty <= bottom;
+	}
+
 	private inline function nextView():DrawView
 	{
 		if (++viewDepth == views.length) views.push(new DrawView());
@@ -910,14 +941,25 @@ class Painter
 		var outerView = viewDepth;
 		if (clipRect != null)
 		{
-			finishClipRectBarrier(context);
 			var clip = activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth));
-			context.pushClipRect(clip);
-			pushClippedView(clip);
+			if (cutsAll(clip))
+			{
+				stats.drawnObjects--;
+				stats.skippedObjects++;
+				return;
+			}
+			if (cutsNothing(clip, object, parentTransform, skipOwnTransform, activeProjection)) clipRect = null;
+			else
+			{
+				finishClipRectBarrier(context);
+				context.pushClipRect(clip);
+				pushClippedView(clip);
+			}
 		}
 
 		var mask = !flattened ? object.mask : null;
 		var rectangularMaskBounds = mask != null ? getRectangularMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds) : null;
+		if (rectangularMaskBounds != null && cutsNothing(rectangularMaskBounds, object, parentTransform, skipOwnTransform, activeProjection)) mask = null;
 		var useRectangularMask = rectangularMaskBounds != null;
 		var isolatedMaskBounds = !useRectangularMask && mask != null && context.canUseIsolatedMaskFastPath()
 			? getIsolatedMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds)
