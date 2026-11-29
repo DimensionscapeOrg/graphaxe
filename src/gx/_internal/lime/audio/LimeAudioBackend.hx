@@ -17,14 +17,16 @@ import gx.audio.AudioListener;
 import gx.audio.PlaybackOptions;
 import gx.audio._internal.AudioBackend;
 import gx.audio._internal.AudioClipData;
+import gx.audio._internal.AudioStreamHandle;
 import gx.audio._internal.AudioVoiceHandle;
 import gx.audio._internal.RecoverableAudioBackend;
+import gx.audio._internal.StreamingAudioBackend;
 import gx.errors.AssetError;
 #if (lime_cffi && lime_openal)
 import lime.media.openal.AL;
 #end
 
-class LimeAudioBackend implements AudioBackend implements RecoverableAudioBackend
+class LimeAudioBackend implements AudioBackend implements RecoverableAudioBackend implements StreamingAudioBackend
 {
 	public var listenerX(default, null):Float = 0.0;
 	public var listenerY(default, null):Float = 0.0;
@@ -71,6 +73,17 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 		handle.setSpatial(options.spatial, options.x, options.y, options.z, options.referenceDistance, options.rolloffFactor, options.maxDistance);
 		playSource(source);
 		return handle;
+	}
+
+	public function createStream(sampleRate:Int, channels:Int, capacity:Int):AudioStreamHandle
+	{
+		#if (js && html5)
+		return new WebAudioStreamHandle(sampleRate, channels, capacity);
+		#elseif (lime_cffi && lime_openal)
+		return new LimeAudioStreamHandle(sampleRate, channels, capacity);
+		#else
+		throw new gx.errors.StateError("Audio streams need OpenAL or Web Audio, and this build has neither.");
+		#end
 	}
 
 	public function readFrames(data:AudioClipData, startFrame:Int, frameCount:Int, out:haxe.ds.Vector<Float>):Int

@@ -3,7 +3,10 @@ package gx.audio;
 import haxe.MainLoop;
 import haxe.Timer;
 import gx.audio._internal.AudioBackend;
+import gx.audio._internal.AudioStreamHandle;
 import gx.audio._internal.RecoverableAudioBackend;
+import gx.audio._internal.StreamingAudioBackend;
+import gx.errors.StateError;
 import gx._internal.lime.audio.LimeAudioBackend;
 import gx._internal.lime.audio.LimeOpenALAudioTools;
 import gx.video.NativeVideo;
@@ -54,6 +57,8 @@ class AudioEngine
 	private static var recoveryInProgress:Bool = false;
 	private static var lastAutoRecoveryAt:Float = Math.NEGATIVE_INFINITY;
 	private var activeVoices:Array<AudioVoice> = [];
+	private var activeStreams:Array<AudioStream> = [];
+	@:allow(gx.audio.AudioStream)
 	private var disposed:Bool = false;
 	private var distanceModelValue:AudioDistanceModel = AudioDistanceModel.INVERSE_CLAMPED;
 	private var dopplerFactorValue:Float = 1.0;
@@ -98,6 +103,8 @@ class AudioEngine
 		while (pendingRecoveryEngines.remove(this)) {}
 		stopAll();
 		activeVoices = [];
+		for (stream in activeStreams.copy()) stream.dispose();
+		activeStreams = [];
 		var liveIndex = liveEngines.indexOf(this);
 		if (liveIndex >= 0) liveEngines.splice(liveIndex, 1);
 	}
@@ -172,6 +179,15 @@ class AudioEngine
 		return activeVoices.copy();
 	}
 
+	/**
+	 * The streams made on this engine and not yet disposed, playing or not. The array is a copy, so changing it changes
+	 * nothing.
+	 */
+	public function getStreams():Array<AudioStream>
+	{
+		return activeStreams.copy();
+	}
+
 	/** Plays a sound through the `soundEffects` group. */
 	public function playEffect(sound:Sound, ?options:PlaybackOptions):AudioVoice
 	{
@@ -184,12 +200,16 @@ class AudioEngine
 		return playInternal(sound, options, music);
 	}
 
-	/** Pauses all active voices, optionally filtered to a mixer group subtree. */
+	/** Pauses all active voices and playing streams, optionally filtered to a mixer group subtree. */
 	public function pauseAll(?group:AudioGroup):Void
 	{
 		for (voice in activeVoices)
 		{
 			if (group == null || isGroupDescendantOf(voice.group, group)) voice.pause();
+		}
+		for (stream in activeStreams.copy())
+		{
+			if (group == null || isGroupDescendantOf(stream.group, group)) stream.pause();
 		}
 	}
 
@@ -209,16 +229,20 @@ class AudioEngine
 		return playInternal(sound, options, null);
 	}
 
-	/** Resumes all paused voices, optionally filtered to a mixer group subtree. */
+	/** Resumes all paused voices and paused streams, optionally filtered to a mixer group subtree. */
 	public function resumeAll(?group:AudioGroup):Void
 	{
 		for (voice in activeVoices)
 		{
 			if (group == null || isGroupDescendantOf(voice.group, group)) voice.resume();
 		}
+		for (stream in activeStreams.copy())
+		{
+			if (group == null || isGroupDescendantOf(stream.group, group)) stream.__resumeIfPaused();
+		}
 	}
 
-	/** Stops all active voices, optionally filtered to a mixer group subtree. */
+	/** Stops all active voices and streams (a stream drops what it has queued), optionally filtered to a mixer group subtree. */
 	public function stopAll(?group:AudioGroup):Void
 	{
 		var index = activeVoices.length - 1;
@@ -227,6 +251,10 @@ class AudioEngine
 			var voice = activeVoices[index];
 			if (group == null || isGroupDescendantOf(voice.group, group)) voice.stop();
 			index--;
+		}
+		for (stream in activeStreams.copy())
+		{
+			if (group == null || isGroupDescendantOf(stream.group, group)) stream.stop();
 		}
 	}
 
@@ -399,6 +427,39 @@ class AudioEngine
 		{
 			if (isGroupDescendantOf(voice.group, group)) voice.__refreshHandle();
 		}
+		for (stream in activeStreams)
+		{
+			if (isGroupDescendantOf(stream.group, group)) stream.__refreshHandle();
+		}
+	}
+
+	@:allow(gx.audio.AudioStream)
+	private function __addStream(stream:AudioStream):Void
+	{
+		activeStreams.push(stream);
+	}
+
+	@:allow(gx.audio.AudioStream)
+	private function __removeStream(stream:AudioStream):Void
+	{
+		activeStreams.remove(stream);
+	}
+
+	/** A new backend stream, or null when the device would not give one (recovery is requested). */
+	@:allow(gx.audio.AudioStream)
+	private function __createStreamHandle(sampleRate:Int, channels:Int, capacity:Int):AudioStreamHandle
+	{
+		var streaming:StreamingAudioBackend = Std.isOfType(backend, StreamingAudioBackend) ? cast backend : null;
+		if (streaming == null) throw new StateError("This audio engine's backend cannot play streams.");
+		try
+		{
+			return streaming.createStream(sampleRate, channels, capacity);
+		}
+		catch (_:Dynamic)
+		{
+			requestAutoRecovery(this);
+			return null;
+		}
 	}
 
 	@:allow(gx.audio.AudioListener)
@@ -512,6 +573,10 @@ class AudioEngine
 		{
 			voice.__recoverAfterDeviceReset();
 		}
+		for (stream in activeStreams)
+		{
+			stream.__recoverAfterDeviceReset();
+		}
 	}
 
 	private function __prepareVoicesForDeviceRecovery():Void
@@ -519,6 +584,10 @@ class AudioEngine
 		for (voice in activeVoices)
 		{
 			voice.__prepareForDeviceReset();
+		}
+		for (stream in activeStreams)
+		{
+			stream.__prepareForDeviceReset();
 		}
 	}
 
