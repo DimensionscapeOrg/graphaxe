@@ -549,7 +549,7 @@ class BatchProcessor
 			flushParticleBatch(context);
 		}
 
-		var batchMaterial = material != null ? material : createBatchMaterialForTextureInfo(textureInfo, samplerState);
+		var batchMaterial = material != null ? sampledBy(material, samplerState) : createBatchMaterialForTextureInfo(textureInfo, samplerState);
 		if (batchMaterial == null)
 		{
 			endFor(BatchEndReason.MATERIAL);
@@ -1076,7 +1076,18 @@ class BatchProcessor
 						return canBatchMultiSamplerInfo(resolvedTextureInfo, context);
 
 					case TextureBatchMode.MULTI_ARRAY_SAMPLER:
-						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
+						if (!supportsAutomaticTextureBatching(currentMaterial, material))
+						{
+							lastTextureCompatibilityReason = BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED;
+							return false;
+						}
+						if (resolveTextureArrayLayer(currentTexture) >= 0
+							&& canUseMultiArrayInfoWithFamily(resolveTextureArrayFamily(currentTexture), resolvedTextureInfo, material, context))
+						{
+							switchSingleToMultiArraySamplerWithFamily(null);
+							return canBatchMultiArraySamplerInfo(resolvedTextureInfo, context);
+						}
+						lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return false;
 
 					default:
@@ -1125,7 +1136,12 @@ class BatchProcessor
 						return false;
 
 					case TextureBatchMode.MULTI_ARRAY_SAMPLER:
-						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
+						if (canUseMultiArrayInfoWithFamily(currentArrayFamily, resolvedTextureInfo, material, context))
+						{
+							promoteTextureArrayToMultiArraySampler();
+							return canBatchMultiArraySamplerInfo(resolvedTextureInfo, context);
+						}
+						lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return false;
 
 					default:
@@ -1308,6 +1324,24 @@ class BatchProcessor
 			&& currentLayer >= 0;
 	}
 
+	/** Whether a batch that draws from one array so far can take something that draws from several. */
+	private function canUseMultiArrayInfoWithFamily(family:TextureArrayFamily, textureInfo:BatchTextureInfo, incomingMaterial:Material, context:RenderContext):Bool
+	{
+		if (family == null || textureInfo.arrayFamilies == null || context == null || !context.supportsTextureArrays()) return false;
+		if (!supportsHybridArrayBatching(currentMaterial, incomingMaterial)) return false;
+		var families = textureInfo.arrayFamilies, required = 1;
+		for (index in 0...families.length)
+		{
+			var other = families[index];
+			if (other == family)
+			{
+				if (!sampledAlike(currentMaterial.samplerState, joiningSampler, null)) return false;
+			}
+			else if (other != null && families.indexOf(other) == index) required++;
+		}
+		return required >= 2 && required <= getAvailableTextureSlots(currentMaterial, incomingMaterial, context);
+	}
+
 	private function switchSingleToMultiSampler(nextTexture:Texture):Void
 	{
 		currentBatchMode = TextureBatchMode.MULTI_SAMPLER;
@@ -1437,8 +1471,17 @@ class BatchProcessor
 
 	private inline function canPromoteTextureArrayToMultiArray(texture:Texture, context:RenderContext):Bool
 	{
-		if (currentBatchMode != TextureBatchMode.TEXTURE_ARRAY) return false;
-		return canUseMultiArraySampler(currentTexture, texture, currentMaterial, currentMaterial, context);
+		// A batch that began with geometry that was ready has an array, and no first texture
+		var family = resolveTextureArrayFamily(texture);
+		return currentBatchMode == TextureBatchMode.TEXTURE_ARRAY
+			&& currentArrayFamily != null
+			&& family != null
+			&& family != currentArrayFamily
+			&& resolveTextureArrayLayer(texture) >= 0
+			&& supportsHybridArrayBatching(currentMaterial, currentMaterial)
+			&& context != null
+			&& context.supportsTextureArrays()
+			&& getAvailableTextureSlots(currentMaterial, currentMaterial, context) >= 2;
 	}
 
 	private inline function canBatchTextureArrayInfo(textureInfo:BatchTextureInfo, context:RenderContext):Bool
@@ -1588,6 +1631,15 @@ class BatchProcessor
 			material.samplerState.copyFrom(samplerState);
 		}
 		return material;
+	}
+
+	/** `material`, or a copy of it if `samplerState` has its textures sampled in another way than its own. */
+	private static function sampledBy(material:Material, samplerState:SamplerState):Material
+	{
+		if (samplerState == null || samplerState.equals(material.samplerState)) return material;
+		var copy = material.clone();
+		copy.samplerState.copyFrom(samplerState);
+		return copy;
 	}
 
 	private inline function createBatchMaterialForTextureInfo(textureInfo:BatchTextureInfo, samplerState:SamplerState):Material

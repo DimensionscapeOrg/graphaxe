@@ -133,6 +133,75 @@ class BatchEndsWebGlTest extends Test {
 		expect("frame_end 1, texture_slot_capacity 1", [for (_ in 0...slots + 1) image(picture())]);
 	}
 
+	/** What has pictures from several arrays joins what has them from one, and looks as it does without arrays. */
+	public function testWhatHasSeveralArraysJoinsWhatHasOne():Void {
+		if (!drawable()) return;
+		if (!context.supportsTextureArrays()) {
+			Assert.pass();
+			return;
+		}
+		var plain = [for (i in 0...7) PictureFixture.numbered(8, 6, null, i).texture()], inArrays = [for (i in 0...7) PictureFixture.numbered(8, 6, null, i).texture()];
+		var families = [for (i in 0...3) new TextureArrayFamily("of several " + i)];
+		for (i in 0...7) families[i % 3].addTexture(inArrays[i]);
+		var orders = [
+			[[0], [3, 1]], [[0], [1, 2]], [[0], [3], [6, 1]], [[0], [3], [1, 2, 0]], [[0, 3], [4, 6]], [[1], [0, 2], [5]], [[0, 1], [3], [5, 4]], [[2], [5], [0, 3]], [[0, 1, 2], [3], [4, 5]],
+			[[0, 3], [1]], [[0, 3], [1], [5]], [[1, 4], [0, 3]], [[0, 3], [1, 4], [2]]
+		];
+		for (order in orders) {
+			var make = (textures:Array<Texture>) -> [for (at in 0...order.length) {
+				var group = order[at], batch = new MeshBatch();
+				for (i in 0...group.length) {
+					var one = image(textures[group[i]]);
+					one.x = at * 12 + i * 5;
+					one.y = at * 5 + i * 7;
+					batch.addMesh(one, one.transformationMatrix);
+					one.dispose();
+				}
+				(batch : DisplayObject);
+			}];
+			var drawn = (textures:Array<Texture>) -> {
+				var scene = new Sprite();
+				for (object in make(textures)) scene.addChild(object);
+				var got = PictureFixture.drawn(painter, context, scene, SIZE, SIZE);
+				scene.dispose();
+				got;
+			};
+			var expected = drawn(plain);
+			Assert.isTrue(expected == drawn(inArrays), 'Order $order looks different');
+			Assert.equals("frame_end 1", painter.stats.batchEnds.toString(), 'Order $order');
+		}
+		// Plain quads are drawn with a white pixel, which can be in an array too
+		var white = new TextureArrayFamily("white"), among = (textures:Array<Texture>) -> {
+			var boxes = new Sprite();
+			for (i in 0...4) {
+				var one = image(textures[i]), box = quad();
+				one.x = i * 9;
+				box.x = i * 9 + 4;
+				box.y = 3;
+				boxes.addChild(one);
+				boxes.addChild(box);
+			}
+			var got = PictureFixture.drawn(painter, context, boxes, SIZE, SIZE);
+			boxes.dispose();
+			got;
+		};
+		var expected = among(plain);
+		Assert.isTrue(expected == among(inArrays));
+		Assert.equals(8, painter.stats.batchEnds.total);
+		white.addTexture(Texture.sharedWhitePixel());
+		Assert.isTrue(expected == among(inArrays));
+		Assert.equals("frame_end 1", painter.stats.batchEnds.toString());
+		white.dispose();
+		Assert.isTrue(expected == among(plain));
+		Assert.equals("frame_end 1", painter.stats.batchEnds.toString());
+
+		// The same picture sampled another way can't
+		var smooth = new MeshBatch();
+		for (i in [3, 1]) smooth.addMesh(image(inArrays[i], TextureSmoothing.BILINEAR));
+		expect("frame_end 1, texture_array_family 1", [image(inArrays[0]), image(inArrays[3]), smooth]);
+		for (texture in plain.concat(inArrays)) texture.dispose();
+	}
+
 	/** In the window, what glows shares a draw with what doesn't, and looks as it does drawn apart. */
 	public function testGlowsShareADrawInTheWindow():Void {
 		if (!drawable()) return;

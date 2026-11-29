@@ -211,8 +211,10 @@ That gives strong batching without making gameplay code think about page managem
 Texture arrays are the explicit path for same-sized textures that should batch together without
 being repacked into one atlas page.
 
-A texture array and an ordinary texture can't share a draw. Set `TextureArrayFamily.minimumLayers` for a family
-that should only be an array once it has that many textures, and share draws with ordinary ones until then.
+A draw takes several arrays, as many as it takes textures. A texture array and an ordinary texture can't share a draw: put
+what is drawn among the pictures of an array in arrays too, a loose texture in one of its own. Set
+`TextureArrayFamily.minimumLayers` for a family that should only be an array once it has that many textures, and share draws
+with ordinary ones until then.
 
 Compatible array members keep using their array even when a batch contains only one page. A blend
 boundary or a disappearing neighbor must not cause that page to be uploaded again as a standalone
