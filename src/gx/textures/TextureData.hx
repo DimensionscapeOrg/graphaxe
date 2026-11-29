@@ -352,6 +352,44 @@ class TextureData
 		__invalidateArrayFamilyContexts();
 	}
 
+	/**
+	 * Tells the renderers that `pixels` changed in place, so the texture is sent to the GPU again before it is next drawn.
+	 *
+	 * `Texture.fromPixels` keeps the `Bytes` it is given rather than copying them. Code that owns those bytes and
+	 * redraws into them, a software renderer, a video decoder or an emulator writing each frame, calls this after
+	 * writing. With `region`, only that rectangle is uploaded; without it, the whole texture is.
+	 *
+	 * @param region Changed area in pixels, or `null` for the whole texture.
+	 * @throws StateError If the texture has no CPU pixels to upload (compressed, a render target, GPU-only or disposed).
+	 * @throws ArgumentError If `region` is empty or reaches outside the texture.
+	 */
+	public function markPixelsChanged(?region:Rectangle):Void
+	{
+		requireCpuPixels("markPixelsChanged");
+		__markContentUpdated(region);
+	}
+
+	/**
+	 * Copies `bytes` into the rectangle at (`x`, `y`) of `pixels`; only that rectangle is uploaded before the texture
+	 * is next drawn.
+	 *
+	 * @param bytes RGBA pixels for the rectangle, row by row: `width * height * 4` bytes, in this texture's alpha mode.
+	 * @throws StateError If the texture has no CPU pixels to write (compressed, a render target, GPU-only or disposed).
+	 * @throws ArgumentError If the rectangle is empty or reaches outside the texture, or `bytes` is the wrong length.
+	 */
+	public function writePixels(x:Int, y:Int, width:Int, height:Int, bytes:Bytes):Void
+	{
+		requireCpuPixels("writePixels");
+		__updatePixelRegion(x, y, width, height, bytes);
+	}
+
+	private function requireCpuPixels(method:String):Void
+	{
+		if (disposed || pixels == null || uploadOnly || isCompressed() || isRenderTarget())
+			throw new gx.errors.StateError(method + " needs a texture with CPU RGBA pixels; this one is "
+				+ (disposed ? "disposed" : isRenderTarget() ? "a render target" : isCompressed() ? "compressed" : "GPU-only") + ".");
+	}
+
 	@:allow(gx.textures.DynamicTextureAtlas)
 	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
 	@:dox(hide)
