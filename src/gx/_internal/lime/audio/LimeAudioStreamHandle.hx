@@ -50,6 +50,7 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 	public function push(samples:Bytes, frames:Int, byteOffset:Int):Int
 	{
 		if (source == null) return 0;
+		settle();
 		recycle();
 		var room = capacity - pending;
 		if (room <= 0) return 0;
@@ -68,6 +69,7 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 	public function queuedFrames():Int
 	{
 		if (source == null) return 0;
+		settle();
 		recycle();
 		if (pending == 0) return 0;
 		var state:Int = AL.getSourcei(source, AL.SOURCE_STATE);
@@ -79,7 +81,11 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 
 	public function underruns():Int
 	{
-		if (source != null && playing) startIfReady();
+		if (source != null)
+		{
+			settle();
+			if (playing) startIfReady();
+		}
 		return underrunCount;
 	}
 
@@ -103,7 +109,7 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 		started = false;
 		if (source == null) return;
 		AL.sourceStop(source);
-		recycle();
+		recycle(true);
 	}
 
 	public function setPan(value:Float):Void
@@ -118,7 +124,7 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 		if (source == null) return;
 		// Stopping marks every queued buffer played, so recycle unqueues them all before the source goes.
 		AL.sourceStop(source);
-		recycle();
+		recycle(true);
 		AL.deleteSource(source);
 		source = null;
 		for (buffer in free) AL.deleteBuffer(buffer);
@@ -127,18 +133,27 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 		pending = 0;
 	}
 
+	/**
+	 * If the source ran dry and stopped since it was started: counts it, takes back the buffers it played (all of
+	 * them, since nothing has been queued since it stopped), and waits for the threshold again. Runs before anything
+	 * is queued, so a buffer queued to restart it is never among those taken back.
+	 */
+	private function settle():Void
+	{
+		if (!started) return;
+		var state:Int = AL.getSourcei(source, AL.SOURCE_STATE);
+		if (state != AL.STOPPED) return;
+		underrunCount++;
+		started = false;
+		recycle(true);
+	}
+
 	/** Starts (or restarts after running dry) once enough is queued. */
 	private function startIfReady():Void
 	{
+		settle();
 		var state:Int = AL.getSourcei(source, AL.SOURCE_STATE);
 		if (state == AL.PLAYING) return;
-		if (state == AL.STOPPED && started)
-		{
-			// The source played everything it had: count it, and wait for the threshold again.
-			underrunCount++;
-			started = false;
-			recycle();
-		}
 		if (state == AL.PAUSED || pending >= startThresholdValue || pending >= capacity)
 		{
 			if (pending == 0) return;
@@ -147,9 +162,17 @@ class LimeAudioStreamHandle implements AudioStreamHandle
 		}
 	}
 
-	/** Takes back the buffers OpenAL has finished with. */
-	private function recycle():Void
+	/**
+	 * Takes back the buffers OpenAL has finished with.
+	 *
+	 * Only while the source has been started: a stopped source reports every queued buffer as processed, even those
+	 * queued after it stopped and not yet heard. After running dry, the buffers queued to restart it must stay
+	 * queued until it plays again, or each is taken back as soon as it is queued and the stream never restarts.
+	 * `all` takes everything back regardless, for stop and dispose.
+	 */
+	private function recycle(all:Bool = false):Void
 	{
+		if (!started && !all) return;
 		var processed:Int = AL.getSourcei(source, AL.BUFFERS_PROCESSED);
 		while (processed > 0)
 		{
