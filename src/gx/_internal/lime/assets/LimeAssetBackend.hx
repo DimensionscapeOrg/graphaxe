@@ -198,7 +198,12 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 			}
 		}).onError(function(error:Dynamic)
 		{
+			// Lime's HTTPRequest is a bare class when documentation is built, without the type its errors come in
+			#if doc_gen
+			var why:Dynamic = error;
+			#else
 			var why:Dynamic = Std.isOfType(error, lime.net.HTTPRequest._HTTPRequestErrorResponse) ? (cast error : lime.net.HTTPRequest._HTTPRequestErrorResponse<Dynamic>).error : error;
+			#end
 			var said = why == null ? "" : Std.string(why);
 			onError(new AssetError("Could not load `" + path + "` from `" + resolvedPath + "`" + (said == "" ? ": it isn't a picture." : ": " + said)));
 		});
