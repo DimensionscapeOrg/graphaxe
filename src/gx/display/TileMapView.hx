@@ -6,6 +6,7 @@ import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Point;
 import gx.math.Rectangle;
+import gx.rendering.BatchEndReason;
 import gx.rendering.BatchProcessor;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
@@ -323,8 +324,10 @@ class TileMapView extends DisplayObject
 			return;
 		}
 
-		if (processor != null) processor.finish(context);
+		if (processor != null) processor.finish(context, BatchEndReason.TILE_MAP);
+		var drawn = context.getDrawCallCount();
 		visibleAnimatedChunksLastRender = source.__renderView(context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
+		if (processor != null) processor.ends.add(BatchEndReason.TILE_MAP, context.getDrawCallCount() - drawn);
 	}
 
 	@:dox(hide)

@@ -17,6 +17,8 @@ class RenderStats
 	public var drawnObjects:Int = 0;
 	/** Display objects left out, with all that was in them, for being off the screen or clipped away. */
 	public var skippedObjects:Int = 0;
+	/** Why each draw of the frame was a draw of its own, which is what to look at when there are more draw calls than there should be. */
+	public final batchEnds = new BatchEnds();
 	/** Lower-level renderer phase metrics for the frame. */
 	public var rendererMetrics(default, null):RenderPhaseMetrics;
 	/** Number of texture uploads performed during the frame. */
@@ -42,6 +44,7 @@ class RenderStats
 		quads = 0;
 		drawnObjects = 0;
 		skippedObjects = 0;
+		batchEnds.reset();
 		rendererMetrics.reset();
 		textureUploads = 0;
 		#if telemetry
@@ -56,6 +59,7 @@ class RenderStats
 		quads += other.quads;
 		drawnObjects += other.drawnObjects;
 		skippedObjects += other.skippedObjects;
+		batchEnds.addFrom(other.batchEnds);
 		textureUploads += other.textureUploads;
 		rendererMetrics.addFrom(other.rendererMetrics);
 		#if telemetry

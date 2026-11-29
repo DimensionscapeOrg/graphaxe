@@ -42,6 +42,18 @@ Batches commonly split when draw calls differ in:
 - render target
 - explicit cache or flatten boundaries
 
+Every frame counts which of these it was for each draw, in every build:
+
+```haxe
+trace(runtime.getBatchEnds()); // clip_rect 6, blend_mode 2, frame_end 1
+```
+
+`BatchEndReason` says what each one means, and what to do about it. The first in the list is the one to look at.
+
+Things that draw themselves are counted too: `tile_map 25` is a [tile map](../display/tilemaps-and-tilesets.md#render-modes)
+that took a draw for each chunk, layer and texture, because its mode isn't `SHARED`. The passes of filters and the shapes of
+masks aren't counted.
+
 This is why "put everything in one atlas" is not a complete performance strategy. It helps, but it
 does not solve every batch split.
 

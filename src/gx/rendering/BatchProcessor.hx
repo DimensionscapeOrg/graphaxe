@@ -162,7 +162,11 @@ class BatchProcessor
 	/** How what is joining the batch is sampled. */
 	private var joiningSampler:SamplerState;
 	private var currentVertexFormat:VertexDataFormat = VertexDataFormat.STANDARD;
-	private var lastTextureCompatibilityReason:String = null;
+	private var lastTextureCompatibilityReason:BatchEndReason = null;
+	/** How many batches were sent, and why each was, since {@link beginFrameMetrics}. */
+	public final ends = new BatchEnds();
+	/** Why the next batch to be sent is. */
+	private var endReason:BatchEndReason = BatchEndReason.FRAME_END;
 	private var multiBatchPrioritySplitCount:Int = 0;
 	private var particleInstanceCount:Int = 0;
 	private var particleInstances:Float32Array;
@@ -191,6 +195,7 @@ class BatchProcessor
 
 	public inline function beginFrameMetrics():Void
 	{
+		ends.reset();
 		multiBatchPrioritySplitCount = 0;
 	}
 
@@ -235,7 +240,8 @@ class BatchProcessor
 		telemetryHooks.commitParticleBatch(currentParticleBatchMode, currentParticleBlendMode, particleInstanceCount, currentParticleMaterial,
 			currentParticleArrayFamily, currentParticleTexture, currentParticleTextures, textureSlotCapacity);
 	}
-	private inline function telemetryRecordPendingSingleFastDraw(pendingSingleMesh:Mesh):Void telemetryHooks.recordPendingSingleFastDraw(pendingSingleMesh);
+	private inline function telemetryRecordPendingSingleFastDraw(pendingSingleMesh:Mesh, reason:String):Void
+		telemetryHooks.recordPendingSingleFastDraw(pendingSingleMesh, reason);
 	private inline function telemetryClearPendingSingleSource():Void telemetryHooks.clearPendingSingleSource();
 	private inline function telemetryCapturePendingSingleSource():Void telemetryHooks.capturePendingSingleSource();
 	private inline function telemetryNotePendingSingleContribution(mesh:Mesh):Void telemetryHooks.notePendingSingleContribution(mesh);
@@ -254,7 +260,7 @@ class BatchProcessor
 	private static inline function telemetryCommitParticleBatch(currentParticleBatchMode:TextureBatchMode, currentParticleBlendMode:BlendMode,
 			particleInstanceCount:Int, currentParticleMaterial:Material, currentParticleArrayFamily:TextureArrayFamily, currentParticleTexture:Texture,
 			currentParticleTextures:Array<Texture>, textureSlotCapacity:Int):Void {}
-	private static inline function telemetryRecordPendingSingleFastDraw(pendingSingleMesh:Mesh):Void {}
+	private static inline function telemetryRecordPendingSingleFastDraw(pendingSingleMesh:Mesh, reason:String):Void {}
 	private static inline function telemetryClearPendingSingleSource():Void {}
 	private static inline function telemetryCapturePendingSingleSource():Void {}
 	private static inline function telemetryNotePendingSingleContribution(mesh:Mesh):Void {}
@@ -275,6 +281,7 @@ class BatchProcessor
 			{
 				if (pendingSingleMesh != null)
 				{
+					endFor(BatchEndReason.PARTICLE_BATCH);
 					flushPendingSingle(context);
 				}
 
@@ -296,13 +303,13 @@ class BatchProcessor
 
 		if (particleInstanceCount > 0)
 		{
-			telemetryNoteParticleSplit("draw_type_change");
+			endFor(BatchEndReason.DRAW_TYPE_CHANGE);
 			flushParticleBatch(context);
 		}
 
 		if (pendingSingleMesh != null)
 		{
-			if (canBatchPending(mesh, transform, null, context) && pendingSingleMesh.numVertices + mesh.numVertices <= MAX_INDEXABLE_VERTICES)
+			if (pendingHasRoomFor(mesh.numVertices) && canBatchPending(mesh, transform, null, context))
 			{
 				realizePendingSingleToBatch(context);
 			}
@@ -321,17 +328,17 @@ class BatchProcessor
 		var meshUsesCanonicalQuadIndices = isCanonicalQuad(mesh);
 		if (batchVertexCount > 0)
 		{
-			var flushReason:String = null;
-			if (currentBlendMode != resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) flushReason = "blend_mode";
-			else if (!canShareMaterial(currentMaterial, mesh.material)) flushReason = "material";
-			else if (batchUsesSamplingData != supportsSourceSampling(mesh.material, context)) flushReason = "sampling_contract";
-			else if (!hasCompatibleMaterialScale(mesh, transform, null)) flushReason = "material_scale";
-			else if (wouldOverflowVertexRange(mesh.numVertices)) flushReason = "vertex_capacity";
-			else if (!prepareTextureModeFor(mesh, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : "texture_compatibility";
+			var flushReason:BatchEndReason = null;
+			if (currentBlendMode != resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) flushReason = BatchEndReason.BLEND_MODE;
+			else if (!canShareMaterial(currentMaterial, mesh.material)) flushReason = BatchEndReason.MATERIAL;
+			else if (batchUsesSamplingData != supportsSourceSampling(mesh.material, context)) flushReason = BatchEndReason.SAMPLING_CONTRACT;
+			else if (!hasCompatibleMaterialScale(mesh, transform, null)) flushReason = BatchEndReason.MATERIAL_SCALE;
+			else if (wouldOverflowVertexRange(mesh.numVertices)) flushReason = BatchEndReason.VERTEX_CAPACITY;
+			else if (!prepareTextureModeFor(mesh, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : BatchEndReason.TEXTURE_COMPATIBILITY;
 
 			if (flushReason != null)
 			{
-				telemetryNoteBufferedSplit(flushReason);
+				endFor(flushReason);
 				flush(context);
 			}
 			else joinBatch(mesh.material, mesh.material.texture != null);
@@ -385,7 +392,7 @@ class BatchProcessor
 
 		if (particleInstanceCount > 0)
 		{
-			telemetryNoteParticleSplit("draw_type_change");
+			endFor(BatchEndReason.DRAW_TYPE_CHANGE);
 			flushParticleBatch(context);
 		}
 
@@ -398,7 +405,7 @@ class BatchProcessor
 
 		if (pendingSingleMesh != null)
 		{
-			if (canBatchPendingTexture(texture, quadMaterial, batchBlendMode, context) && pendingSingleMesh.numVertices + 4 <= MAX_INDEXABLE_VERTICES)
+			if (pendingHasRoomFor(4) && canBatchPendingTexture(texture, quadMaterial, batchBlendMode, context))
 			{
 				realizePendingSingleToBatch(context);
 			}
@@ -410,15 +417,15 @@ class BatchProcessor
 
 		if (batchVertexCount > 0)
 		{
-			var flushReason:String = null;
-			if (currentBlendMode != batchBlendMode) flushReason = "blend_mode";
-			else if (!canShareMaterial(currentMaterial, quadMaterial)) flushReason = "material";
-			else if (wouldOverflowVertexRange(4)) flushReason = "vertex_capacity";
-			else if (!prepareTextureModeForTexture(texture, quadMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : "texture_compatibility";
+			var flushReason:BatchEndReason = null;
+			if (currentBlendMode != batchBlendMode) flushReason = BatchEndReason.BLEND_MODE;
+			else if (!canShareMaterial(currentMaterial, quadMaterial)) flushReason = BatchEndReason.MATERIAL;
+			else if (wouldOverflowVertexRange(4)) flushReason = BatchEndReason.VERTEX_CAPACITY;
+			else if (!prepareTextureModeForTexture(texture, quadMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : BatchEndReason.TEXTURE_COMPATIBILITY;
 
 			if (flushReason != null)
 			{
-				telemetryNoteBufferedSplit(flushReason);
+				endFor(flushReason);
 				flush(context);
 			}
 			else joinBatch(quadMaterial, quadMaterial.texture != null);
@@ -459,7 +466,7 @@ class BatchProcessor
 
 		if (particleInstanceCount > 0)
 		{
-			telemetryNoteParticleSplit("draw_type_change");
+			endFor(BatchEndReason.DRAW_TYPE_CHANGE);
 			flushParticleBatch(context);
 		}
 
@@ -472,20 +479,21 @@ class BatchProcessor
 
 		if (pendingSingleMesh != null)
 		{
+			endFor(BatchEndReason.PROJECTION);
 			flushPendingSingle(context);
 		}
 
 		if (batchVertexCount > 0)
 		{
-			var flushReason:String = null;
-			if (currentBlendMode != batchBlendMode) flushReason = "blend_mode";
-			else if (!canShareMaterial(currentMaterial, quadMaterial)) flushReason = "material";
-			else if (wouldOverflowVertexRange(4)) flushReason = "vertex_capacity";
-			else if (!prepareTextureModeForTexture(texture, quadMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : "texture_compatibility";
+			var flushReason:BatchEndReason = null;
+			if (currentBlendMode != batchBlendMode) flushReason = BatchEndReason.BLEND_MODE;
+			else if (!canShareMaterial(currentMaterial, quadMaterial)) flushReason = BatchEndReason.MATERIAL;
+			else if (wouldOverflowVertexRange(4)) flushReason = BatchEndReason.VERTEX_CAPACITY;
+			else if (!prepareTextureModeForTexture(texture, quadMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : BatchEndReason.TEXTURE_COMPATIBILITY;
 
 			if (flushReason != null)
 			{
-				telemetryNoteBufferedSplit(flushReason);
+				endFor(flushReason);
 				flush(context);
 			}
 			else joinBatch(quadMaterial, quadMaterial.texture != null);
@@ -537,13 +545,14 @@ class BatchProcessor
 
 		if (particleInstanceCount > 0)
 		{
-			telemetryNoteParticleSplit("draw_type_change");
+			endFor(BatchEndReason.DRAW_TYPE_CHANGE);
 			flushParticleBatch(context);
 		}
 
 		var batchMaterial = material != null ? material : createBatchMaterialForTextureInfo(textureInfo, samplerState);
 		if (batchMaterial == null)
 		{
+			endFor(BatchEndReason.MATERIAL);
 			flushPendingSingle(context);
 			return;
 		}
@@ -557,8 +566,8 @@ class BatchProcessor
 
 		if (pendingSingleMesh != null)
 		{
-			if (textureInfo.mode == TextureBatchMode.SINGLE && canBatchPendingTexture(placedTexture, batchMaterial, blendMode, context)
-				&& pendingSingleMesh.numVertices + vertexCount <= MAX_INDEXABLE_VERTICES)
+			if ((textureInfo.mode == TextureBatchMode.SINGLE || endsFor(BatchEndReason.BATCH_MODE)) && pendingHasRoomFor(vertexCount)
+				&& canBatchPendingTexture(placedTexture, batchMaterial, blendMode, context))
 			{
 				realizePendingSingleToBatch(context);
 			}
@@ -570,17 +579,17 @@ class BatchProcessor
 
 		if (batchVertexCount > 0)
 		{
-			var flushReason:String = null;
-			if (currentBlendMode != blendMode) flushReason = "blend_mode";
-			else if (!canShareMaterial(currentMaterial, batchMaterial)) flushReason = "material";
-			else if (batchUsesSamplingData != (textureInfo.mode == TextureBatchMode.SINGLE && supportsSourceSampling(batchMaterial, context))) flushReason = "sampling_contract";
-			else if (!hasCompatibleMaterialScaleValue(batchMaterial, materialScale)) flushReason = "material_scale";
-			else if (wouldOverflowVertexRange(vertexCount)) flushReason = "vertex_capacity";
-			else if (!prepareTextureModeForTextureInfo(textureInfo, batchMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : "texture_compatibility";
+			var flushReason:BatchEndReason = null;
+			if (currentBlendMode != blendMode) flushReason = BatchEndReason.BLEND_MODE;
+			else if (!canShareMaterial(currentMaterial, batchMaterial)) flushReason = BatchEndReason.MATERIAL;
+			else if (batchUsesSamplingData != (textureInfo.mode == TextureBatchMode.SINGLE && supportsSourceSampling(batchMaterial, context))) flushReason = BatchEndReason.SAMPLING_CONTRACT;
+			else if (!hasCompatibleMaterialScaleValue(batchMaterial, materialScale)) flushReason = BatchEndReason.MATERIAL_SCALE;
+			else if (wouldOverflowVertexRange(vertexCount)) flushReason = BatchEndReason.VERTEX_CAPACITY;
+			else if (!prepareTextureModeForTextureInfo(textureInfo, batchMaterial, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : BatchEndReason.TEXTURE_COMPATIBILITY;
 
 			if (flushReason != null)
 			{
-				telemetryNoteBufferedSplit(flushReason);
+				endFor(flushReason);
 				flush(context);
 			}
 			else joinBatch(batchMaterial, true);
@@ -708,7 +717,7 @@ class BatchProcessor
 		joiningSampler = mesh.material != null ? mesh.material.samplerState : null;
 		if (particleInstanceCount > 0)
 		{
-			telemetryNoteParticleSplit("draw_type_change");
+			endFor(BatchEndReason.DRAW_TYPE_CHANGE);
 			flushParticleBatch(context);
 		}
 
@@ -721,22 +730,23 @@ class BatchProcessor
 
 		if (pendingSingleMesh != null)
 		{
+			endFor(BatchEndReason.PROJECTION);
 			flushPendingSingle(context);
 		}
 
 		if (batchVertexCount > 0)
 		{
-			var flushReason:String = null;
-			if (currentBlendMode != resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) flushReason = "blend_mode";
-			else if (!canShareMaterial(currentMaterial, mesh.material)) flushReason = "material";
-			else if (batchUsesSamplingData != supportsSourceSampling(mesh.material, context)) flushReason = "sampling_contract";
-			else if (!hasCompatibleMaterialScale(mesh, transform, projection)) flushReason = "material_scale";
-			else if (wouldOverflowVertexRange(mesh.numVertices)) flushReason = "vertex_capacity";
-			else if (!prepareTextureModeFor(mesh, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : "texture_compatibility";
+			var flushReason:BatchEndReason = null;
+			if (currentBlendMode != resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) flushReason = BatchEndReason.BLEND_MODE;
+			else if (!canShareMaterial(currentMaterial, mesh.material)) flushReason = BatchEndReason.MATERIAL;
+			else if (batchUsesSamplingData != supportsSourceSampling(mesh.material, context)) flushReason = BatchEndReason.SAMPLING_CONTRACT;
+			else if (!hasCompatibleMaterialScale(mesh, transform, projection)) flushReason = BatchEndReason.MATERIAL_SCALE;
+			else if (wouldOverflowVertexRange(mesh.numVertices)) flushReason = BatchEndReason.VERTEX_CAPACITY;
+			else if (!prepareTextureModeFor(mesh, context)) flushReason = lastTextureCompatibilityReason != null ? lastTextureCompatibilityReason : BatchEndReason.TEXTURE_COMPATIBILITY;
 
 			if (flushReason != null)
 			{
-				telemetryNoteBufferedSplit(flushReason);
+				endFor(flushReason);
 				flush(context);
 			}
 			else joinBatch(mesh.material, mesh.material.texture != null);
@@ -770,22 +780,35 @@ class BatchProcessor
 		telemetryNoteBatchContribution(mesh.getQuadCountEstimate(), mesh.numVertices, mesh.numIndices);
 	}
 
-	public function finish(context:RenderContext):Void
+	/** Sends what has been gathered, which ends for `reason`. */
+	public function finish(context:RenderContext, reason:BatchEndReason = BatchEndReason.FRAME_END):Void
 	{
+		endFor(reason);
 		flushPendingSingle(context);
 		flush(context);
 		flushParticleBatch(context);
 		finishEvidence();
 	}
 
-	#if telemetry
-	public inline function finishWithReason(context:RenderContext, reason:String):Void
+	/** Notes why the next batch to be sent is. */
+	private inline function endFor(reason:BatchEndReason):Void
 	{
+		endReason = reason;
 		telemetryNoteBufferedSplit(reason);
 		telemetryNoteParticleSplit(reason);
-		finish(context);
 	}
-	#end
+
+	/** `false`, having noted why. */
+	private inline function endsFor(reason:BatchEndReason):Bool
+	{
+		endFor(reason);
+		return false;
+	}
+
+	private inline function pendingHasRoomFor(vertices:Int):Bool
+	{
+		return pendingSingleMesh.numVertices + vertices <= MAX_INDEXABLE_VERTICES || endsFor(BatchEndReason.VERTEX_CAPACITY);
+	}
 
 	public function reset():Void
 	{
@@ -869,23 +892,28 @@ class BatchProcessor
 	{
 		if (pendingSingleMesh == null) return false;
 		if (resolveBatchBlendMode(pendingSingleMesh.__getRenderBlendMode(), pendingSingleMesh.material, context)
-			!= resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) return false;
-		if (!canShareMaterial(pendingSingleMesh.material, mesh.material)) return false;
-		if (!hasCompatiblePendingScale(mesh, transform, projection)) return false;
+			!= resolveBatchBlendMode(mesh.__getRenderBlendMode(), mesh.material, context)) return endsFor(BatchEndReason.BLEND_MODE);
+		if (!canShareMaterial(pendingSingleMesh.material, mesh.material)) return endsFor(BatchEndReason.MATERIAL);
+		if (!hasCompatiblePendingScale(mesh, transform, projection)) return endsFor(BatchEndReason.MATERIAL_SCALE);
 
 		var pendingTexture = resolveMeshTexture(pendingSingleMesh, context);
 		var texture = resolveMeshTexture(mesh, context);
-		if (haveSameTextureSource(pendingTexture, texture)) return sampledAlike(pendingSingleMesh.material.samplerState, mesh.material.samplerState, texture);
-		if (!supportsAutomaticTextureBatching(pendingSingleMesh.material, mesh.material)) return false;
+		if (haveSameTextureSource(pendingTexture, texture)) return sampledAlike(pendingSingleMesh.material.samplerState, mesh.material.samplerState, texture)
+			|| endsFor(BatchEndReason.SAMPLING);
+		if (!supportsAutomaticTextureBatching(pendingSingleMesh.material, mesh.material)) return endsFor(BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED);
 		if (shouldSplitForMultiBatchPriority(pendingTexture, texture))
 		{
 			multiBatchPrioritySplitCount++;
-			return false;
+			return endsFor(BatchEndReason.PRIORITY_SPLIT);
 		}
 		var compatible = canUseTextureArray(pendingTexture, texture, pendingSingleMesh.material, mesh.material, context)
 			|| canUseMultiArraySampler(pendingTexture, texture, pendingSingleMesh.material, mesh.material, context)
 			|| canUseMultiSampler(pendingTexture, texture, pendingSingleMesh.material, mesh.material, context);
-		if (!compatible) noteSdfFamilyPressure(pendingTexture, texture, mesh.material, context);
+		if (!compatible)
+		{
+			endFor(BatchEndReason.TEXTURE_UPGRADE_UNAVAILABLE);
+			noteSdfFamilyPressure(pendingTexture, texture, mesh.material, context);
+		}
 		return compatible;
 	}
 
@@ -917,18 +945,18 @@ class BatchProcessor
 				if (haveSameTextureSource(currentTexture, texture))
 				{
 					if (sampledAlike(currentMaterial.samplerState, material.samplerState, texture)) return true;
-					lastTextureCompatibilityReason = "sampling";
+					lastTextureCompatibilityReason = BatchEndReason.SAMPLING;
 					return false;
 				}
 				if (!supportsAutomaticTextureBatching(currentMaterial, material))
 				{
-					lastTextureCompatibilityReason = "automatic_batching_unsupported";
+					lastTextureCompatibilityReason = BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED;
 					return false;
 				}
 				if (shouldSplitForMultiBatchPriority(currentTexture, texture))
 				{
 					multiBatchPrioritySplitCount++;
-					lastTextureCompatibilityReason = "priority_split";
+					lastTextureCompatibilityReason = BatchEndReason.PRIORITY_SPLIT;
 					return false;
 				}
 				if (canUseTextureArray(currentTexture, texture, currentMaterial, material, context))
@@ -946,7 +974,7 @@ class BatchProcessor
 					switchSingleToMultiSampler(texture);
 					return true;
 				}
-				lastTextureCompatibilityReason = "texture_upgrade_unavailable";
+				lastTextureCompatibilityReason = BatchEndReason.TEXTURE_UPGRADE_UNAVAILABLE;
 				noteSdfFamilyPressure(currentTexture, texture, material, context);
 				return false;
 
@@ -954,13 +982,13 @@ class BatchProcessor
 				if (shouldSplitCurrentMultiSamplerBatchForPriority(texture))
 				{
 					multiBatchPrioritySplitCount++;
-					lastTextureCompatibilityReason = "priority_split";
+					lastTextureCompatibilityReason = BatchEndReason.PRIORITY_SPLIT;
 					return false;
 				}
 				var canBatchMultiSamplerTexture = canBatchIntoMultiSampler(texture, context);
 				if (!canBatchMultiSamplerTexture) {
-					if (findTextureSlot(texture) >= 0) lastTextureCompatibilityReason = "sampling";
-					else { lastTextureCompatibilityReason = "texture_slot_capacity";noteTexturePressure(texture,context); }
+					if (findTextureSlot(texture) >= 0) lastTextureCompatibilityReason = BatchEndReason.SAMPLING;
+					else { lastTextureCompatibilityReason = BatchEndReason.TEXTURE_SLOT_CAPACITY;noteTexturePressure(texture,context); }
 				}
 				return canBatchMultiSamplerTexture;
 
@@ -972,21 +1000,21 @@ class BatchProcessor
 					promoteTextureArrayToMultiArraySampler();
 					return canBatchIntoMultiArraySampler(texture, context);
 				}
-				lastTextureCompatibilityReason = "texture_array_family";
+				lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 				if(currentMaterial.hasExactMaterialClass(SDFMaterial))noteTexturePressure(texture,context);
 				return false;
 
 			case TextureBatchMode.MULTI_ARRAY_SAMPLER:
 				var canBatchMultiArrayTexture = canBatchIntoMultiArraySampler(texture, context);
 				if (!canBatchMultiArrayTexture) {
-					lastTextureCompatibilityReason = "texture_array_family";
+					lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 					if(context.supportsTextureArrays() && supportsHybridArrayBatching(currentMaterial,currentMaterial)
 						&& resolveTextureArrayFamily(texture)!=null && findArrayFamilySlot(resolveTextureArrayFamily(texture))<0 && currentArrayFamilies.length>=getAvailableTextureSlots(currentMaterial,currentMaterial,context))noteTexturePressure(texture,context);
 				}
 				return canBatchMultiArrayTexture;
 
 			default:
-				lastTextureCompatibilityReason = "batch_mode";
+				lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 				return false;
 		}
 	}
@@ -1017,7 +1045,7 @@ class BatchProcessor
 					case TextureBatchMode.TEXTURE_ARRAY:
 						if (!supportsAutomaticTextureBatching(currentMaterial, material))
 						{
-							lastTextureCompatibilityReason = "automatic_batching_unsupported";
+							lastTextureCompatibilityReason = BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED;
 							return false;
 						}
 						if (canUseTextureArrayInfoFromSingle(currentTexture, resolvedTextureInfo, currentMaterial, material, context))
@@ -1030,29 +1058,29 @@ class BatchProcessor
 							switchSingleToMultiArraySamplerWithFamily(resolvedTextureInfo.arrayFamily);
 							return canBatchTextureArrayInfoIntoMultiArray(resolvedTextureInfo, context);
 						}
-						lastTextureCompatibilityReason = "texture_array_family";
+						lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return false;
 
 					case TextureBatchMode.MULTI_SAMPLER:
 						if (!supportsAutomaticTextureBatching(currentMaterial, material))
 						{
-							lastTextureCompatibilityReason = "automatic_batching_unsupported";
+							lastTextureCompatibilityReason = BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED;
 							return false;
 						}
 						if (!canUseMultiSamplerInfoFromSingle(currentTexture, resolvedTextureInfo, currentMaterial, material, context))
 						{
-							lastTextureCompatibilityReason = "texture_slot_capacity";
+							lastTextureCompatibilityReason = BatchEndReason.TEXTURE_SLOT_CAPACITY;
 							return false;
 						}
 						switchSingleToMultiSamplerTextures(resolvedTextureInfo.textures);
 						return canBatchMultiSamplerInfo(resolvedTextureInfo, context);
 
 					case TextureBatchMode.MULTI_ARRAY_SAMPLER:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 
 					default:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 				}
 
@@ -1064,11 +1092,11 @@ class BatchProcessor
 
 					case TextureBatchMode.MULTI_SAMPLER:
 						var canBatchMultiSamplerPayload = canBatchMultiSamplerInfo(resolvedTextureInfo, context);
-						if (!canBatchMultiSamplerPayload) lastTextureCompatibilityReason = "texture_slot_capacity";
+						if (!canBatchMultiSamplerPayload) lastTextureCompatibilityReason = BatchEndReason.TEXTURE_SLOT_CAPACITY;
 						return canBatchMultiSamplerPayload;
 
 					default:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 				}
 
@@ -1082,7 +1110,7 @@ class BatchProcessor
 							promoteTextureArrayToMultiArraySampler();
 							return canBatchIntoMultiArraySampler(resolvedTextureInfo.texture, context);
 						}
-						lastTextureCompatibilityReason = "texture_array_family";
+						lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return false;
 
 					case TextureBatchMode.TEXTURE_ARRAY:
@@ -1093,15 +1121,15 @@ class BatchProcessor
 							promoteTextureArrayToMultiArraySampler();
 							return canBatchTextureArrayInfoIntoMultiArray(resolvedTextureInfo, context);
 						}
-						lastTextureCompatibilityReason = "texture_array_family";
+						lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return false;
 
 					case TextureBatchMode.MULTI_ARRAY_SAMPLER:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 
 					default:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 				}
 
@@ -1110,26 +1138,26 @@ class BatchProcessor
 				{
 					case TextureBatchMode.SINGLE:
 						var canBatchHybridSingle = canBatchIntoMultiArraySampler(resolvedTextureInfo.texture, context);
-						if (!canBatchHybridSingle) lastTextureCompatibilityReason = "texture_array_family";
+						if (!canBatchHybridSingle) lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return canBatchHybridSingle;
 
 					case TextureBatchMode.TEXTURE_ARRAY:
 						var canBatchHybridArrayPayload = canBatchTextureArrayInfoIntoMultiArray(resolvedTextureInfo, context);
-						if (!canBatchHybridArrayPayload) lastTextureCompatibilityReason = "texture_array_family";
+						if (!canBatchHybridArrayPayload) lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return canBatchHybridArrayPayload;
 
 					case TextureBatchMode.MULTI_ARRAY_SAMPLER:
 						var canBatchHybridPayload = canBatchMultiArraySamplerInfo(resolvedTextureInfo, context);
-						if (!canBatchHybridPayload) lastTextureCompatibilityReason = "texture_array_family";
+						if (!canBatchHybridPayload) lastTextureCompatibilityReason = BatchEndReason.TEXTURE_ARRAY_FAMILY;
 						return canBatchHybridPayload;
 
 					default:
-						lastTextureCompatibilityReason = "batch_mode";
+						lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 						return false;
 				}
 
 			default:
-				lastTextureCompatibilityReason = "batch_mode";
+				lastTextureCompatibilityReason = BatchEndReason.BATCH_MODE;
 				return false;
 		}
 	}
@@ -1666,6 +1694,7 @@ class BatchProcessor
 		context.drawMeshBatch(batchVertices, batchVertexCount, batchIndices, batchIndexCount, currentBlendMode, textureInfo, batchQuadCount, batchUsesCanonicalQuadIndices,
 			currentMaterial != null ? currentMaterial.samplerState : null, currentMaterial, currentMaterialScale);
 		flushTextureInfo.release();
+		ends.add(endReason);
 		telemetryCommitBufferedBatch(currentBatchMode, currentBlendMode, batchQuadCount, batchVertexCount, batchIndexCount, currentMaterial, currentArrayFamily,
 			currentTexture, currentTextures, getAvailableTextureSlots(currentMaterial, currentMaterial, context));
 		if (preserveEvidence) preserveEvidence = false;
@@ -1717,7 +1746,7 @@ class BatchProcessor
 
 		if (batchVertexCount > 0)
 		{
-			telemetryNoteBufferedSplit("particle_batch");
+			endFor(BatchEndReason.PARTICLE_BATCH);
 			flush(context);
 		}
 
@@ -1733,7 +1762,7 @@ class BatchProcessor
 			incomingSelectorOffset = resolveParticleBatchSelectorOffset(batch, incomingMode, incomingTexture, incomingTextures, incomingFamily, incomingPrimaryLayer, context);
 			if (incomingSelectorOffset < 0)
 			{
-				telemetryNoteParticleSplit("texture_compatibility");
+				endFor(BatchEndReason.TEXTURE_COMPATIBILITY);
 				flushParticleBatch(context);
 			}
 		}
@@ -1938,6 +1967,7 @@ class BatchProcessor
 		context.drawParticleBatch(particleInstances, particleInstanceCount, currentParticleBlendMode, textureInfo,
 			currentParticleMaterial != null ? currentParticleMaterial.samplerState : null);
 		flushTextureInfo.release();
+		ends.add(endReason);
 		telemetryCommitParticleBatch(currentParticleBatchMode, currentParticleBlendMode, particleInstanceCount, currentParticleMaterial,
 			currentParticleArrayFamily, currentParticleTexture, currentParticleTextures,
 			getAvailableTextureSlots(currentParticleMaterial, currentParticleMaterial, context));
@@ -1955,19 +1985,21 @@ class BatchProcessor
 	{
 		if (pendingSingleMesh == null) return;
 
+		var reason = endReason;
 		if (!context.drawFastQuadMesh(pendingSingleMesh, pendingSingleTransform, pendingSingleAlpha))
 		{
 			if (batchVertexCount > 0 && wouldOverflowVertexRange(pendingSingleMesh.numVertices))
 			{
-				telemetryNoteBufferedSplit("vertex_capacity");
+				endFor(BatchEndReason.VERTEX_CAPACITY);
 				flush(context);
 			}
 			realizePendingSingleToBatch(context);
-			telemetryNoteBufferedSplit("pending_single_realize");
+			endFor(reason);
 			flush(context);
 		}
 		else {
-			telemetryRecordPendingSingleFastDraw(pendingSingleMesh);
+			ends.add(reason);
+			telemetryRecordPendingSingleFastDraw(pendingSingleMesh, reason);
 			if (preserveEvidence) preserveEvidence = false;
 			else finishEvidence();
 		}
@@ -1988,21 +2020,26 @@ class BatchProcessor
 	private inline function canBatchPendingTexture(texture:Texture, material:Material, blendMode:BlendMode, context:RenderContext):Bool
 	{
 		if (pendingSingleMesh == null) return false;
-		if (resolveBatchBlendMode(pendingSingleMesh.__getRenderBlendMode(), pendingSingleMesh.material, context) != blendMode) return false;
-		if (!canShareMaterial(pendingSingleMesh.material, material)) return false;
+		if (resolveBatchBlendMode(pendingSingleMesh.__getRenderBlendMode(), pendingSingleMesh.material, context) != blendMode) return endsFor(BatchEndReason.BLEND_MODE);
+		if (!canShareMaterial(pendingSingleMesh.material, material)) return endsFor(BatchEndReason.MATERIAL);
 
 		var pendingTexture = resolveMeshTexture(pendingSingleMesh, context);
-		if (haveSameTextureSource(pendingTexture, texture)) return sampledAlike(pendingSingleMesh.material.samplerState, material.samplerState, texture);
-		if (!supportsAutomaticTextureBatching(pendingSingleMesh.material, material)) return false;
+		if (haveSameTextureSource(pendingTexture, texture)) return sampledAlike(pendingSingleMesh.material.samplerState, material.samplerState, texture)
+			|| endsFor(BatchEndReason.SAMPLING);
+		if (!supportsAutomaticTextureBatching(pendingSingleMesh.material, material)) return endsFor(BatchEndReason.AUTOMATIC_BATCHING_UNSUPPORTED);
 		if (shouldSplitForMultiBatchPriority(pendingTexture, texture))
 		{
 			multiBatchPrioritySplitCount++;
-			return false;
+			return endsFor(BatchEndReason.PRIORITY_SPLIT);
 		}
 		var compatible = canUseTextureArray(pendingTexture, texture, pendingSingleMesh.material, material, context)
 			|| canUseMultiArraySampler(pendingTexture, texture, pendingSingleMesh.material, material, context)
 			|| canUseMultiSampler(pendingTexture, texture, pendingSingleMesh.material, material, context);
-		if (!compatible) noteSdfFamilyPressure(pendingTexture, texture, material, context);
+		if (!compatible)
+		{
+			endFor(BatchEndReason.TEXTURE_UPGRADE_UNAVAILABLE);
+			noteSdfFamilyPressure(pendingTexture, texture, material, context);
+		}
 		return compatible;
 	}
 

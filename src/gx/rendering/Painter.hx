@@ -200,6 +200,7 @@ class Painter
 		copyViewport(lastRenderedViewport, viewport);
 		stats.drawCalls = context.getDrawCallCount();
 		stats.quads = context.getRenderedQuadCount();
+		stats.batchEnds.addFrom(batchProcessor.ends);
 		context.copyRenderPhaseMetrics(stats.rendererMetrics);
 		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
 		stats.rendererMetrics.frameBeginUs = beginFrameUs;
@@ -250,6 +251,7 @@ class Painter
 		deferredSceneInverse.invert();
 		var was = deferNativeResolution;
 		deferNativeResolution = false;
+		batchProcessor.beginFrameMetrics();
 		batchProcessor.reset();
 		for (i in 0...deferredNative.length)
 		{
@@ -259,6 +261,7 @@ class Painter
 			drawObject(deferredNative[i], context, matrix, deferredNativeAlphas[i], 0);
 		}
 		finishFrameBatch(context);
+		stats.batchEnds.addFrom(batchProcessor.ends);
 		deferNativeResolution = was;
 		deferredNative.resize(0);
 	}
@@ -311,6 +314,7 @@ class Painter
 		#end
 		stats.drawCalls = context.getDrawCallCount();
 		stats.quads = context.getRenderedQuadCount();
+		stats.batchEnds.addFrom(batchProcessor.ends);
 		context.copyRenderPhaseMetrics(stats.rendererMetrics);
 		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
 		stats.rendererMetrics.frameBeginUs = beginFrameUs;
@@ -375,6 +379,7 @@ class Painter
 		#end
 		stats.drawCalls = context.getDrawCallCount();
 		stats.quads = context.getRenderedQuadCount();
+		stats.batchEnds.addFrom(batchProcessor.ends);
 		context.copyRenderPhaseMetrics(stats.rendererMetrics);
 		stats.rendererMetrics.multiBatchPrioritySplitCount = batchProcessor.getMultiBatchPrioritySplitCount();
 		stats.rendererMetrics.frameBeginUs = beginFrameUs;
@@ -461,38 +466,18 @@ class Painter
 	}
 	#end
 
-	private inline function finishBatch(context:RenderContext):Void
-	{
-		batchProcessor.finish(context);
-	}
-
-	#if telemetry
-	private inline function finishFrameBatch(context:RenderContext):Void batchProcessor.finishWithReason(context, "frame_end");
-	private inline function finishOffscreenPassBatch(context:RenderContext):Void batchProcessor.finishWithReason(context, "offscreen_pass_end");
-	private inline function finishStandaloneMeshBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "standalone_mesh_batch");
-	private inline function finishClipRectBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "clip_rect");
-	private inline function finishMaskBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "mask_state");
-	private inline function finishFilterCaptureBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "filter_capture");
-	private inline function finishSourceCacheBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "source_cache");
-	private inline function finishCompositeBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "composite_pass");
-	private inline function finishFilterBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "filter_pass");
-	private inline function finishFlattenedSnapshotBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "flattened_snapshot");
-	private inline function finishRenderViewBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "render_view");
-	private inline function finishVideoBarrier(context:RenderContext):Void batchProcessor.finishWithReason(context, "video");
-	#else
-	private inline function finishFrameBatch(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishOffscreenPassBatch(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishStandaloneMeshBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishClipRectBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishMaskBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishFilterCaptureBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishSourceCacheBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishCompositeBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishFilterBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishFlattenedSnapshotBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishRenderViewBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	private inline function finishVideoBarrier(context:RenderContext):Void batchProcessor.finish(context);
-	#end
+	private inline function finishFrameBatch(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.FRAME_END);
+	private inline function finishOffscreenPassBatch(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.OFFSCREEN_PASS_END);
+	private inline function finishStandaloneMeshBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.STANDALONE_MESH_BATCH);
+	private inline function finishClipRectBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.CLIP_RECT);
+	private inline function finishMaskBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.MASK_STATE);
+	private inline function finishFilterCaptureBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.FILTER_CAPTURE);
+	private inline function finishSourceCacheBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.SOURCE_CACHE);
+	private inline function finishCompositeBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.COMPOSITE_PASS);
+	private inline function finishFilterBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.FILTER_PASS);
+	private inline function finishFlattenedSnapshotBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.FLATTENED_SNAPSHOT);
+	private inline function finishRenderViewBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.RENDER_VIEW);
+	private inline function finishVideoBarrier(context:RenderContext):Void batchProcessor.finish(context, BatchEndReason.VIDEO);
 
 	public function beginTargetBundle(context:RenderContext, target:RenderTarget, width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, interop:Bool = false):Void
 	{
@@ -769,7 +754,9 @@ class Painter
 			if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
 			meshBatch.__prepareStandaloneDraw();
 			finishStandaloneMeshBarrier(context);
+			var drawn = context.getDrawCallCount();
 			context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+			batchProcessor.ends.add(BatchEndReason.STANDALONE_MESH_BATCH, context.getDrawCallCount() - drawn);
 			#if telemetry
 			recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices, meshBatch.numIndices,
 				false, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null, "standalone mesh batch");
@@ -1614,7 +1601,9 @@ class Painter
 		if (renderView != null)
 		{
 			finishRenderViewBarrier(context);
+			var drawn = context.getDrawCallCount();
 			renderView.__render(context, world, worldAlpha, resolveRenderViewDirectViewport(renderView, world, worldAlpha, projection));
+			batchProcessor.ends.add(BatchEndReason.RENDER_VIEW, context.getDrawCallCount() - drawn);
 			#if telemetry
 			recordOpaqueDirectDrawGroup("render_view", renderView.__getRenderBlendMode(), 1, "RenderView");
 			#end
@@ -1624,7 +1613,9 @@ class Painter
 		if (video != null)
 		{
 			finishVideoBarrier(context);
+			var drawn = context.getDrawCallCount();
 			video.__render(context, world, worldAlpha, projection);
+			batchProcessor.ends.add(BatchEndReason.VIDEO, context.getDrawCallCount() - drawn);
 			#if telemetry
 			recordOpaqueDirectDrawGroup("video", video.__getRenderBlendMode(), 1, projection != null ? "projected video" : "video");
 			#end
@@ -1641,7 +1632,9 @@ class Painter
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
 				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
+				var drawn = context.getDrawCallCount();
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+				batchProcessor.ends.add(BatchEndReason.STANDALONE_MESH_BATCH, context.getDrawCallCount() - drawn);
 				#if telemetry
 				recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices,
 					meshBatch.numIndices, false, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null, "standalone mesh batch");
@@ -1757,7 +1750,9 @@ class Painter
 		else if (renderView != null)
 		{
 			finishRenderViewBarrier(context);
+			var drawn = context.getDrawCallCount();
 			renderView.__render(context, world, worldAlpha);
+			batchProcessor.ends.add(BatchEndReason.RENDER_VIEW, context.getDrawCallCount() - drawn);
 			#if telemetry
 			recordOpaqueDirectDrawGroup("render_view", renderView.__getRenderBlendMode(), 1, "RenderView");
 			#end
@@ -1766,7 +1761,9 @@ class Painter
 		else if (video != null)
 		{
 			finishVideoBarrier(context);
+			var drawn = context.getDrawCallCount();
 			video.__render(context, world, worldAlpha, activeProjection);
+			batchProcessor.ends.add(BatchEndReason.VIDEO, context.getDrawCallCount() - drawn);
 			#if telemetry
 			recordOpaqueDirectDrawGroup("video", video.__getRenderBlendMode(), 1, activeProjection != null ? "projected video" : "video");
 			#end
@@ -1782,7 +1779,9 @@ class Painter
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
 				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
+				var drawn = context.getDrawCallCount();
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
+				batchProcessor.ends.add(BatchEndReason.STANDALONE_MESH_BATCH, context.getDrawCallCount() - drawn);
 				#if telemetry
 				recordDirectDrawGroup("standalone_mesh_batch", meshBatch.__getRenderBlendMode(), meshBatch.getQuadCountEstimate(), meshBatch.numVertices,
 					meshBatch.numIndices, activeProjection != null, meshBatch.material, meshBatch.material != null ? meshBatch.material.texture : null, null,

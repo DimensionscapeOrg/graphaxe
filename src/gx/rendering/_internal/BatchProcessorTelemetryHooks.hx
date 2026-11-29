@@ -158,12 +158,12 @@ class BatchProcessorTelemetryHooks
 			mesh.numVertices, mesh.numIndices);
 	}
 
-	public inline function recordPendingSingleFastDraw(pendingSingleMesh:Mesh):Void
+	public inline function recordPendingSingleFastDraw(pendingSingleMesh:Mesh, reason:String):Void
 	{
 		if (telemetryCapture == null || pendingSingleMesh == null) return;
 		telemetryCapture.recordDirectGroup("fast_quad", "SINGLE", pendingSingleMesh.__getRenderBlendMode(), pendingSingleMesh.getQuadCountEstimate(),
 			pendingSingleMesh.numVertices, pendingSingleMesh.numIndices, false,
-			gx.rendering.RenderTelemetryCapture.describeMaterial(pendingSingleMesh.material), 1, 1, null,
+			gx.rendering.RenderTelemetryCapture.describeMaterial(pendingSingleMesh.material), 1, 1, reason,
 			resolveTextureItemsFromSingle(pendingSingleMesh.material != null ? pendingSingleMesh.material.texture : null), "fast quad mesh",
 			pendingSingleTelemetrySource);
 	}
@@ -260,6 +260,6 @@ class BatchProcessorTelemetryHooks
 			currentParticleMaterial:Material, currentParticleArrayFamily:TextureArrayFamily, currentParticleTexture:Texture,
 			currentParticleTextures:Array<Texture>, textureSlotCapacity:Int):Void {}
 	public inline function notePendingSingleContribution(mesh:Mesh):Void {}
-	public inline function recordPendingSingleFastDraw(pendingSingleMesh:Mesh):Void {}
+	public inline function recordPendingSingleFastDraw(pendingSingleMesh:Mesh, reason:String):Void {}
 }
 #end

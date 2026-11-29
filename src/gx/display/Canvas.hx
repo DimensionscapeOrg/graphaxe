@@ -12,6 +12,7 @@ import gx.events.ResizeEvent;
 import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
+import gx.rendering.BatchEndReason;
 import gx.rendering.BatchProcessor;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
@@ -198,7 +199,7 @@ class Canvas extends DisplayObject
 		{
 			// Replay only at the generation boundary; ordinary Canvas draws remain
 			// batched. Flush pending geometry before opening its offscreen target.
-			if (processor != null) processor.finish(context);
+			if (processor != null) processor.finish(context, BatchEndReason.CANVAS);
 			sync();
 		}
 		if (surface == null || surface.texture == null || renderBounds.width <= 0.0 || renderBounds.height <= 0.0 || processor == null) return;

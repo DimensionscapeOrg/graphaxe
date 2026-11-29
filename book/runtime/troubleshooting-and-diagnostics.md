@@ -121,6 +121,7 @@ Start with:
 - `RenderStats.drawCalls`
 - `RenderStats.quads`
 - `RenderStats.textureUploads`
+- `runtime.getBatchEnds()`, which says [why each draw was a draw of its own](../rendering/batching.md#what-usually-breaks-a-batch)
 
 Then check the deeper batch shape:
 

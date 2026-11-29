@@ -44,6 +44,7 @@ import gx.rendering.AntialiasModeTools;
 import gx.rendering.Painter;
 import gx.rendering.GraphicsProfile;
 import gx.rendering.RenderContext;
+import gx.rendering.BatchEnds;
 import gx.rendering.RenderStats;
 import gx.rendering.SamplerState;
 import gx.system.System;
@@ -2063,6 +2064,12 @@ class GraphaxeRuntime extends EventDispatcher
 	{
 		if (disposed || lastRenderStats == null) return 0;
 		return lastRenderStats.rendererMetrics.meshBatchDrawCalls;
+	}
+
+	/** Why each draw of the last frame was a draw of its own: `trace(runtime.getBatchEnds())` shows `clip_rect 6, blend_mode 2, frame_end 1`. */
+	public function getBatchEnds():BatchEnds
+	{
+		return lastRenderStats.batchEnds;
 	}
 
 	/** @return Last-frame automatic batch splits caused by differing multi-batch priorities. */
