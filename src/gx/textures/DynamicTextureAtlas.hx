@@ -22,8 +22,8 @@ class DynamicTextureAtlas extends TextureAtlas
 	private static final ATLAS_NEAREST_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.NONE);
 
 	private var disposed:Bool = false;
-	/** Where bitmaps are drawn and their edges repeated on the way to the page. The page's own pixels are its texture's. */
-	private var pageBitmapData:BitmapData;
+	/** Where a bitmap is drawn and its edges repeated on the way to the page, as large as the largest that was. */
+	private var staging:BitmapData;
 	private var pagePacker:ShelfAtlasPacker;
 	private var assignedFamily:TextureArrayFamily;
 	/** What the entries added from textures were taken from, so a picture that has a second name is packed once. */
@@ -93,25 +93,11 @@ class DynamicTextureAtlas extends TextureAtlas
 			|| pma!=texture.data.premultipliedAlpha)
 			throw new ArgumentError("Raw packing requires CPU RGBA bytes matching the page alpha representation.");
 	}
-	private function writePixels(region:Rectangle,bytes:haxe.io.Bytes):Void {
-		var width=Std.int(region.width),height=Std.int(region.height),padding=options.padding;
-		var uploadWidth=width+padding*2,uploadHeight=height+padding*2;
-		var upload=haxe.io.Bytes.alloc(uploadWidth*uploadHeight*4);
-		var stride=uploadWidth*4;
-		// Bulk row copies: only the narrow extrusion perimeter needs repeated texels.
-		for(y in 0...height) {
-			var row=(y+padding)*stride; upload.blit(row+padding*4,bytes,y*width*4,width*4);
-			for(x in 0...padding) {
-				upload.blit(row+x*4,bytes,y*width*4,4);
-				upload.blit(row+(padding+width+x)*4,bytes,(y*width+width-1)*4,4);
-			}
-		}
-		for(y in 0...padding) {
-			upload.blit(y*stride,upload,padding*stride,stride);
-			upload.blit((padding+height+y)*stride,upload,(padding+height-1)*stride,stride);
-		}
-		texture.data.__updatePixelRegion(Std.int(region.x)-padding,Std.int(region.y)-padding,uploadWidth,uploadHeight,upload);
+	private function writePixels(region:Rectangle, bytes:haxe.io.Bytes):Void
+	{
+		texture.data.__writeWithEdge(Std.int(region.x), Std.int(region.y), Std.int(region.width), Std.int(region.height), bytes, options.padding);
 	}
+
 	/** Replaces a same-sized CPU entry without moving it or changing its page payload identity. */
 	public function updateBitmapData(name:String, bitmapData:BitmapData):Texture
 	{
@@ -135,18 +121,21 @@ class DynamicTextureAtlas extends TextureAtlas
 			|| dirty.x < 0 || dirty.y < 0 || dirty.width <= 0 || dirty.height <= 0
 			|| dirty.right > bitmapData.width || dirty.bottom > bitmapData.height)
 			throw new ArgumentError("Dirty rectangle must be an integer region inside the source bitmap.");
-		var x = Std.int(region.x * options.scale), y = Std.int(region.y * options.scale);
-		pageBitmapData.copyPixels(bitmapData,dirty,new gx.math.Point(x+dirty.x,y+dirty.y),false);
+		var x = Std.int(region.x * options.scale), y = Std.int(region.y * options.scale), padding = options.padding;
+		prepareStaging(bitmapData.width + padding * 2, bitmapData.height + padding * 2);
 		// Refresh extrusion only when an outer source edge changed; never overwrite a neighbor.
 		var left = dirty.x == 0 ? options.padding : 0, top = dirty.y == 0 ? options.padding : 0;
 		var right = dirty.right == bitmapData.width ? options.padding : 0, bottom = dirty.bottom == bitmapData.height ? options.padding : 0;
 		var upload:Rectangle;
 		if (left+top+right+bottom > 0) {
 			// Boundary edits also affect extrusion; replace the complete block atomically.
-			AtlasBitmapTools.blitBitmapData(pageBitmapData,bitmapData,x,y,options.padding);
-			upload = new Rectangle(x-options.padding,y-options.padding,bitmapData.width+2*options.padding,bitmapData.height+2*options.padding);
-		} else upload = new Rectangle(x+dirty.x,y+dirty.y,dirty.width,dirty.height);
-		texture.data.__updatePixelRegion(Std.int(upload.x),Std.int(upload.y),Std.int(upload.width),Std.int(upload.height),pagePixels(upload));
+			AtlasBitmapTools.blitBitmapData(staging,bitmapData,padding,padding,padding);
+			upload = new Rectangle(0,0,bitmapData.width+2*padding,bitmapData.height+2*padding);
+		} else {
+			staging.copyPixels(bitmapData,dirty,new gx.math.Point(padding+dirty.x,padding+dirty.y),false);
+			upload = new Rectangle(padding+dirty.x,padding+dirty.y,dirty.width,dirty.height);
+		}
+		sendStaging(upload,x-padding,y-padding);
 		return getTexture(name);
 	}
 
@@ -238,7 +227,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		}
 
 		var previousTexture = texture;
-		var previousBitmapData = pageBitmapData;
 		var changed = false;
 		createReplacementPage();
 		@:privateAccess __clearRegions();
@@ -266,7 +254,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		}
 		for (peers in sources) for (peer in peers) peer.settle();
 
-		disposeSnapshotResources(previousTexture, previousBitmapData);
+		previousTexture.dispose();
 		return changed;
 	}
 
@@ -332,8 +320,9 @@ class DynamicTextureAtlas extends TextureAtlas
 		{
 			case CPU:
 				var bytes=haxe.io.Bytes.alloc(options.pageWidth*options.pageHeight*4);
-				pageBitmapData=BitmapData.fromBytes(options.pageWidth,options.pageHeight,bytes,true,options.premultipliedAlpha);
 				var cpuTexture=Texture.fromPixels(options.pageWidth,options.pageHeight,bytes,new TextureOptions(options.scale,false,options.premultipliedAlpha));
+				// Where only pictures with an edge round them are drawn from, what is empty needn't be sent
+				if (options.padding > 0) @:privateAccess cpuTexture.data.__startBlank();
 				applyArrayFamily(cpuTexture);
 				cpuTexture;
 
@@ -360,24 +349,12 @@ class DynamicTextureAtlas extends TextureAtlas
 		{
 			texture.dispose();
 		}
-		if (pageBitmapData != null)
+		if (staging != null)
 		{
-			pageBitmapData.dispose();
-			pageBitmapData = null;
+			staging.dispose();
+			staging = null;
 		}
 		pagePacker = null;
-	}
-
-	private function disposeSnapshotResources(snapshotTexture:Texture, snapshotBitmapData:BitmapData):Void
-	{
-		if (snapshotTexture != null)
-		{
-			snapshotTexture.dispose();
-		}
-		if (snapshotBitmapData != null)
-		{
-			snapshotBitmapData.dispose();
-		}
 	}
 
 	private function logicalRegionFor(pixelRegion:Rectangle):Rectangle
@@ -514,8 +491,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		switch (buildMode)
 		{
 			case CPU:
-				AtlasBitmapTools.blitBitmapData(pageBitmapData, bitmapData, Std.int(placement.x), Std.int(placement.y), options.padding);
-				uploadPlacement(placement);
+				writeStaged(bitmapData, placement);
 
 			case GPU:
 				var sourceTexture = Texture.fromBitmapData(bitmapData, false, false, options.scale);
@@ -562,8 +538,7 @@ class DynamicTextureAtlas extends TextureAtlas
 				var bitmapError:Dynamic = null;
 				try
 				{
-					AtlasBitmapTools.blitBitmapData(pageBitmapData, bitmapData, Std.int(placement.x), Std.int(placement.y), options.padding);
-					uploadPlacement(placement);
+					writeStaged(bitmapData, placement);
 				}
 				catch (error:Dynamic)
 				{
@@ -665,19 +640,38 @@ class DynamicTextureAtlas extends TextureAtlas
 		if (drawError != null) throw drawError;
 	}
 
-	private function pagePixels(rect:Rectangle):haxe.io.Bytes {
-		if(!pageBitmapData.premultipliedAlpha)return pageBitmapData.getPixels(rect);
-		var width=Std.int(rect.width),height=Std.int(rect.height),result=haxe.io.Bytes.alloc(width*height*4);
-		var bytes=pageBitmapData.image.buffer.data.toBytes();
-		for(row in 0...height)result.blit(row*width*4,bytes,((Std.int(rect.y)+row)*options.pageWidth+Std.int(rect.x))*4,width*4);
-		return result;
-	}
-	/** Sends the part of the page `placement` and its padding take, which is all that changed: the rest is already there. */
-	private function uploadPlacement(placement:Rectangle):Void
+	private function writeStaged(bitmapData:BitmapData, placement:Rectangle):Void
 	{
-		var padding = options.padding;
-		var rect = new Rectangle(placement.x - padding, placement.y - padding, placement.width + padding * 2, placement.height + padding * 2);
-		texture.data.__updatePixelRegion(Std.int(rect.x), Std.int(rect.y), Std.int(rect.width), Std.int(rect.height), pagePixels(rect));
+		var padding = options.padding, width = bitmapData.width + padding * 2, height = bitmapData.height + padding * 2;
+		prepareStaging(width, height);
+		AtlasBitmapTools.blitBitmapData(staging, bitmapData, padding, padding, padding);
+		sendStaging(new Rectangle(0, 0, width, height), Std.int(placement.x) - padding, Std.int(placement.y) - padding);
+	}
+
+	private function prepareStaging(width:Int, height:Int):Void
+	{
+		if (staging != null && staging.width >= width && staging.height >= height) return;
+		if (staging != null)
+		{
+			if (staging.width > width) width = staging.width;
+			if (staging.height > height) height = staging.height;
+			staging.dispose();
+		}
+		staging = BitmapData.fromBytes(width, height, haxe.io.Bytes.alloc(width * height * 4), true, options.premultipliedAlpha);
+	}
+
+	/** Puts `part` of what was staged on the page, whose (`x`, `y`) is the staging's corner: only that is sent to the graphics card. */
+	private function sendStaging(part:Rectangle, x:Int, y:Int):Void
+	{
+		var width = Std.int(part.width), height = Std.int(part.height), bytes:haxe.io.Bytes;
+		if (staging.premultipliedAlpha)
+		{
+			var from = staging.image.buffer.data.toBytes();
+			bytes = haxe.io.Bytes.alloc(width * height * 4);
+			for (row in 0...height) bytes.blit(row * width * 4, from, ((Std.int(part.y) + row) * staging.width + Std.int(part.x)) * 4, width * 4);
+		}
+		else bytes = staging.getPixels(part);
+		texture.data.__updatePixelRegion(x + Std.int(part.x), y + Std.int(part.y), width, height, bytes);
 	}
 }
 

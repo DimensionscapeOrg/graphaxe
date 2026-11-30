@@ -108,6 +108,7 @@ class TextureData
 	@:allow(gx.text._internal.renderer.graphaxe.GraphaxeTextRenderer)
 	private var __revision:Int = 0;
 	private var __pixelUpdates:PixelUpdateJournal;
+	private var __blankRevision:Int = -1;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
 	private var __textureHandle:TextureHandle;
@@ -399,11 +400,40 @@ class TextureData
 		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > this.width || y + height > this.height
 			|| bytes == null || bytes.length != width * height * 4)
 			throw new gx.errors.ArgumentError("Invalid texture pixel update rectangle or byte count.");
-		if (__pixelUpdates == null) { __pixelUpdates = new PixelUpdateJournal(); __pixelUpdates.reset(__revision); }
 		for (row in 0...height) pixels.blit(((y + row) * this.width + x) * 4, bytes, row * width * 4, width * 4);
+		__notePixels(x, y, width, height);
+	}
+
+	/** Replaces a region, and the `edge` pixels on each side of it with the region's outermost ones. */
+	@:allow(gx.textures.DynamicTextureAtlas)
+	private function __writeWithEdge(x:Int, y:Int, width:Int, height:Int, bytes:Bytes, edge:Int):Void {
+		if (disposed || pixels == null || isCompressed() || isRenderTarget()) throw new gx.errors.StateError("Regional updates require live CPU RGBA pixels.");
+		if (x < edge || y < edge || width <= 0 || height <= 0 || x + width + edge > this.width || y + height + edge > this.height
+			|| bytes == null || bytes.length != width * height * 4) throw new gx.errors.ArgumentError("Invalid texture pixel update rectangle or byte count.");
+		var stride = this.width * 4, length = width * 4;
+		for (row in 0...height) {
+			var at = (y + row) * stride + x * 4, from = row * length;
+			pixels.blit(at, bytes, from, length);
+			if (edge == 0) continue;
+			var left = bytes.getInt32(from), right = bytes.getInt32(from + length - 4);
+			for (i in 0...edge) {
+				pixels.setInt32(at - (i + 1) * 4, left);
+				pixels.setInt32(at + length + i * 4, right);
+			}
+		}
+		var top = y * stride + (x - edge) * 4, bottom = top + (height - 1) * stride;
+		for (i in 1...edge + 1) {
+			pixels.blit(top - i * stride, pixels, top, length + edge * 8);
+			pixels.blit(bottom + i * stride, pixels, bottom, length + edge * 8);
+		}
+		__notePixels(x - edge, y - edge, width + edge * 2, height + edge * 2);
+	}
+
+	private function __notePixels(x:Int, y:Int, width:Int, height:Int):Void {
+		if (__pixelUpdates == null) { __pixelUpdates = new PixelUpdateJournal(); __pixelUpdates.reset(__revision); }
 		__revision++;
-		if(placement!=null)placement.sourceChanged();
-		__pixelUpdates.record(__revision, new Rectangle(x,y,width,height));
+		if (placement != null) placement.sourceChanged();
+		__pixelUpdates.record(__revision, new Rectangle(x, y, width, height));
 		__invalidateArrayFamilyContexts();
 	}
 
@@ -412,6 +442,21 @@ class TextureData
 	@:allow(gx.textures.TextureReplica)
 	private function __dirtyPixelsSince(revision:Int):Rectangle {
 		return __pixelUpdates != null && __pixelUpdates.revision == __revision ? __pixelUpdates.since(revision) : null;
+	}
+
+	/** Says that its pixels are all clear, so that until they are replaced only what is written has to be sent, even at first. */
+	@:allow(gx.textures.DynamicTextureAtlas)
+	private function __startBlank():Void {
+		if (__pixelUpdates == null) __pixelUpdates = new PixelUpdateJournal();
+		__pixelUpdates.reset(__revision);
+		__blankRevision = __revision;
+	}
+
+	/** All that was ever written, if it started blank, or null if that isn't known. */
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	private function __writtenRegions():Array<Rectangle> {
+		if (__blankRevision < 0) return null;
+		return __revision == __blankRevision ? [] : __dirtyRegionsSince(__blankRevision);
 	}
 
 	/** The same in one rectangle or more, without what lies between changes far apart. Null where that is. */

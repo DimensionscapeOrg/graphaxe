@@ -6322,12 +6322,15 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			}
 			else
 			{
-				var pixels = UInt8Array.fromBytes(data.pixels);
+				var written = data.__writtenRegions(), pixels = written == null ? UInt8Array.fromBytes(data.pixels) : null;
 				#if (js && html5)
 				GL.texImage2DWEBGL(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
 				#else
 				GL.texImage2D(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
 				#end
+				if (written != null) for (region in written)
+					glTexSubImage2DCompat(GL.TEXTURE_2D, 0, Std.int(region.x), Std.int(region.y), Std.int(region.width), Std.int(region.height), GL.RGBA,
+						GL.UNSIGNED_BYTE, UInt8Array.fromBytes(data.__pixelRegionBytes(region)));
 			}
 			if (!data.isCompressed() && data.usesMipMapping())
 			{
