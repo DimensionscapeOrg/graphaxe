@@ -154,17 +154,15 @@ roll that bookkeeping yourself.
 
 ## Render Modes
 
-`TileMapRenderMode` currently exposes:
+`renderMode` says how a map is drawn. It looks the same either way, and `AUTO`, which every map starts with, suits nearly all:
 
-- `AUTO`
-- `DIRECT`
-- `SHARED`
+- `SHARED`: chunks, layers and what stands on them share draws as far as their textures let them.
+- `DIRECT`: the map draws itself, with a draw for each chunk in view, layer and texture, and what is before it and after it
+  can't share one. `runtime.getBatchEnds()` counts these draws as `tile_map`.
+- `AUTO`: `SHARED`, unless the chunks in view hold more than 16,383 tiles, which is what one draw holds. So many take more time
+  to copy than the draws do that sharing saves. A view counts the layers that it shows.
 
-Start with `AUTO`.
-
-Use `SHARED` when you explicitly want tilemap draws to flow through the shared scene batcher. The
-media showcase uses this for some tile-driven panel effects that are meant to coexist with nearby
-scene draws.
+Choose one of the others only where you have measured that it does better.
 
 ## Performance Guidance
 

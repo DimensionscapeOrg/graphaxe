@@ -2,6 +2,7 @@ package gx.rendering._internal;
 
 import gx.display.BlendMode;
 import gx.display.Mesh;
+import gx.rendering.BatchTextureInfo;
 import gx.rendering.Material;
 import gx.rendering.TextureBatchMode;
 import gx.rendering._internal.RenderBatchSourceTelemetry;
@@ -166,6 +167,16 @@ class BatchProcessorTelemetryHooks
 			gx.rendering.RenderTelemetryCapture.describeMaterial(pendingSingleMesh.material), 1, 1, reason,
 			resolveTextureItemsFromSingle(pendingSingleMesh.material != null ? pendingSingleMesh.material.texture : null), "fast quad mesh",
 			pendingSingleTelemetrySource);
+	}
+
+	/** Lists a draw that something made by itself. */
+	public function recordDirectDraw(reason:String, blendMode:BlendMode, quads:Int, vertices:Int, indices:Int, textureInfo:BatchTextureInfo):Void
+	{
+		if (telemetryCapture == null) return;
+		var items = textureInfo == null ? [] : textureInfo.arrayFamily != null ? resolveTextureItemsFromArrayFamily(textureInfo.arrayFamily)
+			: textureInfo.textures != null ? resolveTextureItemsFromMany(textureInfo.textures) : resolveTextureItemsFromSingle(textureInfo.texture);
+		telemetryCapture.recordDirectGroup(reason, "DIRECT", blendMode, quads, vertices, indices, false, "none", items.length, items.length, reason, items, null,
+			telemetryCapture.snapshotCurrentSource());
 	}
 
 	private static inline function resolveTextureSlotCount(batchMode:TextureBatchMode, currentTexture:Texture, currentTextures:Array<Texture>,

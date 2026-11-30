@@ -51,8 +51,8 @@ trace(runtime.getBatchEnds()); // clip_rect 6, blend_mode 2, frame_end 1
 `BatchEndReason` says what each one means, and what to do about it. The first in the list is the one to look at.
 
 Things that draw themselves are counted too: `tile_map 25` is a [tile map](../display/tilemaps-and-tilesets.md#render-modes)
-that took a draw for each chunk, layer and texture, because its mode isn't `SHARED`. The passes of filters and the shapes of
-masks aren't counted.
+that took a draw for each chunk, layer and texture, because it has too many tiles in view to share or was told not to. The
+passes of filters and the shapes of masks aren't counted.
 
 Two of them often cost nothing:
 

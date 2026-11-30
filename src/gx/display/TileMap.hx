@@ -56,9 +56,8 @@ class TileMap extends DisplayObject
 	/**
 	 * Controls how this tilemap submits tile packets.
 	 *
-	 * Defaults to {@link TileMapRenderMode.AUTO}, which currently resolves to the direct tilemap path.
-	 * Set {@link TileMapRenderMode.SHARED} when the tilemap should attempt to batch with surrounding
-	 * display objects.
+	 * Defaults to {@link TileMapRenderMode.AUTO}: the tiles share draws with one another and with the
+	 * display objects round them, unless more are in view than one draw holds.
 	 */
 	public var renderMode(get, set):TileMapRenderMode;
 	/** Global horizontal scroll offset applied to layers through parallax. */
@@ -76,7 +75,6 @@ class TileMap extends DisplayObject
 
 	private var boundsDirty:Bool = true;
 	private var boundsHelper:Rectangle;
-	private var boundsScratch:Rectangle;
 	private var buildGroups:Array<TilePacketBuildGroup>;
 	private var cachedBounds:Rectangle;
 	private var hitTestPoint:Point;
@@ -96,6 +94,10 @@ class TileMap extends DisplayObject
 	private var visibleAnimatedChunksLastRender:Bool = false;
 	private var _pixelSnapping:Bool = false;
 	private var _renderMode:TileMapRenderMode = TileMapRenderMode.AUTO;
+	private var minChunkX:Int = 0;
+	private var minChunkY:Int = 0;
+	private var maxChunkX:Int = 0;
+	private var maxChunkY:Int = 0;
 	private var _subTextureInset:Float = 0.0;
 
 	/**
@@ -126,7 +128,6 @@ class TileMap extends DisplayObject
 		buildGroups = [];
 		cachedBounds = new Rectangle();
 		boundsHelper = new Rectangle();
-		boundsScratch = new Rectangle();
 		projectedBoundsScratch = new Rectangle();
 		tempRect = new Rectangle();
 		transformHelper = new Matrix();
@@ -566,23 +567,14 @@ class TileMap extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
-		visibleAnimatedChunksLastRender = renderLayers(null, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
+		visibleAnimatedChunksLastRender = renderLayers(null, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
 	}
 
 	@:dox(hide)
 	@:allow(gx.rendering.Painter)
 	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
-		if (__getEffectiveRenderMode() == TileMapRenderMode.SHARED)
-		{
-			visibleAnimatedChunksLastRender = renderLayers(processor, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
-			return;
-		}
-
-		if (processor != null) processor.finish(context, BatchEndReason.TILE_MAP);
-		var drawn = context.getDrawCallCount();
-		visibleAnimatedChunksLastRender = renderLayers(null, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
-		if (processor != null) processor.ends.add(BatchEndReason.TILE_MAP, context.getDrawCallCount() - drawn);
+		visibleAnimatedChunksLastRender = renderLayers(processor, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
 	}
 
 	@:allow(gx.display.TileMapLayer)
@@ -659,28 +651,11 @@ class TileMap extends DisplayObject
 	}
 
 	@:allow(gx.display.TileMapView)
-	private function __renderView(context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int,
-			?projection:Projection3D):Bool
+	private function __renderView(processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
+			viewportRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int, ?projection:Projection3D):Bool
 	{
-		return renderLayers(null, context, world, worldAlpha, viewportRect, firstLayerIndex, lastLayerIndex, projection);
-	}
-
-	@:allow(gx.display.TileMapView)
-	private function __enqueueView(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, firstLayerIndex:Int,
-			lastLayerIndex:Int, ?projection:Projection3D):Bool
-	{
-		return renderLayers(processor, context, world, worldAlpha, viewportRect, firstLayerIndex, lastLayerIndex, projection);
-	}
-
-	@:allow(gx.display.TileMapView)
-	private inline function __getEffectiveRenderMode():TileMapRenderMode
-	{
-		return switch (_renderMode)
-		{
-			case TileMapRenderMode.SHARED: TileMapRenderMode.SHARED;
-			case TileMapRenderMode.DIRECT, TileMapRenderMode.AUTO: TileMapRenderMode.DIRECT;
-			default: TileMapRenderMode.DIRECT;
-		}
+		return renderLayers(processor, mode != TileMapRenderMode.AUTO ? mode : _renderMode, context, world, worldAlpha, viewportRect, firstLayerIndex,
+			lastLayerIndex, projection);
 	}
 
 	@:allow(gx.display.TileMapView)
@@ -713,8 +688,9 @@ class TileMap extends DisplayObject
 		return cachedBounds;
 	}
 
-	private function renderLayers(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, firstLayerIndex:Int,
-			lastLayerIndex:Int, ?projection:Projection3D):Bool
+	/** Draws the layers through `processor` if `mode` has them share draws, and by themselves if not: it only counts them then. */
+	private function renderLayers(processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
+			viewportRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int, ?projection:Projection3D):Bool
 	{
 		if (worldAlpha <= 0.0 || layers.length == 0) return false;
 		var renderBlendMode = __getRenderBlendMode();
@@ -725,6 +701,9 @@ class TileMap extends DisplayObject
 
 		var visibleRect = computeVisibleLocalRect(world, viewportRect, tempRect, resolvedFirst, resolvedLast, projection);
 		if (visibleRect.width <= 0.0 || visibleRect.height <= 0.0) return false;
+		var shared = processor != null
+			&& (mode == TileMapRenderMode.SHARED || mode != TileMapRenderMode.DIRECT && fitsOneDraw(visibleRect, resolvedFirst, resolvedLast));
+		var drewItself = false;
 		var timeSeconds = haxe.Timer.stamp();
 		var visibleAnimatedChunks = false;
 		var preferArrayFamilies = context.supportsTextureArrays();
@@ -736,11 +715,7 @@ class TileMap extends DisplayObject
 
 			var layerTranslationX = resolveLayerTranslationX(layer);
 			var layerTranslationY = resolveLayerTranslationY(layer);
-			var culledRect = boundsScratch.setTo(visibleRect.x - layerTranslationX, visibleRect.y - layerTranslationY, visibleRect.width, visibleRect.height);
-			var minChunkX = floorDivFloat(culledRect.x, chunkWidth * tileWidth);
-			var minChunkY = floorDivFloat(culledRect.y, chunkHeight * tileHeight);
-			var maxChunkX = floorDivFloat(culledRect.right - 0.0001, chunkWidth * tileWidth);
-			var maxChunkY = floorDivFloat(culledRect.bottom - 0.0001, chunkHeight * tileHeight);
+			findChunksInView(visibleRect, layerTranslationX, layerTranslationY);
 			var layerAlpha = worldAlpha * layer.alpha;
 			if (layerAlpha <= 0.0) continue;
 
@@ -772,15 +747,19 @@ class TileMap extends DisplayObject
 						var packet = chunk.packets[packetIndex];
 						if (projection != null) transformPacketProjected(packet, transformHelper, layerAlpha, tintRed, tintGreen, tintBlue, projection);
 						else transformPacket(packet, transformHelper, layerAlpha, tintRed, tintGreen, tintBlue);
-						if (processor != null)
+						if (shared)
 						{
 							processor.addRawBatch(packet.transformedVertices, packet.vertexCount, packet.indices, packet.indexCount, renderBlendMode, packet.textureInfo,
 								packet.quadCount, true, context, packet.samplerState, layer.shaderMaterial);
 						}
 						else
 						{
+							if (!drewItself && processor != null) processor.finish(context, BatchEndReason.TILE_MAP);
+							drewItself = true;
 							context.drawMeshBatch(packet.transformedVertices, packet.vertexCount, packet.indices, packet.indexCount, renderBlendMode, packet.textureInfo,
 								packet.quadCount, true, packet.samplerState, layer.shaderMaterial);
+							if (processor != null) processor.noteDirectDraw(BatchEndReason.TILE_MAP, renderBlendMode, packet.quadCount, packet.vertexCount,
+								packet.indexCount, packet.textureInfo);
 						}
 					}
 				}
@@ -788,6 +767,39 @@ class TileMap extends DisplayObject
 		}
 
 		return visibleAnimatedChunks;
+	}
+
+	/** Whether one draw holds every tile of the chunks in view. */
+	private function fitsOneDraw(visibleRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int):Bool
+	{
+		var tiles = 0;
+		for (layerIndex in firstLayerIndex...lastLayerIndex + 1)
+		{
+			var layer = layers[layerIndex];
+			if (layer == null || !layer.visible || layer.alpha <= 0.0 || layer.tileset == null) continue;
+
+			findChunksInView(visibleRect, resolveLayerTranslationX(layer), resolveLayerTranslationY(layer));
+			for (chunkY in minChunkY...maxChunkY + 1)
+			{
+				for (chunkX in minChunkX...maxChunkX + 1)
+				{
+					var chunk = layer.getChunk(chunkX, chunkY);
+					if (chunk != null) tiles += chunk.nonEmptyCount;
+					if (tiles > IndexData.MAX_QUADS) return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Sets `minChunkX` to `maxChunkY` to the chunks that a layer moved by this much has in `visibleRect`. */
+	private function findChunksInView(visibleRect:Rectangle, layerTranslationX:Float, layerTranslationY:Float):Void
+	{
+		var left = visibleRect.x - layerTranslationX, top = visibleRect.y - layerTranslationY;
+		minChunkX = floorDivFloat(left, chunkWidth * tileWidth);
+		minChunkY = floorDivFloat(top, chunkHeight * tileHeight);
+		maxChunkX = floorDivFloat(left + visibleRect.width - 0.0001, chunkWidth * tileWidth);
+		maxChunkY = floorDivFloat(top + visibleRect.height - 0.0001, chunkHeight * tileHeight);
 	}
 
 	private function measureBoundsForRange(firstLayerIndex:Int, lastLayerIndex:Int, out:Rectangle):Rectangle

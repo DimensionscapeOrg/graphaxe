@@ -789,6 +789,15 @@ class BatchProcessor
 		finishEvidence();
 	}
 
+	/** Counts a draw that something made by itself, past the batches, so that it isn't missing from what is told of the frame. */
+	public inline function noteDirectDraw(reason:BatchEndReason, blendMode:BlendMode, quads:Int, vertices:Int, indices:Int, textureInfo:BatchTextureInfo):Void
+	{
+		ends.add(reason);
+		#if telemetry
+		telemetryHooks.recordDirectDraw(reason, blendMode, quads, vertices, indices, textureInfo);
+		#end
+	}
+
 	/** Notes why the next batch to be sent is. */
 	private inline function endFor(reason:BatchEndReason):Void
 	{

@@ -57,7 +57,7 @@ enum abstract BatchEndReason(String) to String
 	var VIDEO = "video";
 	/** Something that keeps its own geometry on the graphics card was drawn: a `MeshBatch` that isn't batchable. */
 	var STANDALONE_MESH_BATCH = "standalone_mesh_batch";
-	/** A tile map drew itself: a draw for each chunk in view, layer and texture. With `TileMapRenderMode.SHARED` it doesn't. */
+	/** A tile map drew itself: a draw for each chunk in view, layer and texture. Its mode is `DIRECT`, or more tiles were in view than one draw holds. */
 	var TILE_MAP = "tile_map";
 	/** A `Canvas` drew itself again. */
 	var CANVAS = "canvas";

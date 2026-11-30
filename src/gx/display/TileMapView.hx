@@ -6,7 +6,6 @@ import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Point;
 import gx.math.Rectangle;
-import gx.rendering.BatchEndReason;
 import gx.rendering.BatchProcessor;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
@@ -23,9 +22,8 @@ class TileMapView extends DisplayObject
 	/**
 	 * Controls how this view submits tile packets.
 	 *
-	 * Defaults to {@link TileMapRenderMode.AUTO}, which inherits the source tilemap's effective mode.
-	 * Set {@link TileMapRenderMode.SHARED} when this layer slice should attempt to batch with
-	 * surrounding display objects.
+	 * Defaults to {@link TileMapRenderMode.AUTO}, which does as the source tilemap's mode says. With
+	 * `AUTO` there too, only the tiles that this view has in sight are counted.
 	 */
 	public var renderMode(get, set):TileMapRenderMode;
 	/** Source tilemap, or `null` after detachment. */
@@ -309,7 +307,7 @@ class TileMapView extends DisplayObject
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
 		if (source == null || worldAlpha <= 0.0) return;
-		visibleAnimatedChunksLastRender = source.__renderView(context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
+		visibleAnimatedChunksLastRender = source.__renderView(null, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
 	}
 
 	@:dox(hide)
@@ -317,17 +315,8 @@ class TileMapView extends DisplayObject
 	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
 		if (source == null || worldAlpha <= 0.0) return;
-		if (__getEffectiveRenderMode() == TileMapRenderMode.SHARED)
-		{
-			visibleAnimatedChunksLastRender = source.__enqueueView(processor, context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex,
-				projection);
-			return;
-		}
-
-		if (processor != null) processor.finish(context, BatchEndReason.TILE_MAP);
-		var drawn = context.getDrawCallCount();
-		visibleAnimatedChunksLastRender = source.__renderView(context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
-		if (processor != null) processor.ends.add(BatchEndReason.TILE_MAP, context.getDrawCallCount() - drawn);
+		visibleAnimatedChunksLastRender = source.__renderView(processor, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex,
+			_lastLayerIndex, projection);
 	}
 
 	@:dox(hide)
@@ -368,12 +357,6 @@ class TileMapView extends DisplayObject
 			boundsDirty = true;
 			invalidateRenderState();
 		}
-	}
-
-	private inline function __getEffectiveRenderMode():TileMapRenderMode
-	{
-		if (_renderMode != TileMapRenderMode.AUTO) return _renderMode;
-		return source != null ? source.__getEffectiveRenderMode() : TileMapRenderMode.DIRECT;
 	}
 
 	private function onRemoved(event:Event):Void

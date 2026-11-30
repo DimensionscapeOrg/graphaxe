@@ -126,6 +126,29 @@ class BatchEndsWebGlTest extends Test {
 		expect("standalone_mesh_batch 2, frame_end 1", [quad(), still, quad()]);
 	}
 
+	#if telemetry
+	/** The list of draws names the map, its texture and how much each draw holds. */
+	public function testATileMapsDrawsAreListed():Void {
+		if (!drawable()) return;
+		var map = new TileMap(8, 6, 2, 2), tiles = new Tileset();
+		map.name = "ground";
+		map.renderMode = TileMapRenderMode.DIRECT;
+		tiles.addTile(1, picture());
+		var layer = map.addLayer("grass", tiles);
+		for (y in 0...8) for (x in 0...6) layer.setTile(x, y, 1);
+		painter.setTelemetryDetailCapture(true);
+		draw([quad(), map, quad()]);
+		var groups = [for (group in painter.stats.batchGroups) if (group.kind == "tile_map") group];
+		Assert.equals(painter.stats.drawCalls, painter.stats.batchGroups.length);
+		Assert.equals(12, groups.length);
+		for (group in groups) {
+			Assert.equals(4, group.quadCount);
+			Assert.equals(1, group.textureItems.length);
+			Assert.isTrue(haxe.Json.stringify(group.toDynamic()).indexOf("ground") >= 0);
+		}
+	}
+	#end
+
 	public function testMoreTexturesThanADrawTakes():Void {
 		if (!drawable()) return;
 		var slots = context.getMaxBatchTextureSlots();
