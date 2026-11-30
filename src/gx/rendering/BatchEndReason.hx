@@ -29,7 +29,7 @@ enum abstract BatchEndReason(String) to String
 	var PRIORITY_SPLIT = "priority_split";
 	/** Geometry made for one way of batching textures met another. */
 	var BATCH_MODE = "batch_mode";
-	/** The batch was full: it had as many corners as a draw can number. */
+	/** The batch was full: 65,535 corners, as many as `IndexData.MAX_VERTICES`. */
 	var VERTEX_CAPACITY = "vertex_capacity";
 	/** Particles came next. */
 	var PARTICLE_BATCH = "particle_batch";

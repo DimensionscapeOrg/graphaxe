@@ -102,7 +102,7 @@ The supplied material must bind a live texture and opt in through `supportsDirec
 Base `Material` and exact `SDFMaterial` instances opt in; custom subclasses default to the mesh
 path, because bypassing their vertex/index copy hooks may change their meaning. A custom material
 may opt in only if standard position/UV/straight-RGBA writing is safe; a non-standard vertex format
-is still rejected. Shader/sampler/blend compatibility and the 65,536-vertex limit remain enforced.
+is still rejected. Shader/sampler/blend compatibility and the limit of 65,535 vertices remain enforced.
 `false` means no state or geometry was changed. Retain the existing `addMeshAt` path for grids,
 arbitrary transforms, custom attributes or material copy hooks.
 

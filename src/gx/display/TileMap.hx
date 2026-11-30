@@ -16,6 +16,7 @@ import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
 import gx.rendering.SamplerState;
 import gx.rendering.TextureBatchMode;
+import gx.rendering.IndexData;
 import gx.rendering.VertexData;
 import gx.textures.Texture;
 import gx.textures.TextureArrayFamily;
@@ -1171,7 +1172,7 @@ class TileMap extends DisplayObject
 	{
 		var textureData = texture.data;
 		var arrayFamily = preferArrayFamilies && textureData != null ? textureData.arrayFamily : null;
-		var group = findGroup(groups, groupCount, textureData, arrayFamily);
+		var group = findGroup(groups, groupCount, textureData, arrayFamily, false);
 		if (group == null)
 		{
 			group = obtainBuildGroup(groups, groupCount, texture, textureData, arrayFamily);
@@ -1186,15 +1187,17 @@ class TileMap extends DisplayObject
 	{
 		var textureData = texture.data;
 		var arrayFamily = preferArrayFamilies && textureData != null ? textureData.arrayFamily : null;
-		return findGroup(groups, groupCount, textureData, arrayFamily);
+		return findGroup(groups, groupCount, textureData, arrayFamily, true);
 	}
 
-	private function findGroup(groups:Array<TilePacketBuildGroup>, groupCount:Int, textureData:TextureData, arrayFamily:TextureArrayFamily):TilePacketBuildGroup
+	/** The first group of these textures that has room: to count one more tile in, or, when `writing`, to write one of those that were counted. */
+	private function findGroup(groups:Array<TilePacketBuildGroup>, groupCount:Int, textureData:TextureData, arrayFamily:TextureArrayFamily, writing:Bool):TilePacketBuildGroup
 	{
 		var activeSamplerState = getActiveSamplerState();
 		for (groupIndex in 0...groupCount)
 		{
 			var group = groups[groupIndex];
+			if (writing ? group.writeQuadIndex >= group.quadCount : group.quadCount >= IndexData.MAX_QUADS) continue;
 			if (group.arrayFamily != null)
 			{
 				if (group.arrayFamily == arrayFamily && group.samplerState.equals(activeSamplerState))

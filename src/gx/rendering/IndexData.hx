@@ -7,6 +7,14 @@ import lime.utils.UInt16Array;
  */
 class IndexData
 {
+	/**
+	 * The most vertices that one draw can number. Indices have 16 bits, and the last number they can hold, 65535, isn't a vertex
+	 * in WebGL 2: there it always means "begin again", and the triangle that uses it isn't drawn.
+	 */
+	public static inline final MAX_VERTICES:Int = 65535;
+	/** The most quads that one draw can hold, at four vertices each. */
+	public static inline final MAX_QUADS:Int = 16383;
+
 	/** Number of active indices. */
 	public var numIndices(default, null):Int;
 	/** Raw index storage. */

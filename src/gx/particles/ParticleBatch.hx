@@ -7,6 +7,7 @@ import gx.math.Rectangle;
 import gx.particles._internal.ParticleVariantLayout;
 import gx.rendering.RenderContext;
 import gx.rendering.TextureBatchMode;
+import gx.rendering.IndexData;
 import gx.rendering.VertexData;
 import gx.rendering._internal.FloatPointer;
 import gx.rendering._internal.IndexPointer;
@@ -41,9 +42,6 @@ class ParticleBatch extends MeshBatch
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
 	private static inline var INSTANCE_FLOATS:Int = 20;
-
-	/** The most quads one mesh can index. */
-	private static inline var MAX_MESH_QUADS:Int = 16384;
 
 	/** Selects whether the particles are drawn as instances or as ordinary meshes. */
 	public var drawMode(get, set):ParticleEmitterDrawMode;
@@ -168,7 +166,7 @@ class ParticleBatch extends MeshBatch
 			return;
 		}
 
-		if (variantSources.length <= 1 && count <= MAX_MESH_QUADS)
+		if (variantSources.length <= 1 && count <= IndexData.MAX_QUADS)
 		{
 			ensureParticleIndexCapacity(count);
 			if (vertexData.numVertices != count * 4) vertexData.setNumVertices(count * 4);
@@ -185,7 +183,7 @@ class ParticleBatch extends MeshBatch
 		{
 			var layout = layoutAt(layouts, quads.frame[first]);
 			var end = first + 1;
-			while (end < count && end - first < MAX_MESH_QUADS && layoutAt(layouts, quads.frame[end]).source == layout.source) end++;
+			while (end < count && end - first < IndexData.MAX_QUADS && layoutAt(layouts, quads.frame[end]).source == layout.source) end++;
 			writePacket(layout, first, end);
 			first = end;
 		}

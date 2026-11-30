@@ -122,7 +122,6 @@ class BatchProcessor
 	private static inline var DEFAULT_MAX_VERTICES:Int = 16384;
 	private static inline var INDICES_PER_CANONICAL_QUAD:Int = 6;
 	private static inline var VERTICES_PER_CANONICAL_QUAD:Int = 4;
-	private static inline var MAX_INDEXABLE_VERTICES:Int = 65536;
 
 	private var batchIndexCount:Int = 0;
 	private var batchIndices:UInt16Array;
@@ -807,7 +806,7 @@ class BatchProcessor
 
 	private inline function pendingHasRoomFor(vertices:Int):Bool
 	{
-		return pendingSingleMesh.numVertices + vertices <= MAX_INDEXABLE_VERTICES || endsFor(BatchEndReason.VERTEX_CAPACITY);
+		return pendingSingleMesh.numVertices + vertices <= IndexData.MAX_VERTICES || endsFor(BatchEndReason.VERTEX_CAPACITY);
 	}
 
 	public function reset():Void
@@ -1609,17 +1608,17 @@ class BatchProcessor
 
 	private inline function wouldOverflowVertexRange(additionalVertices:Int):Bool
 	{
-		return batchVertexCount + additionalVertices > MAX_INDEXABLE_VERTICES;
+		return batchVertexCount + additionalVertices > IndexData.MAX_VERTICES;
 	}
 
 	private inline function exceedsIndexableVertexRange(vertexCount:Int):Bool
 	{
-		return vertexCount > MAX_INDEXABLE_VERTICES;
+		return vertexCount > IndexData.MAX_VERTICES;
 	}
 
 	private inline function rejectOversizedContribution(vertexCount:Int, source:String):Void
 	{
-		throw new RenderError(source + " supplies " + vertexCount + " vertices, exceeding the 16-bit indexable limit of " + MAX_INDEXABLE_VERTICES
+		throw new RenderError(source + " supplies " + vertexCount + " vertices, exceeding the 16-bit indexable limit of " + IndexData.MAX_VERTICES
 			+ "; split the geometry into smaller meshes.");
 	}
 

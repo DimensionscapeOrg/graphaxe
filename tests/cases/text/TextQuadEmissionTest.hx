@@ -151,12 +151,13 @@ class TextQuadEmissionTest extends Test {
 		Assert.isFalse(batch.addTexturedQuad(material,0,0,1,1,0xFFFFFF,1,cast 'invalid'));
 		Assert.equals(0,batch.numVertices);
 		var storage:lime.utils.Float32Array = null;
-		for (i in 0...16384) Assert.isTrue(batch.addTexturedQuad(material,i,0));
+		for (i in 0...16383) Assert.isTrue(batch.addTexturedQuad(material,i,0));
 		storage = batch.vertexData.rawData;
-		Assert.equals(65536,batch.numVertices); Assert.equals(98304,batch.numIndices);
-		Assert.equals(65535,batch.indexData.getIndex(batch.numIndices - 1));
+		Assert.equals(65532,batch.numVertices); Assert.equals(98298,batch.numIndices);
+		// The number 65535 would mean "begin again" in WebGL 2
+		Assert.equals(65531,batch.indexData.getIndex(batch.numIndices - 1));
 		Assert.isFalse(batch.addTexturedQuad(material,0,0)); Assert.isTrue(storage == batch.vertexData.rawData);
-		batch.trimToQuadCount(16383); Assert.isTrue(batch.addTexturedQuad(material,0,0));
+		batch.trimToQuadCount(16382); Assert.isTrue(batch.addTexturedQuad(material,0,0));
 		Assert.isFalse(batch.canAddTexturedQuad(material,BlendMode.ADD));
 		batch.clear(); Assert.isTrue(batch.addTexturedQuad(material,0,0,1,1,0xFFFFFF,-0.5,BlendMode.ADD));
 		Assert.equals(BlendMode.ADD,batch.blendMode); Assert.equals(0.0,batch.vertexData.getAlpha(0));
@@ -170,10 +171,10 @@ class TextQuadEmissionTest extends Test {
 		Assert.isTrue(batch.addTexturedQuad(material,2,3)); image.x=2; image.y=3; expected.addMeshAt(image);
 		image.x=4; image.y=5; batch.addMeshAt(image); expected.addMeshAt(image); compare(expected,batch);
 		var group = new GraphaxeTextMeshRenderer();
-		for (i in 0...16385) group.addGlyph(texture,i,0);
+		for (i in 0...16384) group.addGlyph(texture,i,0);
 		@:privateAccess Assert.equals(2,group._contentLayer.activeBatchCount);
-		Assert.equals(16385,group.contentQuadCount); Assert.equals(65536,group.primaryContentBatch.numVertices);
-		group.retainContentQuads(16383); group.addGlyph(texture,0,0);
+		Assert.equals(16384,group.contentQuadCount); Assert.equals(65532,group.primaryContentBatch.numVertices);
+		group.retainContentQuads(16382); group.addGlyph(texture,0,0);
 		@:privateAccess Assert.equals(1,group._contentLayer.activeBatchCount);
 		group.addGlyph(texture,0,0);
 		@:privateAccess Assert.equals(2,group._contentLayer.activeBatchCount);

@@ -18,7 +18,6 @@ import gx.errors.StateError;
  */
 class MeshBatch extends Mesh
 {
-	private static inline var MAX_INDEXABLE_VERTICES:Int = 65536;
 	/** Whether the batch can be consumed by higher-level batch processors. */
 	public var batchable(get, set):Bool;
 	private var activePacketCount:Int = 0;
@@ -175,7 +174,7 @@ class MeshBatch extends Mesh
 
 		var requiredVertices = targetVertexID + mesh.numVertices;
 		var requiredIndices = targetIndexID + mesh.numIndices;
-		if (requiredVertices > MAX_INDEXABLE_VERTICES) return false;
+		if (requiredVertices > IndexData.MAX_VERTICES) return false;
 		if (requiredVertices > vertexData.numVertices) vertexData.setNumVertices(requiredVertices);
 		if (requiredIndices > indexData.numIndices) indexData.setNumIndices(requiredIndices);
 
@@ -206,7 +205,7 @@ class MeshBatch extends Mesh
 		if (mesh == null) return false;
 		if (vertexData.numVertices == 0) return true;
 
-		return vertexData.numVertices + mesh.numVertices <= MAX_INDEXABLE_VERTICES
+		return vertexData.numVertices + mesh.numVertices <= IndexData.MAX_VERTICES
 			&& blendMode == mesh.blendMode
 			&& material.canShareBatchMaterialWith(mesh.material);
 	}
@@ -217,7 +216,7 @@ class MeshBatch extends Mesh
 		if (quadMaterial == null || quadMaterial.texture == null || quadMaterial.texture.data == null || quadMaterial.texture.region == null
 			|| !quadMaterial.supportsDirectQuadWriting() || !quadMaterial.getVertexFormat().isStandard()
 			|| !BlendMode.isValid(quadBlendMode)) return false;
-		return numVertices == 0 || (numVertices + 4 <= MAX_INDEXABLE_VERTICES
+		return numVertices == 0 || (numVertices + 4 <= IndexData.MAX_VERTICES
 			&& blendMode == quadBlendMode && material.canShareBatchMaterialWith(quadMaterial));
 	}
 
@@ -247,7 +246,7 @@ class MeshBatch extends Mesh
 		canonicalQuadIndices = canonicalQuadIndices && (vertexOffset & 3) == 0 && indexOffset % 6 == 0;
 		if (activePacketCount > 0) {
 			var packet = packetMeshes[activePacketCount - 1];
-			if (packet.numVertices + 4 > MAX_INDEXABLE_VERTICES || !packet.material.canBatchWith(quadMaterial)) {
+			if (packet.numVertices + 4 > IndexData.MAX_VERTICES || !packet.material.canBatchWith(quadMaterial)) {
 				packet = acquirePacketFromMaterial(quadMaterial);
 				if (activePacketCount > 1) material.texture = null;
 			}
@@ -301,7 +300,7 @@ class MeshBatch extends Mesh
 	public function canAddQuadRange(source:MeshBatch, firstQuad:Int, count:Int):Bool
 	{
 		if (source == null || source == this || firstQuad < 0 || count < 0
-			|| (firstQuad * 1.0 + count) * 4.0 > source.numVertices || numVertices + count * 4.0 > MAX_INDEXABLE_VERTICES) return false;
+			|| (firstQuad * 1.0 + count) * 4.0 > source.numVertices || numVertices + count * 4.0 > IndexData.MAX_VERTICES) return false;
 		if (count == 0) return true;
 		if (!source.usesCanonicalQuadIndices() || !source.vertexData.format.isStandard()) return false;
 		if (numVertices > 0 && (!usesCanonicalQuadIndices() || !vertexData.format.isStandard() || blendMode != source.blendMode)) return false;
@@ -510,7 +509,7 @@ class MeshBatch extends Mesh
 	private function canAppendToPacket(packet:Mesh, mesh:Mesh):Bool
 	{
 		return packet != null
-			&& packet.numVertices + mesh.numVertices <= MAX_INDEXABLE_VERTICES
+			&& packet.numVertices + mesh.numVertices <= IndexData.MAX_VERTICES
 			&& packet.__getRenderBlendMode() == mesh.__getRenderBlendMode()
 			&& packet.material.canBatchWith(mesh.material);
 	}

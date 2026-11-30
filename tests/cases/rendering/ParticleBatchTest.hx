@@ -20,7 +20,7 @@ import utest.Test;
  * - Every texture variant counted as a texture, so a sprite sheet with more frames than there are texture slots was
  *   never instanced, and was rebuilt through an image for each particle.
  * - The instanced path ignored that a packer may turn a region on its side, and drew such a frame askew.
- * - More than 16,384 particles on the batched path indexed past 16 bits, and the batcher threw.
+ * - More particles than one mesh can number, on the batched path indexed past 16 bits, and the batcher threw.
  * - `start(prewarm)` emitted the prewarm's particles but never moved them on from their source.
  */
 @:access(gx.particles.ParticleBatch)
@@ -167,8 +167,8 @@ class ParticleBatchTest extends Test
 		batch.quads.count = 40000;
 		batch.setParticlesChanged();
 		Assert.equals(3, batch.activePacketCount);
-		Assert.same([65536, 65536, 160000 - 131072], [for (index in 0...3) batch.packetMeshes[index].numVertices]);
-		Assert.floatEquals(16384 - 2, batch.packetMeshes[1].vertexData.rawData[0]);
+		Assert.same([65532, 65532, 160000 - 131064], [for (index in 0...3) batch.packetMeshes[index].numVertices]);
+		Assert.floatEquals(16383 - 2, batch.packetMeshes[1].vertexData.rawData[0]);
 		Assert.equals(texture, batch.packetMeshes[2].material.texture);
 		Assert.floatEquals(-2.0, batch.getLocalBounds().x);
 		Assert.floatEquals(40003.0, batch.getLocalBounds().width);

@@ -75,6 +75,7 @@ import gx.rendering.ShaderUniform;
 import gx.rendering.ShaderUniformType;
 import gx.rendering.TextureHandle;
 import gx.rendering.TextureBatchMode;
+import gx.rendering.IndexData;
 import gx.rendering.VertexDataAttribute;
 import gx.rendering.VertexData;
 import gx.rendering.VertexDataFormat;
@@ -142,7 +143,7 @@ class VulkanRenderContext implements RenderContext
 {
 	private static inline var FLOATS_PER_QUAD_VERTEX:Int = 8;
 	private static inline var FLOATS_PER_MULTI_SAMPLER_VERTEX:Int = 9;
-	private static inline var MAX_PARTICLE_FALLBACK_QUADS:Int = 16384;
+	private static inline var MAX_PARTICLE_FALLBACK_QUADS:Int = IndexData.MAX_QUADS;
 	private static inline var QUAD_VERTEX_STRIDE_BYTES:Int = FLOATS_PER_QUAD_VERTEX * 4;
 	private static inline var MULTI_SAMPLER_VERTEX_STRIDE_BYTES:Int = FLOATS_PER_MULTI_SAMPLER_VERTEX * 4;
 	private static inline var PARTICLE_INSTANCE_STRIDE_BYTES:Int = ParticleBatch.INSTANCE_FLOATS * 4;
