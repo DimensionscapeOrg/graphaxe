@@ -6392,17 +6392,26 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		}
 		else
 		{
-			var dirty = handle.width == data.width && handle.height == data.height ? data.__dirtyPixelsSince(handle.sourceRevision) : null;
-			var pixels = UInt8Array.fromBytes(dirty != null ? data.__pixelRegionBytes(dirty) : data.pixels);
-			if (handle.width == data.width && handle.height == data.height)
+			var sameSize = handle.width == data.width && handle.height == data.height;
+			var dirty = sameSize ? data.__dirtyRegionsSince(handle.sourceRevision) : null;
+			if (dirty != null)
 			{
-				glTexSubImage2DCompat(GL.TEXTURE_2D, 0, dirty != null ? Std.int(dirty.x) : 0, dirty != null ? Std.int(dirty.y) : 0,
-					dirty != null ? Std.int(dirty.width) : data.width, dirty != null ? Std.int(dirty.height) : data.height, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
-				if (dirty != null) { handle.regionalUploadCount++; handle.regionalUploadBytes += pixels.length; }
+				for (region in dirty)
+				{
+					var bytes = UInt8Array.fromBytes(data.__pixelRegionBytes(region));
+					glTexSubImage2DCompat(GL.TEXTURE_2D, 0, Std.int(region.x), Std.int(region.y), Std.int(region.width), Std.int(region.height), GL.RGBA,
+						GL.UNSIGNED_BYTE, bytes);
+					handle.regionalUploadCount++;
+					handle.regionalUploadBytes += bytes.length;
+				}
+			}
+			else if (sameSize)
+			{
+				glTexSubImage2DCompat(GL.TEXTURE_2D, 0, 0, 0, data.width, data.height, GL.RGBA, GL.UNSIGNED_BYTE, UInt8Array.fromBytes(data.pixels));
 			}
 			else
 			{
-				glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, pixels);
+				glTexImage2DCompat(GL.TEXTURE_2D, 0, GL.RGBA, data.width, data.height, 0, GL.RGBA, GL.UNSIGNED_BYTE, UInt8Array.fromBytes(data.pixels));
 			}
 		}
 

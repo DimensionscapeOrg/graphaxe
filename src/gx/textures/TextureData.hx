@@ -414,6 +414,12 @@ class TextureData
 		return __pixelUpdates != null && __pixelUpdates.revision == __revision ? __pixelUpdates.since(revision) : null;
 	}
 
+	/** The same in one rectangle or more, without what lies between changes far apart. Null where that is. */
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
+	private function __dirtyRegionsSince(revision:Int):Array<Rectangle> {
+		return __pixelUpdates != null && __pixelUpdates.revision == __revision ? __pixelUpdates.regionsSince(revision) : null;
+	}
+
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
 	@:allow(gx.textures.DynamicTextureAtlas)

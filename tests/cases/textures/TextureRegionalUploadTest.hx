@@ -53,10 +53,11 @@ class TextureRegionalUploadTest extends Test {
         Assert.equals(second[0].revision,state.pending(family)[0].revision);
         state.acknowledge(second); Assert.equals(0,state.pending(family).length);
     }
-    public function testReplacementHistoryExpiryAndMembershipRequireFullPath():Void {
+    public function testReplacementAndMembershipRequireFullPath():Void {
         var t=texture(0), state=new TextureArrayUploadState(family);
-        for (i in 0...65) t.data.__updatePixelRegion(0,0,1,1,Bytes.alloc(4));
-        Assert.isFalse(state.canPatch(family)); Assert.isNull(state.pending(family));
+        // However many changes there were, only where they were is sent
+        for (i in 0...600) t.data.__updatePixelRegion(i%4,i%3,1,1,Bytes.alloc(4));
+        Assert.isTrue(state.canPatch(family)); Assert.equals(4.0,state.pending(family)[0].rect.width); Assert.equals(3.0,state.pending(family)[0].rect.height);
         state=new TextureArrayUploadState(family);
         t.data.__replacePixels(16,16,Bytes.alloc(1024),false);
         Assert.isNull(state.pending(family));

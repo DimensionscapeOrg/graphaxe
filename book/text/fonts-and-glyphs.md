@@ -238,8 +238,8 @@ Tracked raster writes refresh only the dirty region of an independently resident
 keeping its existing CPU pixel storage and shared GPU payload. This applies to ordinary 2D font
 textures as well as font-array layers; no sprite tree or external residency manager is required.
 The existing low-level texture update journal lets compatible OpenGL textures upload that region
-without reallocating their storage. Replaced bitmaps, dimension/alpha changes, untracked revisions
-and expired dirty history still request a full refresh. Vulkan also uses tracked regional writes
+without reallocating their storage. Replaced bitmaps, dimension/alpha changes and untracked
+revisions still request a full refresh. Vulkan also uses tracked regional writes
 for compatible CPU-backed 2D textures and array layers. Initial rasterization and newly resident
 pages still require pixel copies/uploads.
 
@@ -337,8 +337,8 @@ bitmap revisions safely refresh the complete block. CPU updates replace pixels w
 
 OpenGL updates existing 2D textures/array layers with subimage writes when dimensions, membership,
 alpha/mip policy and tracked history permit. Multiple contexts retain independent revision cursors;
-full replacement, membership changes, mipmapped arrays and expired history keep the full-refresh
-path. Vulkan uses the same generic source journal with its own revision cursors. Compatible raw,
+full replacement, membership changes, and mipmapped arrays keep the full-refresh
+path. Changes far apart on a page are uploaded apart, not with everything that lies between them. Vulkan uses the same generic source journal with its own revision cursors. Compatible raw,
 unmipmapped 2D/array edits upload tightly packed regions into the existing image, preserving views,
 samplers and unaffected pixels/layers. Multiple dirty layers share one staging allocation; unchanged
 arrays do not allocate a new update list on each use. In-flight staging and replaced images survive

@@ -225,8 +225,8 @@ class GlyphTextureTreeTest extends Test {
 		@:privateAccess var later=data.__dirtyPixelsSince(second);
 		Assert.equals(4.0,earlier.width); Assert.equals(1.0,later.width);
 		@:privateAccess Assert.equals(4.0,data.__dirtyPixelsSince(first).width);
-		for (i in 0...70) tree.updateBitmapDataRegion(id,source,new Rectangle(2,2,1,1));
-		@:privateAccess Assert.isNull(data.__dirtyPixelsSince(first));
+		for (i in 0...600) tree.updateBitmapDataRegion(id,source,new Rectangle(2,2,1,1));
+		@:privateAccess Assert.isTrue(data.__dirtyPixelsSince(first).width >= 4.0);
 		@:privateAccess var latest=data.__revision;
 		@:privateAccess data.__replacePixels(data.width,data.height,data.pixels,data.premultipliedAlpha);
 		@:privateAccess Assert.isNull(data.__dirtyPixelsSince(latest));

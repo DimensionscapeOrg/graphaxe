@@ -113,7 +113,7 @@ class SharedGlyphTextureTest extends Test {
         @:privateAccess var accumulated=data.__dirtyPixelsSince(first);
         Assert.notNull(accumulated); if (accumulated != null) Assert.equals(4.0,accumulated.width);
     }
-    public function testUntrackedAndExpiredIndependentUpdatesUseFullReplacement():Void {
+    public function testUntrackedUpdatesUseFullReplacementAndManyTrackedOnesDont():Void {
         var p=page(), a=field(), texture=a._getTextureForTile(p,0), data=texture.data, original=data.pixels;
         @:privateAccess var first=data.__revision;
         p.bitmapData.setPixel32(0,0,0xFF123456); p.revision++;
@@ -126,7 +126,7 @@ class SharedGlyphTextureTest extends Test {
             p.bitmapData.setPixel32(1,1,i); p.markGlyphPixelsChanged(new Rectangle(1,1,1,1));
         }
         a._getTextureForTile(p,0);
-        Assert.isFalse(before == data.pixels);
+        Assert.isTrue(before == data.pixels);
         Assert.equals(p.bitmapData.getPixels(p.bitmapData.rect).toHex(),data.pixels.toHex());
     }
     public function testTrackedWritesAlsoPatchPlainTwoDimensionalFontTextures():Void {
