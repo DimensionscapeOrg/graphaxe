@@ -117,6 +117,11 @@ class QuadSection extends Mesh
 		return value;
 	}
 
+	override private function __onTexturePlacementChanged():Void
+	{
+		if (material.texture != null) updateVertices();
+	}
+
 	private function updateVertices():Void
 	{
 		if (ratioValue <= 0.0 || widthValue <= 0.0 || heightValue <= 0.0)

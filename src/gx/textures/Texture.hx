@@ -36,10 +36,13 @@ class Texture
 	/** Whether the region is drawn mirrored top to bottom. */
 	public var flipY(default, null):Bool;
 	/**
-	 * Bumped each time the texture is moved to other storage (`gx.textures.RegionCache` retargets the textures it
-	 * manages): geometry built from its old UVs is stale. Meshes compare it as they are drawn.
+	 * Another number each time the texture is moved to other storage (`gx.textures.RegionCache` moves the
+	 * textures it manages), and `0` until then: geometry built from its old UVs is stale. Meshes compare it as they are drawn. No two moves have the same number, whichever textures they were of.
+	 *
+	 * A texture cut from one that is moved goes with it. It does so when this or a UV is read, so read one of them before
+	 * its `data` or `region`.
 	 */
-	public var placementRevision(default, null):Int = 0;
+	public var placementRevision(get, never):Int;
 	/** Content scale factor applied when converting native pixels to logical units. */
 	public var scale(get, never):Float;
 	/**
@@ -73,8 +76,22 @@ class Texture
 	/** Bottom V coordinate for the visible region. */
 	public var v2(get, never):Float;
 
+	/** The number of the last move of any texture: while it is the same, nothing that was up to date is out of date. */
+	@:allow(gx)
+	private static var __moves(default, null):Int = 0;
+
 	private var disposed:Bool = false;
+	/** Whether its owner may move it, or that of what it was cut from. */
+	@:allow(gx)
+	private var __movable:Bool = false;
 	private var ownsData:Bool;
+	private var placements:Int = 0;
+	/** What it was cut from, if that may be moved, and where that was when this was last put beside it. */
+	private var origin:Texture;
+	private var originPlacement:Int = 0;
+	private var originRotated:Bool = false;
+	private var originX:Float = 0.0;
+	private var originY:Float = 0.0;
 
 	/**
 	 * Creates a texture wrapper around native texture data.
@@ -360,12 +377,15 @@ class Texture
 			flipY:Bool = false):Texture
 	{
 		if (texture == null) return null;
+		texture.__settle();
 		var source = texture.region;
 		var resolvedRegion = region != null
 			? new Rectangle(texture.flipX ? source.right - region.right : source.x + region.x,
 				texture.flipY ? source.bottom - region.bottom : source.y + region.y, region.width, region.height)
 			: source.clone();
-		return new SubTexture(texture.data, resolvedRegion, frame, rotated, flipX != texture.flipX, flipY != texture.flipY);
+		var view = new SubTexture(texture.data, resolvedRegion, frame, rotated, flipX != texture.flipX, flipY != texture.flipY);
+		if (texture.__movable) view.cutFrom(texture);
+		return view;
 	}
 
 	/**
@@ -405,22 +425,73 @@ class Texture
 	}
 
 	/**
-	 * Disposes the texture wrapper and, when owned, the underlying native texture data.
-	 */
-	/**
 	 * Moves the texture to `region` (logical units) of `data`, keeping its frame, so it draws at the same logical size
 	 * from other storage (a cache slot, or a smaller fallback page). The texture never owns retargeted data.
 	 */
 	@:allow(gx.textures)
-	private function __retarget(data:TextureData, region:Rectangle):Void
+	private function __retarget(data:TextureData, region:Rectangle, rotated:Bool = false):Void
 	{
 		this.data = data;
 		this.region = region;
-		rotated = false;
+		this.rotated = rotated;
 		ownsData = false;
-		placementRevision++;
+		placements = ++__moves;
 	}
 
+	/** Has `data` and `region` be where the texture is now. */
+	@:allow(gx.textures)
+	private inline function __settle():Void
+	{
+		if (origin != null) followOrigin();
+	}
+
+	private function get_placementRevision():Int
+	{
+		if (origin != null) followOrigin();
+		return placements;
+	}
+
+	/** What this was cut from in the end, with which it moves, or the texture itself. */
+	@:allow(gx.display)
+	private function __getRoot():Texture
+	{
+		var root = this;
+		while (root.origin != null) root = root.origin;
+		return root;
+	}
+
+	private function cutFrom(texture:Texture):Void
+	{
+		__movable = true;
+		origin = texture;
+		originPlacement = texture.placementRevision;
+		originRotated = texture.rotated;
+		originX = texture.region.x;
+		originY = texture.region.y;
+	}
+
+	/** Where its origin has been moved, this goes to the same part of it. */
+	private function followOrigin():Void
+	{
+		var placement = origin.placementRevision;
+		if (placement == originPlacement || origin.region == null || region == null) return;
+		if (origin.rotated != originRotated)
+		{
+			// It is laid out another way there, so this stays with the storage it has
+			origin = null;
+			return;
+		}
+		originPlacement = placement;
+		data = origin.data;
+		region = new Rectangle(region.x + origin.region.x - originX, region.y + origin.region.y - originY, region.width, region.height);
+		originX = origin.region.x;
+		originY = origin.region.y;
+		placements = placement;
+	}
+
+	/**
+	 * Disposes the texture wrapper and, when owned, the underlying native texture data.
+	 */
 	public function dispose():Void
 	{
 		if (disposed) return;
@@ -434,6 +505,7 @@ class Texture
 		data = null;
 		frame = null;
 		region = null;
+		origin = null;
 	}
 
 	/**
@@ -445,6 +517,7 @@ class Texture
 	 */
 	public function toBitmapData(includeFrame:Bool = false):BitmapData
 	{
+		__settle();
 		return BitmapData.fromTexture(this, includeFrame);
 	}
 
@@ -604,12 +677,14 @@ class Texture
 
 	private function edgeU(far:Bool):Float
 	{
+		__settle();
 		var scaleFactor = resolveScale(data);
 		return (far ? region.x * scaleFactor + region.width * scaleFactor : region.x * scaleFactor) / data.width;
 	}
 
 	private function edgeV(far:Bool):Float
 	{
+		__settle();
 		var scaleFactor = resolveScale(data);
 		var v = (far ? region.y * scaleFactor + region.height * scaleFactor : region.y * scaleFactor) / data.height;
 		return data.isStoredBottomUp() ? 1.0 - v : v;

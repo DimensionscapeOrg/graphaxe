@@ -63,6 +63,7 @@ class TileMapLayer
 	private var _shaderMaterialOwner:TileMapLayerMaterialProxyMesh;
 	private var _streamResidencyEnabled:Bool = true;
 	private var _tileset:Tileset;
+	private var seenTextureMoves:Int = 0;
 	private var _tint:Int = 0xFFFFFF;
 	private var _visible:Bool = true;
 	private var activeStreamBindingEpochs:IntMap<Int> = new IntMap();
@@ -811,6 +812,25 @@ class TileMapLayer
 		if (owner != null) owner.__onLayerVisualChanged(false);
 	}
 
+	/** Has the chunks that hold a tile whose texture was moved (`Texture.placementRevision`) made again. */
+	@:allow(gx.display.TileMap)
+	private function __followTextures():Void
+	{
+		if (_tileset == null || Texture.__moves == seenTextureMoves) return;
+		seenTextureMoves = Texture.__moves;
+		for (chunk in chunks)
+		{
+			if (chunk == null || chunk.dirty || chunk.nonEmptyCount <= 0) continue;
+			var textures = chunk.textures, placements = chunk.placements;
+			for (index in 0...textures.length)
+			{
+				if (textures[index].placementRevision == placements[index]) continue;
+				chunk.dirty = true;
+				break;
+			}
+		}
+	}
+
 	private function onTilesetChanged(event:Event):Void
 	{
 		for (chunk in chunks)
@@ -840,6 +860,9 @@ class TileMapChunk
 	public var packetCount:Int = 0;
 	public var prefersArrayPacking:Bool = false;
 	public var packets:Array<TileRenderPacket> = [];
+	/** The textures its tiles are drawn with that can be moved, and the `placementRevision` each had as it was laid out. */
+	public var textures:Array<Texture> = [];
+	public var placements:Array<Int> = [];
 	public var streamBindingIndices:Array<Int> = [];
 	public var tileIds:Int32Array;
 	public var tints:Int32Array;

@@ -15,6 +15,10 @@ import gx.errors.StateError;
 
 /**
  * Batchable mesh that merges multiple meshes into one or more render packets.
+ *
+ * What is added is copied, but the batch keeps to its textures: where one is moved to other storage
+ * (`Texture.placementRevision`), what was added with it is drawn from there. It no longer does once {@link addMeshAt} has
+ * written over a part of it or its `texture` was set by hand, until it is cleared.
  */
 class MeshBatch extends Mesh
 {
@@ -25,6 +29,13 @@ class MeshBatch extends Mesh
 	private var canonicalQuadIndices:Bool = true;
 	private var packetMeshes:Array<Mesh> = [];
 	private var packetPresentationDirty:Bool = false;
+	/** What its vertices were added with, in order: only `activeTextureRuns` of them, and none if none of it can be moved. */
+	private var textureRuns:Array<MeshBatchTextureRun> = [];
+	private var activeTextureRuns:Int = 0;
+	/** `Texture.__moves` as the textures were last followed. */
+	private var seenTextureMoves:Int = 0;
+	/** What a vertex was added with is not known any more. */
+	private var overwritten:Bool = false;
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	private var _standaloneHandle:StandaloneMeshBatchHandle;
 
@@ -49,6 +60,8 @@ class MeshBatch extends Mesh
 		}
 		packetMeshes.resize(0);
 		activePacketCount = 0;
+		textureRuns.resize(0);
+		activeTextureRuns = 0;
 
 		if (_standaloneHandle != null)
 		{
@@ -84,8 +97,27 @@ class MeshBatch extends Mesh
 	{
 		// Its UVs are copied now: a texture moved to other storage since they were built rebuilds them first
 		if (mesh != null) mesh.__syncTexturePlacement();
+		__followTextures();
 		if (!canAddMesh(mesh)) return false;
 
+		noteTextures(mesh);
+		appendMesh(mesh, transform, alpha);
+		super.__setGeometryChanged(true, true);
+		return true;
+	}
+
+	/** Adds a mesh at the end: a batch with several textures a texture at a time, as each has a packet of its own. */
+	private function appendMesh(mesh:Mesh, transform:Matrix, alpha:Float):Void
+	{
+		var batch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+		if (batch != null && batch.activePacketCount > 1)
+		{
+			var empty = numVertices == 0;
+			batch.syncPacketPresentation();
+			for (index in 0...batch.activePacketCount) appendMesh(batch.packetMeshes[index], transform, alpha);
+			if (empty) blendMode = batch.blendMode;
+			return;
+		}
 		var vertexOffset = vertexData.numVertices;
 		var indexOffset = indexData.numIndices;
 
@@ -116,8 +148,6 @@ class MeshBatch extends Mesh
 		{
 			appendPacketMesh(mesh, transform, alpha);
 		}
-		super.__setGeometryChanged(true, true);
-		return true;
 	}
 
 	/**
@@ -136,6 +166,7 @@ class MeshBatch extends Mesh
 	{
 		if (mesh == null) return false;
 		mesh.__syncTexturePlacement();
+		__followTextures();
 		if (!canAddMesh(mesh)) return false;
 
 		var oldVertexCount = vertexData.numVertices;
@@ -144,9 +175,8 @@ class MeshBatch extends Mesh
 		var targetIndexID = indexID >= 0 ? indexID : oldIndexCount;
 		var resolvedTransform = ignoreTransformations ? null : transform;
 		var appending = targetVertexID == oldVertexCount && targetIndexID == oldIndexCount;
-		var packetized = activePacketCount > 0;
 
-		if (!appending && packetized)
+		if (!appending && activePacketCount > 0)
 		{
 			return false;
 		}
@@ -154,6 +184,15 @@ class MeshBatch extends Mesh
 		if (!ignoreTransformations && resolvedTransform == null)
 		{
 			resolvedTransform = mesh.getLocalMatrix();
+		}
+
+		if (appending)
+		{
+			if (oldVertexCount + mesh.numVertices > IndexData.MAX_VERTICES) return false;
+			noteTextures(mesh);
+			appendMesh(mesh, resolvedTransform, alpha);
+			super.__setGeometryChanged(true, true);
+			return true;
 		}
 
 		if (oldVertexCount == 0)
@@ -164,32 +203,20 @@ class MeshBatch extends Mesh
 				vertexData = new VertexData(0, material.getVertexFormat());
 			}
 			blendMode = mesh.blendMode;
-			canonicalQuadIndices = true;
-		}
-		else if (appending && !packetized && !material.canBatchWith(mesh.material))
-		{
-			activatePacketizationFromMergedBatch();
-			packetized = true;
 		}
 
 		var requiredVertices = targetVertexID + mesh.numVertices;
 		var requiredIndices = targetIndexID + mesh.numIndices;
 		if (requiredVertices > IndexData.MAX_VERTICES) return false;
+		overwritten = true;
+		activeTextureRuns = 0;
 		if (requiredVertices > vertexData.numVertices) vertexData.setNumVertices(requiredVertices);
 		if (requiredIndices > indexData.numIndices) indexData.setNumIndices(requiredIndices);
 
 		material.copyVertexDataToTarget(mesh.vertexData, vertexData, targetVertexID, resolvedTransform, alpha);
 		mesh.material.copyIndexDataToRaw(mesh.indexData, indexData.rawData, targetIndexID, targetVertexID);
 
-		canonicalQuadIndices = canonicalQuadIndices
-			&& appending
-			&& (targetVertexID & 3) == 0
-			&& (targetIndexID % 6) == 0
-			&& mesh.usesCanonicalQuadIndices();
-		if (packetized)
-		{
-			appendPacketMesh(mesh, resolvedTransform, alpha);
-		}
+		canonicalQuadIndices = false;
 		super.__setGeometryChanged(true, true);
 		return true;
 	}
@@ -230,8 +257,10 @@ class MeshBatch extends Mesh
 	public function addTexturedQuad(quadMaterial:Material, x:Float, y:Float, scaleX:Float = 1.0, scaleY:Float = 1.0,
 			color:Int = 0xFFFFFF, alpha:Float = 1.0, quadBlendMode:BlendMode = BlendMode.NORMAL):Bool
 	{
+		__followTextures();
 		if (!canAddTexturedQuad(quadMaterial, quadBlendMode)) return false;
 		var texture = quadMaterial.texture;
+		noteTexture(texture, 4, 6);
 		var vertexOffset = numVertices, indexOffset = numIndices;
 		if (vertexOffset == 0) {
 			material = quadMaterial.clone();
@@ -325,6 +354,8 @@ class MeshBatch extends Mesh
 	 */
 	public function addQuadRange(source:MeshBatch, firstQuad:Int, count:Int, dx:Float = 0.0, dy:Float = 0.0):Bool
 	{
+		__followTextures();
+		if (source != null) source.__followTextures();
 		if (!canAddQuadRange(source, firstQuad, count)) return false;
 		if (count == 0) return true;
 		source.syncPacketPresentation();
@@ -334,6 +365,7 @@ class MeshBatch extends Mesh
 			var end = offset + Std.int(mesh.numVertices / 4);
 			var start = Std.int(Math.max(firstQuad, offset)), stop = Std.int(Math.min(firstQuad + count, end));
 			if (stop > start) {
+				noteQuads(source, mesh.material.texture, start, stop);
 				if (numVertices == 0) {
 					material = mesh.material.clone(); blendMode = source.blendMode;
 					if (!vertexData.format.isStandard()) vertexData = new VertexData();
@@ -378,11 +410,11 @@ class MeshBatch extends Mesh
 		}
 	}
 
-	/** Removes all merged geometry and packet state. */
 	/** Brings the vertex data up to date before the painter draws this batch as is, outside the batcher. */
 	@:allow(gx.rendering.Painter)
 	private function __prepareStandaloneDraw():Void {}
 
+	/** Removes all merged geometry and packet state. */
 	public function clear():Void
 	{
 		vertexData.setNumVertices(0);
@@ -390,6 +422,7 @@ class MeshBatch extends Mesh
 		canonicalQuadIndices = true;
 		resetPackets();
 		packetPresentationDirty = false;
+		forgetTextures();
 		super.__setGeometryChanged(true, true);
 	}
 
@@ -415,6 +448,8 @@ class MeshBatch extends Mesh
 			}
 		}
 		activePacketCount = keepPackets;
+		while (activeTextureRuns > 0 && textureRuns[activeTextureRuns - 1].firstVertex >= count * 4) textureRuns[--activeTextureRuns].texture = null;
+		if (activeTextureRuns > 0) textureRuns[activeTextureRuns - 1].endAt(count * 4, count * 6);
 		vertexData.setNumVertices(count * 4);
 		indexData.setNumIndices(count * 6);
 		super.__setGeometryChanged(true, true);
@@ -491,6 +526,164 @@ class MeshBatch extends Mesh
 			if (projection != null) processor.addMeshProjected(packet, transform, alpha, projection, context);
 			else processor.addMesh(packet, transform, alpha, context);
 		}
+	}
+
+	/** Has what was added with a texture that was moved since be drawn from where it is now. One integer compare when none was. */
+	@:allow(gx.rendering.Painter)
+	@:allow(gx.display.Mesh)
+	private inline function __followTextures():Void
+	{
+		if (activeTextureRuns > 0 && Texture.__moves != seenTextureMoves) followTextures();
+	}
+
+	private function followTextures():Void
+	{
+		seenTextureMoves = Texture.__moves;
+		var moved = false;
+		for (index in 0...activeTextureRuns) if (textureRuns[index].isMoved()) moved = true;
+		if (!moved) return;
+
+		var last = textureRuns[activeTextureRuns - 1];
+		if (last.firstVertex + last.vertexCount != numVertices || last.firstIndex + last.indexCount != numIndices
+			|| (activePacketCount == 0 && textureToFollow(material.texture) != textureRuns[0].texture))
+		{
+			// It holds something else by now
+			forgetTextures();
+			overwritten = true;
+			return;
+		}
+		for (index in 0...activeTextureRuns) textureRuns[index].follow(vertexData);
+		packAgain();
+		super.__setGeometryChanged(true, true);
+	}
+
+	/** Makes the packets again: what was on one page may be on several now, or the other way round. */
+	private function packAgain():Void
+	{
+		var alike = true;
+		for (index in 1...activeTextureRuns) if (textureRuns[index].getData() != textureRuns[0].getData()) alike = false;
+		resetPackets();
+		if (alike)
+		{
+			if (material.texture == null) material.texture = textureRuns[0].texture;
+			packetPresentationDirty = false;
+			return;
+		}
+
+		var first = 0;
+		while (first < activeTextureRuns)
+		{
+			var run = textureRuns[first], end = first + 1;
+			while (end < activeTextureRuns && textureRuns[end].getData() == run.getData()) end++;
+			var last = textureRuns[end - 1];
+			var packet = acquirePacketFromMaterial(material);
+			packet.material.texture = run.texture;
+			var stride = vertexData.format.stride, firstFloat = run.firstVertex * stride;
+			var vertexCount = last.firstVertex + last.vertexCount - run.firstVertex;
+			packet.vertexData.setNumVertices(vertexCount);
+			var from = vertexData.rawData, to = packet.vertexData.rawData;
+			for (index in 0...vertexCount * stride) to[index] = from[firstFloat + index];
+			var indexCount = last.firstIndex + last.indexCount - run.firstIndex;
+			packet.indexData.setNumIndices(indexCount);
+			var fromIndices = indexData.rawData, toIndices = packet.indexData.rawData;
+			for (index in 0...indexCount) toIndices[index] = fromIndices[run.firstIndex + index] - run.firstVertex;
+			packet.__setGeometryChanged(true, true);
+			first = end;
+		}
+		material.texture = null;
+		packetPresentationDirty = false;
+	}
+
+	private function forgetTextures():Void
+	{
+		for (index in 0...activeTextureRuns) textureRuns[index].texture = null;
+		activeTextureRuns = 0;
+		overwritten = false;
+	}
+
+	/** Takes down what `mesh`, which is about to be added, is drawn with. */
+	private function noteTextures(mesh:Mesh):Void
+	{
+		var batch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+		if (batch == null || (batch.activeTextureRuns == 0 && batch.activePacketCount <= 1))
+		{
+			noteTexture(mesh.texture, mesh.numVertices, mesh.numIndices);
+			return;
+		}
+		if (!startNoting(batch.activeTextureRuns > 0)) return;
+		for (index in 0...batch.activeTextureRuns)
+		{
+			var run = batch.textureRuns[index];
+			addTextureRun(run.texture, run.vertexCount, run.indexCount);
+		}
+		if (batch.activeTextureRuns == 0) addPacketRuns(batch);
+	}
+
+	/** The same for some of the quads of `source`, which are all in one packet of `texture`. */
+	private function noteQuads(source:MeshBatch, texture:Texture, start:Int, stop:Int):Void
+	{
+		if (source.activeTextureRuns == 0)
+		{
+			noteTexture(texture, (stop - start) * 4, (stop - start) * 6);
+			return;
+		}
+		if (!startNoting(true)) return;
+		for (index in 0...source.activeTextureRuns)
+		{
+			var run = source.textureRuns[index];
+			var from = Std.int(run.firstVertex / 4), to = Std.int((run.firstVertex + run.vertexCount) / 4);
+			if (from < start) from = start;
+			if (to > stop) to = stop;
+			if (to > from) addTextureRun(run.texture, (to - from) * 4, (to - from) * 6);
+		}
+	}
+
+	/** Takes down that the next so many vertices and indices are drawn with `texture`. */
+	private function noteTexture(texture:Texture, vertexCount:Int, indexCount:Int):Void
+	{
+		if (startNoting(texture != null && texture.__movable)) addTextureRun(texture, vertexCount, indexCount);
+	}
+
+	/** @return Whether what is added next is to be taken down, which it is from the first texture on that is `movable`. */
+	private function startNoting(movable:Bool):Bool
+	{
+		if (numVertices == 0) forgetTextures();
+		if (activeTextureRuns > 0) return true;
+		if (overwritten || !movable) return false;
+		seenTextureMoves = Texture.__moves;
+		if (activePacketCount > 0) addPacketRuns(this);
+		else if (numVertices > 0) addTextureRun(material.texture, numVertices, numIndices);
+		return true;
+	}
+
+	private function addPacketRuns(batch:MeshBatch):Void
+	{
+		for (index in 0...batch.activePacketCount)
+		{
+			var packet = batch.packetMeshes[index];
+			addTextureRun(packet.material.texture, packet.numVertices, packet.numIndices);
+		}
+	}
+
+	/** Textures cut from one that can be moved go where it goes, so they are followed as one: a page of letters, say. */
+	private static inline function textureToFollow(texture:Texture):Texture
+	{
+		return texture != null && texture.__movable ? texture.__getRoot() : texture;
+	}
+
+	private function addTextureRun(texture:Texture, vertexCount:Int, indexCount:Int):Void
+	{
+		texture = textureToFollow(texture);
+		var last = activeTextureRuns > 0 ? textureRuns[activeTextureRuns - 1] : null;
+		if (last != null && last.texture == texture)
+		{
+			last.vertexCount += vertexCount;
+			last.indexCount += indexCount;
+			return;
+		}
+		if (activeTextureRuns == textureRuns.length) textureRuns.push(new MeshBatchTextureRun());
+		textureRuns[activeTextureRuns++].begin(texture, last != null ? last.firstVertex + last.vertexCount : 0,
+			last != null ? last.firstIndex + last.indexCount : 0, vertexCount, indexCount);
 	}
 
 	private function appendPacketMesh(mesh:Mesh, ?transform:Matrix, alpha:Float = 1.0):Void
@@ -604,5 +797,103 @@ class MeshBatch extends Mesh
 		}
 
 		activePacketCount = 0;
+	}
+}
+
+/** Vertices of a batch that follow each other and move with one texture, and where on its page that was. */
+private class MeshBatchTextureRun
+{
+	public var firstIndex:Int = 0;
+	public var firstVertex:Int = 0;
+	public var indexCount:Int = 0;
+	public var texture:Texture;
+	public var vertexCount:Int = 0;
+
+	private var bottomUp:Bool = false;
+	private var pageHeight:Float = 1.0;
+	private var pageWidth:Float = 1.0;
+	private var placement:Int = 0;
+	private var rotated:Bool = false;
+	// The texture's part of its page, in pixels
+	private var height:Float = 0.0;
+	private var width:Float = 0.0;
+	private var x:Float = 0.0;
+	private var y:Float = 0.0;
+
+	public function new() {}
+
+	public function begin(texture:Texture, firstVertex:Int, firstIndex:Int, vertexCount:Int, indexCount:Int):Void
+	{
+		this.texture = texture;
+		this.firstVertex = firstVertex;
+		this.firstIndex = firstIndex;
+		this.vertexCount = vertexCount;
+		this.indexCount = indexCount;
+		if (texture != null && texture.__movable) remember();
+	}
+
+	public inline function getData():gx.textures.TextureData
+	{
+		return texture != null ? texture.data : null;
+	}
+
+	public function endAt(vertex:Int, index:Int):Void
+	{
+		vertexCount = vertex - firstVertex;
+		indexCount = index - firstIndex;
+	}
+
+	public inline function isMoved():Bool
+	{
+		return texture != null && texture.__movable && texture.placementRevision != placement;
+	}
+
+	/** Moves its vertices' UVs to the same places of the picture where that is now. */
+	public function follow(vertices:VertexData):Void
+	{
+		if (!isMoved()) return;
+		if (texture.data == null || texture.region == null)
+		{
+			placement = texture.placementRevision;
+			return;
+		}
+		var oldX = x, oldY = y, oldWidth = width, oldHeight = height;
+		var oldPageWidth = pageWidth, oldPageHeight = pageHeight, oldBottomUp = bottomUp, wasRotated = rotated;
+		remember();
+
+		var stride = vertices.format.stride, raw = vertices.rawData;
+		var offset = firstVertex * stride + vertices.format.requireAttribute(VertexDataFormat.ATTRIBUTE_TEX_COORDS).offset;
+		for (_ in 0...vertexCount)
+		{
+			// Across and down its part of the page, from 0 to 1
+			var across = (raw[offset] * oldPageWidth - oldX) / oldWidth;
+			var down = ((oldBottomUp ? 1.0 - raw[offset + 1] : raw[offset + 1]) * oldPageHeight - oldY) / oldHeight;
+			if (wasRotated != rotated)
+			{
+				// One that is turned has the picture's left edge along its top, and its top along its right
+				var turned = rotated ? 1.0 - down : down;
+				down = rotated ? across : 1.0 - across;
+				across = turned;
+			}
+			var v = (y + down * height) / pageHeight;
+			raw[offset] = (x + across * width) / pageWidth;
+			raw[offset + 1] = bottomUp ? 1.0 - v : v;
+			offset += stride;
+		}
+	}
+
+	private function remember():Void
+	{
+		placement = texture.placementRevision;
+		var data = texture.data, region = texture.region, scale = texture.scale;
+		if (data == null || region == null) return;
+		pageWidth = data.width;
+		pageHeight = data.height;
+		bottomUp = data.isStoredBottomUp();
+		rotated = texture.rotated;
+		x = region.x * scale;
+		y = region.y * scale;
+		width = region.width * scale;
+		height = region.height * scale;
 	}
 }

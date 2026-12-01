@@ -593,6 +593,9 @@ class TileMap extends DisplayObject
 		notifyViewsChanged(boundsChanged);
 	}
 
+	/** The `tileListing` each tile id was last listed in: a chunk lists each of its tiles' textures once. */
+	private var listedTiles:Array<Int> = [];
+	private var tileListing:Int = 0;
 	private var _scrollX:Float = 0.0;
 	private var _scrollY:Float = 0.0;
 
@@ -713,6 +716,7 @@ class TileMap extends DisplayObject
 			var layer = layers[layerIndex];
 			if (layer == null || !layer.visible || layer.alpha <= 0.0 || layer.tileset == null) continue;
 
+			layer.__followTextures();
 			var layerTranslationX = resolveLayerTranslationX(layer);
 			var layerTranslationY = resolveLayerTranslationY(layer);
 			findChunksInView(visibleRect, layerTranslationX, layerTranslationY);
@@ -929,6 +933,8 @@ class TileMap extends DisplayObject
 		var animatedCellCount = 0;
 		var cellCount = chunk.tileIds.length;
 		chunk.streamBindingIndices.resize(0);
+		var movableCount = 0;
+		tileListing++;
 		for (cellIndex in 0...cellCount)
 		{
 			var tileId = chunk.tileIds[cellIndex];
@@ -939,7 +945,15 @@ class TileMap extends DisplayObject
 			var speedScale = chunk.animationSpeedScales != null ? chunk.animationSpeedScales[cellIndex] : 1.0;
 			var resolvedTileId = layer.tileset.resolveTileId(tileId, overrideAnimationId, timeSeconds, phaseOffset, speedScale);
 			var texture = layer.tileset.getTexture(resolvedTileId);
-			if (texture == null || texture.data == null) continue;
+			if (texture == null) continue;
+			while (listedTiles.length <= resolvedTileId) listedTiles.push(0);
+			if (texture.__movable && listedTiles[resolvedTileId] != tileListing)
+			{
+				listedTiles[resolvedTileId] = tileListing;
+				chunk.textures[movableCount] = texture;
+				chunk.placements[movableCount++] = texture.placementRevision;
+			}
+			if (texture.data == null) continue;
 
 			var animationId = resolveAnimationId(layer.tileset, tileId, overrideAnimationId);
 			if (animationId >= 0)
@@ -958,6 +972,8 @@ class TileMap extends DisplayObject
 		}
 
 		chunk.animatedCells.resize(animatedCellCount);
+		chunk.textures.resize(movableCount);
+		chunk.placements.resize(movableCount);
 		if (groupCount == 0) return;
 
 		for (groupIndex in 0...groupCount)

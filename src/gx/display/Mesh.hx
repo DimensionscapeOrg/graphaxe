@@ -130,6 +130,7 @@ class Mesh extends DisplayObject
 	@:allow(gx.rendering) @:allow(gx.display)
 	private inline function __syncTexturePlacement():Void
 	{
+		if (_meshKind == KIND_BATCH) (cast this : MeshBatch).__followTextures();
 		var texture = _material != null ? _material.texture : null;
 		if (texture != null && texture.placementRevision != _seenTexturePlacement)
 		{

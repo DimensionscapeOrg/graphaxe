@@ -49,7 +49,7 @@ class Painter
 	}
 
 	/** Rebuilds bindings after a residency change without discarding glyph geometry. */
-	public function invalidateRetainedScene():Void { lastRenderedSceneRevision = -1; }
+	public function invalidateRetainedScene():Void { lastRenderedSceneRevision = -1; keptFrameStale = true; }
 	/** Discard unfinished CPU draw state after host loss; never submit or restore old GL scopes. */
 	public function abandonContextState():Void {
 		batchProcessor.reset();
@@ -71,6 +71,10 @@ class Painter
 	private var inlineTargetWidth:Int = 0;
 	private var lastRenderedHostTransform:Matrix;
 	private var lastRenderedSceneRevision:Int = -1;
+	/** `Texture.__moves` as the last frame was drawn. */
+	private var lastRenderedTextureMoves:Int = 0;
+	/** The frame the context has kept is out of date, though the scene is not: it must be kept anew before it is drawn again. */
+	private var keptFrameStale:Bool = false;
 	private var lastRenderedViewport:Viewport;
 	private var matrixStack:Array<Matrix>;
 	private var offscreenViewport:Viewport;
@@ -155,6 +159,12 @@ class Painter
 		resetAdvancedBlendMetrics();
 		#end
 		var sceneRevision = stage.__consumeRenderRevision();
+		if (Texture.__moves != lastRenderedTextureMoves)
+		{
+			// What it kept is drawn from where the textures were
+			lastRenderedTextureMoves = Texture.__moves;
+			invalidateRetainedScene();
+		}
 		var repeatedFrame = allowRetainedReuse && canReuseScene(sceneRevision, viewport, hostTransform);
 		setView(viewport.width, viewport.height);
 		copyViewport(frameViewport, viewport);
@@ -169,7 +179,7 @@ class Painter
 		#end
 		var sceneBuildStartUs = nowUs();
 
-		if (repeatedFrame && context.hasRetainedFrame(sceneRevision))
+		if (repeatedFrame && !keptFrameStale && context.hasRetainedFrame(sceneRevision))
 		{
 			if (textureUsageObserver != null) textureUsageObserver.replayRetainedFrame();
 			context.replayRetainedFrame(sceneRevision);
@@ -179,6 +189,7 @@ class Painter
 			if (repeatedFrame)
 			{
 				context.beginRetainedFrameCapture(sceneRevision);
+				keptFrameStale = false;
 			}
 
 			batchProcessor.beginFrameMetrics();
@@ -780,6 +791,7 @@ class Painter
 		object.__copyConcatenatedMatrix(parentTransform, world);
 		var worldAlpha = parentAlpha * object.alpha;
 		var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+		if (meshBatch != null) meshBatch.__followTextures();
 		if (canUseStandaloneMeshBatchFastPath(meshBatch))
 		{
 			if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
@@ -1669,6 +1681,7 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+			if (meshBatch != null) meshBatch.__followTextures();
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, projection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
@@ -1816,6 +1829,7 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
+			if (meshBatch != null) meshBatch.__followTextures();
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, activeProjection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);

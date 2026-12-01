@@ -134,6 +134,7 @@ class RegionCache implements ITextureUsageObserver
 			throw new ArgumentError('Region $index (${cutWidth}x$cutHeight) does not fit the cache\'s slots.');
 		var entry = new RegionCacheEntry(texture, source, index, cutWidth, cutHeight, innerX, innerY);
 		entries.set(texture, entry);
+		texture.__movable = true;
 	}
 
 	/** Stops managing `texture`, putting it back on its fallback. */
