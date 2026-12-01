@@ -341,6 +341,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var validatedTextureArraySupportReason:String = "not evaluated";
 	private var validatedTextureArraysSupported:Bool = false;
 	private var textureArraysSupported:Bool = false;
+	/** The sizes of array that the card has taken without an error. */
+	private var provenArraySizes:Map<String, Bool> = [];
 	private var immutableTextureStorageSupported:Bool = false;
 	private var blockUploadBC7Supported:Bool = false;
 	/** One bounded CPU reload strip shared by all staged arrays, never a complete payload. */
@@ -547,6 +549,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		validatedTextureArraySupportReason = "not evaluated";
 		validatedTextureArraysSupported = false;
 		textureArraysSupported = false;
+		provenArraySizes = [];
 		immutableTextureStorageSupported = false;
 		blockUploadBC7Supported = blockUploadASTCSupported = false;
 		sharedTextureHandles.resize(0);
@@ -6497,12 +6500,23 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var nativeTexture = resources.createTexture();
 		var layerCount = family.layerCount;
 		var compressedFamily = family.isCompressedFamily();
-		drainGlErrors();
+		// Layers that only the graphics card has are copied there: asking it what is bound for that takes longer than the rest
+		var copiesLayers = false;
+		if (!compressedFamily) for (layer in 0...layerCount)
+		{
+			var data = family.getTextureDataAt(layer);
+			if (data != null && data.pixels == null) copiesLayers = true;
+		}
+		// Every question about errors waits for the card, about 0.2 ms each in a browser, and an array may be made in the middle of
+		// play. So the first of a size is asked about, and the next ones are trusted, as ordinary textures are
+		var size = family.width + "x" + family.height + "x" + layerCount + (family.mipMapping ? "m" : "");
+		var asks = compressedFamily || copiesLayers || !provenArraySizes.exists(size);
+		if (asks) drainGlErrors();
 		bindTexture0(nativeTexture, false, GL.TEXTURE_2D_ARRAY);
 		GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
 		configureArrayTextureSampling(family.width, family.height, family.mipMapping, false);
 		if (compressedFamily) configureCompressedMipRange(GL.TEXTURE_2D_ARRAY,family.compressedMipLevelCount);
-		var samplingError = GL.getError();
+		var samplingError = asks ? GL.getError() : GL.NO_ERROR;
 		if (samplingError != GL.NO_ERROR)
 		{
 			resources.deleteTexture(nativeTexture);
@@ -6510,7 +6524,6 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			textureArraySupportReason = "disabled: array sampler setup failed for family " + family.id + " (" + samplingError + ")";
 			throw new RenderError("Texture array sampler setup failed for family " + family.id + " (" + samplingError + "); disabling texture-array batching.");
 		}
-		drainGlErrors();
 		if (compressedFamily)
 		{
 			if (!supportsPackedTextureFamily(family.compressedFamily))
@@ -6528,7 +6541,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		{
 			glTexImage3DCompat(GL.TEXTURE_2D_ARRAY, 0, getArrayTextureInternalFormat(), family.width, family.height, layerCount, 0, GL.RGBA, GL.UNSIGNED_BYTE, null);
 		}
-		var allocationError = GL.getError();
+		var allocationError = asks ? GL.getError() : GL.NO_ERROR;
 		if (allocationError != GL.NO_ERROR)
 		{
 			resources.deleteTexture(nativeTexture);
@@ -6562,14 +6575,17 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			}
 			else
 			{
-				previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
-				previousReadFramebuffer = GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING);
-				previousDrawFramebuffer = GLBindings.framebuffer(GL.DRAW_FRAMEBUFFER_BINDING);
-				readFramebuffer = resources.createFramebuffer();
-				drawFramebuffer = resources.createFramebuffer();
-				if (readFramebuffer == null || drawFramebuffer == null)
+				if (copiesLayers)
 				{
-					throw new RenderError("Texture array upload failed for family " + family.id + ": could not create layer upload framebuffer.");
+					previousFramebuffer = currentFramebuffer != null ? currentFramebuffer : GLBindings.framebuffer(GL.FRAMEBUFFER_BINDING);
+					previousReadFramebuffer = GLBindings.framebuffer(GL.READ_FRAMEBUFFER_BINDING);
+					previousDrawFramebuffer = GLBindings.framebuffer(GL.DRAW_FRAMEBUFFER_BINDING);
+					readFramebuffer = resources.createFramebuffer();
+					drawFramebuffer = resources.createFramebuffer();
+					if (readFramebuffer == null || drawFramebuffer == null)
+					{
+						throw new RenderError("Texture array upload failed for family " + family.id + ": could not create layer upload framebuffer.");
+					}
 				}
 				for (layer in 0...layerCount)
 				{
@@ -6583,7 +6599,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		{
 			layerUploadError = error;
 		}
-		if (!compressedFamily)
+		if (copiesLayers)
 		{
 			GL.bindFramebuffer(GL.READ_FRAMEBUFFER, previousReadFramebuffer);
 			GL.bindFramebuffer(GL.DRAW_FRAMEBUFFER, previousDrawFramebuffer);
@@ -6601,7 +6617,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		{
 			GL.generateMipmap(GL.TEXTURE_2D_ARRAY);
 		}
-		var uploadError = GL.getError();
+		var uploadError = asks ? GL.getError() : GL.NO_ERROR;
 		if (uploadError != GL.NO_ERROR)
 		{
 			resources.deleteTexture(nativeTexture);
@@ -6614,6 +6630,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			}
 			throw new RenderError("Compressed texture array upload failed for family " + family.id + " (" + uploadError + ").");
 		}
+		provenArraySizes.set(size, true);
 
 		for (layer in 0...layerCount) {
 			var data = family.getTextureDataAt(layer);

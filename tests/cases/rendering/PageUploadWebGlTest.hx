@@ -128,6 +128,49 @@ class PageUploadWebGlTest extends Test {
 		}
 	}
 
+	/** Asking the card whether something went wrong waits for it. Only the first array of a size is worth that. */
+	public function testOnlyTheFirstArrayOfASizeIsAskedAbout():Void {
+		var canvas = js.Browser.document.createCanvasElement(), native:Dynamic = canvas.getContext("webgl2");
+		if (native == null) {
+			Assert.pass();
+			return;
+		}
+		var previous = GL.context, asked = 0, ask:Dynamic = native.getError;
+		GL.context = cast native;
+		var context = new GLRenderContext(), painter = new Painter(), families = [], pictures = [];
+		native.getError = () -> {
+			asked++;
+			return Reflect.callMethod(native, ask, []);
+		};
+		for (size in [32, 32, 32, 48, 48, 32]) {
+			var picture = PictureFixture.numbered(size, size, null, pictures.length + 1), texture = picture.texture();
+			var family = new TextureArrayFamily("family" + pictures.length, 2), page = new Sprite(), image = new Image(texture);
+			family.addTexture(texture);
+			image.textureSmoothing = TextureSmoothing.NONE;
+			page.addChild(image);
+			asked = 0;
+			var drawn = PictureFixture.drawn(painter, context, page, size, size);
+			Assert.notNull(context.textureArrayHandles.get(family));
+			Assert.equals(pictures.length == 0 || pictures.length == 3, asked > 0, 'array ${pictures.length} asked $asked times');
+			Assert.equals(drawn, PictureFixture.drawn(painter, context, page, size, size));
+			// And what isn't asked about is there all the same
+			var alone = new Sprite(), loose = picture.texture(), plain = new Image(loose);
+			plain.textureSmoothing = TextureSmoothing.NONE;
+			alone.addChild(plain);
+			Assert.equals(PictureFixture.drawn(painter, context, alone, size, size), drawn);
+			Assert.equals(GL.NO_ERROR, GL.getError());
+			alone.dispose();
+			loose.dispose();
+			page.dispose();
+			families.push(family);
+			pictures.push(texture);
+		}
+		for (picture in pictures) picture.dispose();
+		for (family in families) family.dispose();
+		context.dispose();
+		GL.context = previous;
+	}
+
 	/** The page as it is in memory, as `PictureFixture.drawn` gives it. */
 	static function expected(atlas:DynamicTextureAtlas):String {
 		var pixels = atlas.texture.data.pixels;
