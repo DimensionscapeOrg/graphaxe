@@ -73,9 +73,9 @@ class PageUploadWebGlTest extends Test {
 	}
 
 	#if (js && html5)
-	/** The page is the same on the card as in memory, as whole pages and as parts of them. */
+	/** The page is the same on the card as in memory, for a page by itself and one in an array. */
 	public function testAPageIsKeptUpToDate():Void {
-		for (array in [false]) {
+		for (array in [false, true]) {
 			var canvas = js.Browser.document.createCanvasElement(), native:Dynamic = canvas.getContext("webgl2");
 			if (native == null) {
 				Assert.pass();

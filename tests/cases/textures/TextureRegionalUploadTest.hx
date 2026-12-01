@@ -53,21 +53,40 @@ class TextureRegionalUploadTest extends Test {
         Assert.equals(second[0].revision,state.pending(family)[0].revision);
         state.acknowledge(second); Assert.equals(0,state.pending(family).length);
     }
-    public function testReplacementAndMembershipRequireFullPath():Void {
+    public function testAReplacedLayerIsSentByItself():Void {
         var t=texture(0), state=new TextureArrayUploadState(family);
         // However many changes there were, only where they were is sent
         for (i in 0...600) t.data.__updatePixelRegion(i%4,i%3,1,1,Bytes.alloc(4));
         Assert.isTrue(state.canPatch(family)); Assert.equals(4.0,state.pending(family)[0].rect.width); Assert.equals(3.0,state.pending(family)[0].rect.height);
         state=new TextureArrayUploadState(family);
         t.data.__replacePixels(16,16,Bytes.alloc(1024),false);
-        Assert.isNull(state.pending(family));
+        whole(state,0,t);
         state=new TextureArrayUploadState(family);
-        texture(1); Assert.isNull(state.pending(family));
+        texture(1); Assert.isNull(state.pending(family)); // One layer more needs other storage
         state=new TextureArrayUploadState(family);
-        texture(0); Assert.isNull(state.pending(family)); // Replaced same-sized layer, not just pixels.
-        state=new TextureArrayUploadState(family);
+        var other=texture(0); // Another texture of the size, not just other pixels
+        whole(state,0,other);
         family.removeTexture(t); Assert.isTrue(state.canPatch(family)); // Already-displaced source was a no-op.
-        family.removeTexture(textures[2]); Assert.isNull(state.pending(family));
+        Assert.equals(0,state.pending(family).length);
+        family.removeTexture(textures[1]); Assert.equals(0,state.pending(family).length); // Nothing is sent for one that goes
+        family.removeTexture(other); Assert.isNull(state.pending(family));
+    }
+    public function testAFamilyOfASetSizeKeepsItsStorage():Void {
+        family.dispose(); family=new TextureArrayFamily('set-size',4);
+        Assert.equals(4,family.layerCount);
+        var first=texture(0), state=new TextureArrayUploadState(family), second=texture(1);
+        Assert.equals(4,family.layerCount);
+        whole(state,1,second);
+        family.removeTexture(first); Assert.isFalse(state.forget(first.data) == false); // The second is still there
+        whole(state,0,texture(0));
+        Assert.isFalse(new TextureArrayUploadState(new TextureArrayFamily('none',4)).canPatch(family));
+    }
+    /** Only this layer is sent, all of it, and once. */
+    function whole(state:TextureArrayUploadState,layer:Int,texture:Texture):Void {
+        var pending=state.pending(family);
+        Assert.equals(1,pending.length); Assert.equals(layer,pending[0].layer); Assert.equals(texture.data,pending[0].data);
+        Assert.equals(16.0,pending[0].rect.width); Assert.equals(16.0,pending[0].rect.height);
+        state.acknowledge(pending); Assert.equals(0,state.pending(family).length);
     }
     public function testDimensionsAlphaMipAndInvalidPixelsRejectPatching():Void {
         var t=texture(0), state=new TextureArrayUploadState(family);

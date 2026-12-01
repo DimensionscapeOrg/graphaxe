@@ -218,6 +218,10 @@ what is drawn among the pictures of an array in arrays too, a loose texture in o
 `TextureArrayFamily.minimumLayers` for a family that should only be an array once it has that many textures, and share draws
 with ordinary ones until then.
 
+An array grows by being made anew, with every texture in it sent again. A family whose members come and go should have its room
+from the start: `new TextureArrayFamily(id, capacity)`. A member that comes then sends only itself, and one that goes sends
+nothing.
+
 Compatible array members keep using their array even when a batch contains only one page. A blend
 boundary or a disappearing neighbor must not cause that page to be uploaded again as a standalone
 2D texture. Materials without compatible array transport and devices without arrays retain their
@@ -272,7 +276,7 @@ leases first. This is useful for other live bitmap producers as well as fonts.
 rectangle. Interior changes replace only that region; boundary changes refresh the entry's
 extrusion. OpenGL and Vulkan can refresh compatible raw, unmipmapped CPU-backed layers without
 rebuilding their array family. Source journals are non-consuming; each GPU consumer keeps its own
-revision cursor. Full replacement, changed membership/storage and missing history retain the full
+revision cursor. A member that is new or replaced is sent whole, by itself; other storage and missing history retain the full
 path. Vulkan packs dirty regions into fence-lived staging storage and scopes barriers/copies to
 each affected layer, preserving neighboring pixels and bindings. Initial residency still uploads
 the complete resource; regional writes reduce update bytes, not draw calls or packing-policy cost.

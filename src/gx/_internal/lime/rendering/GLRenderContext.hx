@@ -738,10 +738,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	public function releaseTextureData(data:TextureData):Void
 	{
 		if (data == null) return;
-		if (data.arrayFamily != null)
-		{
-			releaseTextureArrayHandle(data.arrayFamily);
-		}
+		if (data.arrayFamily != null) releaseTextureArrayLayer(data);
 
 		if (data.isRenderTarget())
 		{
@@ -989,7 +986,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var current=handle.layerSources.length==family.layerCount;
 			if(current)for(i in 0...family.layerCount) {
 				var data=family.getTextureDataAt(i);
-				if(data!=handle.layerSources[i] || (data!=null && data.contentRevision!=handle.layerRevisions[i]))current=false;
+				if(data!=null && (data!=handle.layerSources[i] || data.contentRevision!=handle.layerRevisions[i]))current=false;
 			}
 			if(current)return new gx.textures.TextureArrayPreparationStep(true);
 			releaseTextureArrayHandle(family);handle=null;
@@ -1200,27 +1197,56 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	public function invalidateTextureArrayFamily(family:TextureArrayFamily):Void
 	{
 		if (family == null) return;
-		// CPU region edits preserve membership/storage. Upload them lazily at the next draw;
-		// membership, dimensions, compressed data and full replacements retain the old path.
+		// The storage is kept where what changed can be sent by itself, which is done at the next draw: some of a layer,
+		// or all of one that another page has now. Other sizes, mip maps and compressed data are sent whole.
 		var handle = textureArrayHandles.get(family);
-		if (canRefreshTextureArrayRegions(handle,family)) return;
-		releaseTextureArrayHandle(family);
+		if (handle != null && !canKeepTextureArray(handle, family)) releaseTextureArrayHandle(family);
 	}
 
-	private function canRefreshTextureArrayRegions(handle:TextureHandle,family:TextureArrayFamily):Bool {
-		if (handle == null || family.isCompressedFamily() || family.mipMapping || handle.width != family.width
-			|| handle.height != family.height || handle.layerSources.length != family.layerCount) return false;
-		var changed = false;
-		for (layer in 0...family.layerCount) {
+	private function canKeepTextureArray(handle:TextureHandle, family:TextureArrayFamily):Bool
+	{
+		if (handle.preparation != null || handle.width != family.width || handle.height != family.height
+			|| handle.layerSources.length != family.layerCount) return false;
+		var live = false;
+		for (layer in 0...family.layerCount)
+		{
 			var data = family.getTextureDataAt(layer);
-			if (data != handle.layerSources[layer]) return false;
-			if (data != null && data.__revision != handle.layerRevisions[layer]) {
-				if (handle.layerPreparations != null && handle.layerPreparations.exists(data)) { changed = true; continue; }
-				if (data.__dirtyPixelsSince(handle.layerRevisions[layer]) == null) return false;
-				changed = true;
-			}
+			if (data == null) continue;
+			live = true;
+			// A family that is being disposed says so before it lets go of its layers
+			if (data.arrayFamily != family || data.arrayFamilyLayer != layer) return false;
+			if (canSendTextureArrayLayer(family, data)) continue;
+			// What is drawn into a texture on the graphics card changes without its revision
+			if (data != handle.layerSources[layer] || data.__revision != handle.layerRevisions[layer] || !data.isCompressed() && data.pixels == null)
+				return false;
 		}
-		return changed;
+		return live;
+	}
+
+	/** Whether a layer can be written from its own pixels while the others stay. */
+	private function canSendTextureArrayLayer(family:TextureArrayFamily, data:TextureData):Bool
+	{
+		return !family.isCompressedFamily() && !family.mipMapping && !data.uploadOnly && !data.isRenderTarget() && !data.isCompressed() && data.pixels != null
+			&& data.pixels.length >= family.width * family.height * 4;
+	}
+
+	/** Gives up the layer of `data`, and the array with its last one. */
+	private function releaseTextureArrayLayer(data:TextureData):Void
+	{
+		var family = data.arrayFamily, handle = textureArrayHandles.get(family), live = false;
+		if (handle == null) return;
+		if (handle.layerPreparations != null) handle.layerPreparations.remove(data);
+		for (layer in 0...handle.layerSources.length)
+		{
+			var source = handle.layerSources[layer];
+			if (source == data)
+			{
+				handle.layerSources[layer] = null;
+				handle.layerRevisions[layer] = -1;
+			}
+			else if (source != null && !source.disposed) live = true;
+		}
+		if (!live || handle.preparation != null || !canSendTextureArrayLayer(family, data)) releaseTextureArrayHandle(family);
 	}
 
 	public function setGraphicsProfilePolicy(profile:GraphicsProfile, allowFallback:Bool):Void
@@ -6464,22 +6490,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			if(data!=null && data.uploadOnly)throw new StateError("Source-backed arrays require complete explicit row preparation before sampling.");
 		}
 		if (existing != null) {
-			if (canRefreshTextureArrayRegions(existing,family)) {
-				bindTexture0(cast existing.native,false,GL.TEXTURE_2D_ARRAY);
-				GL.pixelStorei(GL.UNPACK_ALIGNMENT,1);
-				for (layer in 0...family.layerCount) {
-					var data = family.getTextureDataAt(layer);
-					if (data == null || data.__revision == existing.layerRevisions[layer]
-						|| (existing.layerPreparations != null && existing.layerPreparations.exists(data))) continue;
-					var dirty = data.__dirtyPixelsSince(existing.layerRevisions[layer]);
-					var bytes = UInt8Array.fromBytes(data.__pixelRegionBytes(dirty));
-					glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY,0,Std.int(dirty.x),Std.int(dirty.y),layer,
-						Std.int(dirty.width),Std.int(dirty.height),1,GL.RGBA,GL.UNSIGNED_BYTE,bytes);
-					existing.layerRevisions[layer] = data.__revision;
-					existing.regionalUploadCount++; existing.regionalUploadBytes += bytes.length;
-					textureUploadCount++;
-				}
-			}
+			refreshTextureArray(existing, family);
 			return existing;
 		}
 
@@ -6613,6 +6624,58 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		return handle;
 	}
 
+	/** Sends what changed of the family's layers: some of one, or all of one that has another page now. */
+	private function refreshTextureArray(handle:TextureHandle, family:TextureArrayFamily):Void
+	{
+		if (handle.layerSources.length != family.layerCount) return;
+		var bound = false;
+		for (layer in 0...family.layerCount)
+		{
+			var data = family.getTextureDataAt(layer);
+			if (data == null) continue;
+			var same = data == handle.layerSources[layer];
+			if (same && (data.__revision == handle.layerRevisions[layer]
+				|| handle.layerPreparations != null && handle.layerPreparations.exists(data))) continue;
+			if (!canSendTextureArrayLayer(family, data)) continue;
+			if (!bound)
+			{
+				bindTexture0(cast handle.native, false, GL.TEXTURE_2D_ARRAY);
+				GL.pixelStorei(GL.UNPACK_ALIGNMENT, 1);
+				bound = true;
+			}
+			var regions = same ? data.__dirtyRegionsSince(handle.layerRevisions[layer]) : data.__writtenRegions();
+			handle.regionalUploadBytes += sendTextureArrayLayer(family, layer, data, regions);
+			handle.regionalUploadCount += regions != null ? regions.length : 1;
+			if (!same)
+			{
+				if (handle.layerPreparations != null && handle.layerSources[layer] != null) handle.layerPreparations.remove(handle.layerSources[layer]);
+				handle.layerSources[layer] = data;
+				data.__registerContext(this);
+			}
+			handle.layerRevisions[layer] = data.__revision;
+			textureUploadCount++;
+		}
+	}
+
+	/** Sends `regions` of a layer, or with null all of it, to the array that is bound. @return How many bytes that is. */
+	private function sendTextureArrayLayer(family:TextureArrayFamily, layer:Int, data:TextureData, regions:Array<Rectangle>):Int
+	{
+		if (regions == null)
+		{
+			glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY, 0, 0, 0, layer, family.width, family.height, 1, GL.RGBA, GL.UNSIGNED_BYTE, UInt8Array.fromBytes(data.pixels));
+			return family.width * family.height * 4;
+		}
+		var sent = 0;
+		for (region in regions)
+		{
+			var bytes = UInt8Array.fromBytes(data.__pixelRegionBytes(region));
+			glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY, 0, Std.int(region.x), Std.int(region.y), layer, Std.int(region.width), Std.int(region.height), 1, GL.RGBA,
+				GL.UNSIGNED_BYTE, bytes);
+			sent += bytes.length;
+		}
+		return sent;
+	}
+
 	private function uploadCompressedTextureArrayLayer(arrayTexture:GLTexture, family:TextureArrayFamily, layer:Int, data:TextureData):Void
 	{
 		if (data == null || !data.isCompressed()) return;
@@ -6648,7 +6711,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (data.pixels != null)
 		{
 			bindTexture0(arrayTexture, false, GL.TEXTURE_2D_ARRAY);
-			glTexSubImage3DCompat(GL.TEXTURE_2D_ARRAY, 0, 0, 0, layer, family.width, family.height, 1, GL.RGBA, GL.UNSIGNED_BYTE, UInt8Array.fromBytes(data.pixels));
+			sendTextureArrayLayer(family, layer, data, data.__writtenRegions());
 			data.__registerContext(this);
 			return;
 		}

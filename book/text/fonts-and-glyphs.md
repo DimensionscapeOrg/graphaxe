@@ -273,7 +273,7 @@ pages keep their payload/handles for reuse, without keeping the CPU eviction pin
 refreshes tracked pixel changes once for all users. Retiring a CPU page also retires its idle backing.
 This avoids repeated full-page pixel extraction/upload setup on stable menu reopening without GXE
 or a shared sprite tree. It does not remove the initial bitmap-to-payload copy or promise zero GPU
-uploads: membership changes and unavailable revision history can still require full refreshes.
+uploads: a page that is new to an array and unavailable revision history still send whole pages.
 
 `GlyphBackingLifetimeTest` covers retirement with live users, owned versus borrowed CPU sources,
 unique layer reuse, direct eviction guards, bounded independent reuse and tree lease preservation.
@@ -337,12 +337,12 @@ bitmap revisions safely refresh the complete block. CPU updates replace pixels w
 
 OpenGL updates existing 2D textures/array layers with subimage writes when dimensions, membership,
 alpha/mip policy and tracked history permit. Multiple contexts retain independent revision cursors;
-full replacement, membership changes, and mipmapped arrays keep the full-refresh
-path. Changes far apart on a page are uploaded apart, not with everything that lies between them. Vulkan uses the same generic source journal with its own revision cursors. Compatible raw,
+full replacement and mipmapped arrays keep the full-refresh path, and a page that is new to an array is sent whole, by itself. Changes far apart on a page are
+uploaded apart, not with everything that lies between them. Vulkan uses the same generic source journal with its own revision cursors. Compatible raw,
 unmipmapped 2D/array edits upload tightly packed regions into the existing image, preserving views,
 samplers and unaffected pixels/layers. Multiple dirty layers share one staging allocation; unchanged
 arrays do not allocate a new update list on each use. In-flight staging and replaced images survive
-until command completion. Changes to membership/storage, full replacement, mipmapped updates and
+until command completion. Changes to the storage or the number of layers, full replacement, mipmapped updates and
 missing history retain the existing full path; compressed and render-target array support is not
 extended. This is not font-specific backend policy, zero-copy rasterization or fewer GPU draws.
 

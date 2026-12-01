@@ -19,6 +19,11 @@ class TextureArrayFamily
 {
 	private var layers:Array<TextureData> = [];
 
+	/**
+	 * How many layers its storage is made with, and so how many textures can join without any being sent to the graphics
+	 * card again: only the new one is. With `0` it has as many as have joined, and one more makes it anew.
+	 */
+	public var capacity(default, null):Int;
 	/** Shared packed-texture family required by compressed members, or `null` for raw families. */
 	public var compressedFamily(default, null):PackedTextureVariantFamily;
 	/** Shared byte size per layer across every compressed family member. */
@@ -37,7 +42,7 @@ class TextureArrayFamily
 	public var height(default, null):Int = -1;
 	/** Stable family identifier used by render contexts and materials. */
 	public var id(default, null):String;
-	/** Number of allocated family layers, including empty slots. */
+	/** Number of allocated family layers, including empty slots: {@link capacity}, or more if more were added. */
 	public var layerCount(get, never):Int;
 	/** Shared mip-mapping policy required by all family members. */
 	public var mipMapping(default, null):Bool = false;
@@ -55,12 +60,15 @@ class TextureArrayFamily
 	 * Creates an empty texture-array family.
 	 *
 	 * @param id Stable family identifier.
-	 * @throws ArgumentError If `id` is empty.
+	 * @param capacity How many layers its storage is made with (see {@link capacity}).
+	 * @throws ArgumentError If `id` is empty or `capacity` is negative.
 	 */
-	public function new(id:String)
+	public function new(id:String, capacity:Int = 0)
 	{
 		if (id == null || id.length == 0) throw new ArgumentError("TextureArrayFamily id must not be empty.");
+		if (capacity < 0) throw new ArgumentError("TextureArrayFamily capacity must not be negative.");
 		this.id = id;
+		this.capacity = capacity;
 	}
 
 	/**
@@ -216,7 +224,7 @@ class TextureArrayFamily
 
 	private function get_layerCount():Int
 	{
-		return layers.length;
+		return layers.length > capacity ? layers.length : capacity;
 	}
 
 	/**

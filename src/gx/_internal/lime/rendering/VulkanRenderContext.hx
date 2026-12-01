@@ -3133,7 +3133,8 @@ class VulkanRenderContext implements RenderContext
 		if (data.arrayFamily != null)
 		{
 			var arrayResource = textureArrayResources.get(data.arrayFamily);
-			if (arrayResource != null)
+			// Its layer is empty then, and the others stay as they are
+			if (arrayResource != null && !arrayResource.uploadState.forget(data))
 			{
 				textureArrayResources.remove(data.arrayFamily);
 				deferTextureArrayResourceDisposal(arrayResource);
@@ -7656,6 +7657,7 @@ class VulkanRenderContext implements RenderContext
 			setTextureArrayPrepareFailure("regional texture-array upload failed",resource.family); return false;
 		}
 		resource.uploadState.acknowledge(updates);
+		for (update in updates) update.data.__registerContext(this);
 		resource.uploadDirty = false;
 		resource.regionalUploadCount+=updates.length; resource.regionalUploadBytes+=byteLength;
 		textureUploadCount++;
