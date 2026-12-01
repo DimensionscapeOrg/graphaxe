@@ -7,6 +7,7 @@ import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
 import gx.rendering.SamplerState;
 import gx.textures._internal.AtlasBitmapTools;
+import gx.textures._internal.DynamicTextureAtlasPlace;
 import gx.textures._internal.ShelfAtlasPacker;
 import gx.textures.TextureSmoothing;
 import haxe.ds.IntMap;
@@ -28,11 +29,17 @@ class DynamicTextureAtlas extends TextureAtlas
 	private var assignedFamily:TextureArrayFamily;
 	/** What the entries added from textures were taken from, so a picture that has a second name is packed once. */
 	private var sources:IntMap<Array<DynamicTextureAtlasSource>> = new IntMap();
+	/** Where on the page the pixels of each entry lie. Entries that share them have the same one. */
+	private var places:Map<String, DynamicTextureAtlasPlace> = new Map();
+	/** The places of entries that are still being written (`beginPixels`), in pixels. */
+	private var preparing:Array<Rectangle> = [];
 
 	/** Assigned array-family layer, or `-1` when not using texture arrays. */
 	public var arrayLayer(default, null):Int = -1;
 	/** Resolved build mode used by this dynamic atlas page. */
 	public var buildMode(default, null):DynamicTextureAtlasBuildMode;
+	/** How much of the page its entries take, each with its padding: `0` for an empty page, `1` for a full one. */
+	public var occupancy(get, never):Float;
 	/** Construction options controlling page size, padding, and update mode. */
 	public var options(default, null):DynamicTextureAtlasOptions;
 	/** Runtime used by GPU-backed atlas pages, when available. */
@@ -60,21 +67,23 @@ class DynamicTextureAtlas extends TextureAtlas
 		}
 		var placement = reserve(bitmapData.width, bitmapData.height);
 		writeBitmapData(bitmapData, placement);
-		addRegion(name, logicalRegionFor(placement));
+		addPlaced(name, new DynamicTextureAtlasPlace(placement));
 		return getTexture(name);
 	}
 
 	/** Packs raw RGBA without an alpha conversion round-trip. CPU pages only. */
 	public function addPixels(name:String, width:Int, height:Int, bytes:haxe.io.Bytes, premultipliedAlpha:Bool):Texture {
 		ensureActive(); requireUniqueName(name); validatePixels(width,height,bytes,premultipliedAlpha);
-		var placement=reserve(width,height); writePixels(placement,bytes); addRegion(name,logicalRegionFor(placement)); return getTexture(name);
+		var placement=reserve(width,height); writePixels(placement,bytes); addPlaced(name,new DynamicTextureAtlasPlace(placement)); return getTexture(name);
 	}
 	/** Reserve first, then fill bounded extruded row spans. Keep the page unpublished until done. */
 	public function beginPixels(name:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):TextureAtlasPixelPreparation {
 		ensureActive();requireUniqueName(name);validatePixels(width,height,bytes,premultipliedAlpha);
-		var region=reserve(width,height);addRegion(name,logicalRegionFor(region));
+		var region=reserve(width,height);addPlaced(name,new DynamicTextureAtlasPlace(region));preparing.push(region);
 		return new TextureAtlasPixelPreparation(this,getTexture(name),region,bytes);
 	}
+	private function endPreparation(region:Rectangle):Void preparing.remove(region);
+	private function isBeingWritten():Bool return preparing.length > 0;
 	private function writePreparedRows(x:Int,y:Int,width:Int,height:Int,bytes:haxe.io.Bytes):Void {
 		ensureActive();
 		texture.data.__updatePixelRegion(x,y,width,height,bytes);
@@ -85,7 +94,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		var region=getRegion(name), scale=options.scale;
 		if(region==null || region.width*scale!=width || region.height*scale!=height)
 			throw new ArgumentError("Raw atlas updates require an existing same-sized entry.");
-		detachSource(name, region);
+		detachSource(name);
 		writePixels(new Rectangle(region.x*scale,region.y*scale,width,height),bytes);
 	}
 	private function validatePixels(width:Int,height:Int,bytes:haxe.io.Bytes,pma:Bool):Void {
@@ -115,7 +124,7 @@ class DynamicTextureAtlas extends TextureAtlas
 			|| bitmapData.width != Math.round(region.width * options.scale)
 			|| bitmapData.height != Math.round(region.height * options.scale))
 			throw new ArgumentError("In-place replacement requires an untrimmed, unrotated entry of identical native dimensions.");
-		detachSource(name, region);
+		detachSource(name);
 		if (dirty == null || dirty.x != Math.floor(dirty.x) || dirty.y != Math.floor(dirty.y)
 			|| dirty.width != Math.floor(dirty.width) || dirty.height != Math.floor(dirty.height)
 			|| dirty.x < 0 || dirty.y < 0 || dirty.width <= 0 || dirty.height <= 0
@@ -164,12 +173,12 @@ class DynamicTextureAtlas extends TextureAtlas
 			var stored = new SubTexture(texture.data, texture.region);
 			var placement = reserve(pixelSize(texture.region.width), pixelSize(texture.region.height));
 			writeTexture(stored, placement);
-			shared = new DynamicTextureAtlasSource(texture, logicalRegionFor(placement));
-			var peers = sources.get(texture.data.__serial);
-			if (peers == null) sources.set(texture.data.__serial, peers = []);
-			peers.push(shared);
+			shared = new DynamicTextureAtlasSource(texture);
+			shared.place = new DynamicTextureAtlasPlace(placement);
+			shared.place.source = shared;
+			file(shared);
 		}
-		addRegion(name, shared.placement.clone(), texture.frame, texture.rotated, texture.flipX, texture.flipY);
+		addPlaced(name, shared.place, texture.frame, texture.rotated, texture.flipX, texture.flipY);
 		return getTexture(name);
 	}
 
@@ -198,13 +207,19 @@ class DynamicTextureAtlas extends TextureAtlas
 
 	private inline function pixelSize(logical:Float):Int
 	{
-		return Std.int(Math.ceil(logical * options.scale));
+		// A whole number of pixels divided by the scale can come back a hair over it
+		return Std.int(Math.ceil(logical * options.scale - 0.0001));
 	}
 
 	public function canFit(width:Int, height:Int):Bool
 	{
 		ensureActive();
 		return width > 0 && height > 0 && pagePacker != null && pagePacker.canFit(width, height, options.padding);
+	}
+
+	private function get_occupancy():Float
+	{
+		return pagePacker != null ? pagePacker.usedArea / (options.pageWidth * options.pageHeight) : 0.0;
 	}
 
 	public function clear():Void
@@ -214,71 +229,112 @@ class DynamicTextureAtlas extends TextureAtlas
 		createReplacementPage();
 		@:privateAccess __clearRegions();
 		sources = new IntMap();
+		places = new Map();
+		preparing = [];
 	}
 
+	/**
+	 * Packs the page anew, so that the room its entries left behind is in one piece.
+	 *
+	 * @return Whether any entry moved. A page so full that its entries only fit where they are is left as it is, and so is one
+	 * with an entry that is still being written.
+	 */
 	public function compact():Bool
 	{
 		ensureActive();
+		if (isBeingWritten()) return false;
 		var snapshots = captureRegionSnapshots();
 		if (snapshots.length == 0)
 		{
 			clear();
 			return false;
 		}
+		var packer = new ShelfAtlasPacker(options.pageWidth, options.pageHeight);
+		var placements = planCompaction(snapshots, packer);
+		if (placements == null) return false;
+		var changed = false;
+		for (index in 0...snapshots.length)
+			if (placements[index] != null && !rectEquals(snapshots[index].region, logicalRegionFor(placements[index]))) changed = true;
+		// Every picture is where it would go, and whoever holds the page can keep it
+		if (!changed) return false;
 
 		var previousTexture = texture;
-		var changed = false;
 		createReplacementPage();
+		pagePacker = packer;
 		@:privateAccess __clearRegions();
+		var previousPlaces = places;
+		places = new Map();
 
 		// Names that share pixels have the same rectangle, and sort next to each other
 		var movedFrom:Rectangle = null;
-		var compactedRegion:Rectangle = null;
-		for (snapshot in snapshots)
+		var place:DynamicTextureAtlasPlace = null;
+		for (index in 0...snapshots.length)
 		{
+			var snapshot = snapshots[index];
 			if (movedFrom == null || !rectEquals(movedFrom, snapshot.region))
 			{
 				movedFrom = snapshot.region;
 				var sourceTexture = createPageTextureView(previousTexture, snapshot.region);
-				var placement = reserve(pixelSize(snapshot.region.width), pixelSize(snapshot.region.height));
+				var placement = placements[index];
 				writeTexture(sourceTexture, placement);
 				sourceTexture.dispose();
-				compactedRegion = logicalRegionFor(placement);
-				moveShared(movedFrom, compactedRegion);
+				place = new DynamicTextureAtlasPlace(placement);
+				var previous = previousPlaces.get(snapshot.name);
+				if (previous != null && previous.source != null)
+				{
+					place.source = previous.source;
+					place.source.place = place;
+				}
 			}
-			if (!changed && !rectEquals(snapshot.region, compactedRegion))
-			{
-				changed = true;
-			}
-			addRegion(snapshot.name, compactedRegion.clone(), snapshot.frame, snapshot.rotated, snapshot.flipX, snapshot.flipY);
+			addPlaced(snapshot.name, place, snapshot.frame, snapshot.rotated, snapshot.flipX, snapshot.flipY);
 		}
-		for (peers in sources) for (peer in peers) peer.settle();
 
 		previousTexture.dispose();
-		return changed;
+		return true;
+	}
+
+	/** Where each of `snapshots` goes when the page is packed anew by `packer`, tallest first, or null if they don't all fit. */
+	private function planCompaction(snapshots:Array<DynamicTextureAtlasRegionSnapshot>, packer:ShelfAtlasPacker):Array<Rectangle>
+	{
+		var order:Array<Int> = [];
+		for (index in 0...snapshots.length)
+			if (index == 0 || !rectEquals(snapshots[index].region, snapshots[index - 1].region)) order.push(index);
+		order.sort((left, right) ->
+		{
+			var a = snapshots[left].region, b = snapshots[right].region;
+			return a.height != b.height ? (a.height > b.height ? -1 : 1) : a.width != b.width ? (a.width > b.width ? -1 : 1) : left - right;
+		});
+		var placements:Array<Rectangle> = [for (_ in snapshots) null];
+		for (index in order)
+		{
+			var region = snapshots[index].region;
+			var placement = packer.reserve(pixelSize(region.width), pixelSize(region.height), options.padding);
+			if (placement == null) return null;
+			placements[index] = placement;
+		}
+		return placements;
+	}
+
+	/** Has `name` be for a part of the page. An entry that had the name goes, with the space it took if no other has the same. */
+	public override function addRegion(name:String, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false, flipY:Bool = false):Void
+	{
+		leavePlace(name);
+		super.addRegion(name, region, frame, rotated, flipX, flipY);
+	}
+
+	public override function removeRegion(name:String):Void
+	{
+		super.removeRegion(name);
+		leavePlace(name);
 	}
 
 	public function evict(name:String, shouldCompact:Bool = false):Bool
 	{
 		ensureActive();
-		var region = name != null ? getRegion(name) : null;
-		if (region == null) return false;
+		if (name == null || getRegion(name) == null) return false;
 		removeRegion(name);
-		// The space is free once the last name for its pixels goes
-		if (!isPlaced(region))
-		{
-			if (pagePacker == null || !pagePacker.release(region, options.padding))
-			{
-				throw new StateError("DynamicTextureAtlas failed to release packed space for `" + name + "`.");
-			}
-			forgetShared(region);
-		}
-		if (getNames().length == 0)
-		{
-			clear();
-			return true;
-		}
-		if (shouldCompact)
+		// An empty page has nothing to compact, and is as good as a new one: what is drawn on it is written over
+		if (shouldCompact && getNames().length > 0)
 		{
 			compact();
 		}
@@ -302,6 +358,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		if (disposed) return;
 		disposePageResources(false);
 		sources = new IntMap();
+		places = new Map();
 		assignedFamily = null;
 		arrayLayer = -1;
 		runtime = null;
@@ -362,44 +419,57 @@ class DynamicTextureAtlas extends TextureAtlas
 		return new Rectangle(pixelRegion.x / options.scale, pixelRegion.y / options.scale, pixelRegion.width / options.scale, pixelRegion.height / options.scale);
 	}
 
-	private function isPlaced(region:Rectangle):Bool
+	private function addPlaced(name:String, place:DynamicTextureAtlasPlace, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false, flipY:Bool = false):Void
 	{
-		for (placed in regions) if (rectEquals(placed, region)) return true;
-		return false;
+		addRegion(name, logicalRegionFor(place.getRegion()), frame, rotated, flipX, flipY);
+		place.names.push(name);
+		places.set(name, place);
+	}
+
+	/** The space is free once the last name for its pixels goes. */
+	private function leavePlace(name:String):Void
+	{
+		var place = places.get(name);
+		if (place == null) return;
+		places.remove(name);
+		place.names.remove(name);
+		if (place.names.length > 0) return;
+		forgetSource(place);
+		for (region in preparing) if (region.x == place.x && region.y == place.y)
+		{
+			preparing.remove(region);
+			break;
+		}
+		if (pagePacker == null || !pagePacker.release(place.getRegion(), options.padding))
+			throw new StateError("DynamicTextureAtlas failed to release packed space for `" + name + "`.");
 	}
 
 	/** An entry about to get pixels of its own can't share them, and is no longer a copy of what it was added from. */
-	private function detachSource(name:String, region:Rectangle):Void
+	private function detachSource(name:String):Void
 	{
-		for (other in regions.keys())
-		{
-			if (other != name && rectEquals(regions.get(other), region))
-				throw new ArgumentError("DynamicTextureAtlas can't change `" + name + "` alone: `" + other + "` shares its pixels.");
-		}
-		forgetShared(region);
+		var place = places.get(name);
+		if (place == null) return;
+		for (other in place.names) if (other != name)
+			throw new ArgumentError("DynamicTextureAtlas can't change `" + name + "` alone: `" + other + "` shares its pixels.");
+		forgetSource(place);
 	}
 
-	private function forgetShared(region:Rectangle):Void
+	private function file(source:DynamicTextureAtlasSource):Void
 	{
-		for (serial in sources.keys())
-		{
-			var peers = sources.get(serial);
-			for (peer in peers) if (rectEquals(peer.placement, region))
-			{
-				peers.remove(peer);
-				if (peers.length == 0) sources.remove(serial);
-				return;
-			}
-		}
+		var peers = sources.get(source.serial);
+		if (peers == null) sources.set(source.serial, peers = []);
+		peers.push(source);
 	}
 
-	private function moveShared(from:Rectangle, to:Rectangle):Void
+	private function forgetSource(place:DynamicTextureAtlasPlace):Void
 	{
-		for (peers in sources) for (peer in peers) if (peer.movedTo == null && rectEquals(peer.placement, from))
-		{
-			peer.movedTo = to;
-			return;
-		}
+		var source = place.source;
+		if (source == null) return;
+		place.source = null;
+		var peers = sources.get(source.serial);
+		if (peers == null) return;
+		peers.remove(source);
+		if (peers.length == 0) sources.remove(source.serial);
 	}
 
 	private function createPageTextureView(pageTexture:Texture, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false,
@@ -672,37 +742,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		}
 		else bytes = staging.getPixels(part);
 		texture.data.__updatePixelRegion(x + Std.int(part.x), y + Std.int(part.y), width, height, bytes);
-	}
-}
-
-/** The pixels of one packed source: the part of a texture's data they were copied from, and where they are on the page. */
-private class DynamicTextureAtlasSource
-{
-	public var placement:Rectangle;
-	/** Where a compaction in progress has put them. */
-	public var movedTo:Rectangle;
-
-	private var region:Rectangle;
-	private var revision:Int;
-
-	public function new(texture:Texture, placement:Rectangle)
-	{
-		region = texture.region.clone();
-		revision = texture.data.contentRevision;
-		this.placement = placement;
-	}
-
-	/** Whether these are the pixels of `texture`, whose data these were filed under. */
-	public function matches(texture:Texture):Bool
-	{
-		return texture.data.contentRevision == revision && texture.region.x == region.x && texture.region.y == region.y
-			&& texture.region.width == region.width && texture.region.height == region.height;
-	}
-
-	public function settle():Void
-	{
-		if (movedTo != null) placement = movedTo;
-		movedTo = null;
 	}
 }
 

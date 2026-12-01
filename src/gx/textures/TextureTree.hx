@@ -53,6 +53,11 @@ class TextureTree extends EventDispatcher
 	public var family(default, null):TextureArrayFamily;
 	public var layoutRevision(default, null):Int = 0;
 	public var options(default, null):TextureTreeOptions;
+	/**
+	 * How full the managed pages are, taken together: `1` when pictures, each with its padding, take all of them, and `0`
+	 * when there are none. Two pages at `0.4` would nearly fit on one; {@link compact} or larger pages may help.
+	 */
+	public var occupancy(get, never):Float;
 	public var pageCount(get, never):Int;
 	public var requestedMode(default, null):TextureBatchMode;
 	public var resolvedMode(default, null):TextureBatchMode;
@@ -946,6 +951,18 @@ class TextureTree extends EventDispatcher
 	{
 		var defaultBook = getDefaultBook();
 		return defaultBook != null ? defaultBook.advancedSupported : options != null && options.supportsAdvanced(runtime);
+	}
+
+	private function get_occupancy():Float
+	{
+		var count = 0, taken = 0.0;
+		for (page in pages)
+		{
+			if (!page.managed || page.atlas == null || !Std.isOfType(page.atlas, DynamicTextureAtlas)) continue;
+			count++;
+			taken += (cast page.atlas : DynamicTextureAtlas).occupancy;
+		}
+		return count > 0 ? taken / count : 0.0;
 	}
 
 	private function get_pageCount():Int

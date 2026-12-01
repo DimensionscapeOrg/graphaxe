@@ -2,14 +2,31 @@ package gx.textures._internal;
 
 import gx.math.Rectangle;
 
+/**
+	Finds room on a page in rows. A picture goes beside the last one, and a row is as high as its highest. A row that is full
+	gives back what its pictures left empty, the end of it and what is under the shorter ones, and a picture that goes gives
+	back its own room. What was given back is taken before the page is.
+
+	Finding room is one look at each free rectangle, so pictures can come in the middle of a game. Pictures of one size lie
+	in rows from the top left, as a grid does.
+**/
 class ShelfAtlasPacker {
 	public var pageHeight(default, null):Int;
 	public var pageWidth(default, null):Int;
+	/** How many pixels of the page are taken, padding and all. **/
+	public var usedArea(default, null):Int = 0;
 
-	private var _freeRects:Array<Rectangle> = [];
+	/** What is free above the open row and in it. No two overlap, and none could be one with another. **/
+	private var _free:Array<PageSpan> = [];
+	/** The pictures of the open row, whether or not they are still there. **/
+	private var _row:Array<PageSpan> = [];
 	private var _nextX:Int = 0;
 	private var _nextY:Int = 0;
 	private var _rowHeight:Int = 0;
+	/** What `findFree` was last asked for and found, as long as `_free` is the same: it is asked before room is taken as well. **/
+	private var _askedWidth:Int = 0;
+	private var _askedHeight:Int = 0;
+	private var _answer:PageSpan;
 
 	public function new(pageWidth:Int, pageHeight:Int) {
 		this.pageWidth = pageWidth;
@@ -17,194 +34,143 @@ class ShelfAtlasPacker {
 	}
 
 	public function canFit(width:Int, height:Int, padding:Int):Bool {
-		if(width<1 || height<1 || padding<0 || width>pageWidth-padding*2 || height>pageHeight-padding*2)return false;
-		var totalWidth:Int = width + (padding * 2);
-		var totalHeight:Int = height + (padding * 2);
-		if (findReusableRectIndex(totalWidth, totalHeight) >= 0) {
-			return true;
-		}
-
-		var projectedX:Int = _nextX;
-		var projectedY:Int = _nextY;
-		if (projectedX > 0 && projectedX + totalWidth > pageWidth) {
-			projectedX = 0;
-			projectedY += _rowHeight;
-		}
-
-		return projectedY + totalHeight <= pageHeight;
+		if (width < 1 || height < 1 || padding < 0) return false;
+		var totalWidth = width + padding * 2, totalHeight = height + padding * 2;
+		if (totalWidth > pageWidth || totalHeight > pageHeight) return false;
+		if (findFree(totalWidth, totalHeight) != null || fitsRow(totalWidth, totalHeight)) return true;
+		if (_nextY + _rowHeight + totalHeight <= pageHeight) return true;
+		// No row will hold it, so there is no use in keeping one open
+		return closePage() && findFree(totalWidth, totalHeight) != null;
 	}
 
+	/** Takes room for a picture with `padding` round it. @return Where the picture goes, or null when there is no room. **/
 	public function reserve(width:Int, height:Int, padding:Int):Rectangle {
-		if(width<1 || height<1 || padding<0 || width>pageWidth-padding*2 || height>pageHeight-padding*2)return null;
-		var totalWidth:Int = width + (padding * 2);
-		var totalHeight:Int = height + (padding * 2);
-		var reusableIndex = findReusableRectIndex(totalWidth, totalHeight);
-		if (reusableIndex >= 0) {
-			return reserveFromReusableRect(reusableIndex, width, height, totalWidth, totalHeight, padding);
+		if (!canFit(width, height, padding)) return null;
+		var totalWidth = width + padding * 2, totalHeight = height + padding * 2;
+		var span = findFree(totalWidth, totalHeight);
+		if (span == null && !fitsRow(totalWidth, totalHeight)) {
+			closeRow();
+			span = findFree(totalWidth, totalHeight);
 		}
-
-		if (_nextX > 0 && _nextX + totalWidth > pageWidth) {
-			_nextX = 0;
-			_nextY += _rowHeight;
-			_rowHeight = 0;
+		var x = _nextX, y = _nextY;
+		if (span != null) {
+			x = span.x;
+			y = span.y;
+			_free.remove(span);
+			_askedWidth = 0;
+			give(x + totalWidth, y, span.right, y + totalHeight);
+			give(x, y + totalHeight, span.right, span.bottom);
+		} else {
+			_row.push(new PageSpan(x, y, x + totalWidth, y + totalHeight));
+			_nextX += totalWidth;
+			if (totalHeight > _rowHeight) _rowHeight = totalHeight;
 		}
-		if (_nextY + totalHeight > pageHeight) {
-			return null;
-		}
-
-		var x:Int = _nextX + padding;
-		var y:Int = _nextY + padding;
-		_nextX += totalWidth;
-		if (totalHeight > _rowHeight) {
-			_rowHeight = totalHeight;
-		}
-		return new Rectangle(x, y, width, height);
+		usedArea += totalWidth * totalHeight;
+		return new Rectangle(x + padding, y + padding, width, height);
 	}
 
+	/** Gives back what `reserve` returned. @return Whether it can have been taken. **/
 	public function release(region:Rectangle, padding:Int):Bool {
-		if (region == null || region.width <= 0.0 || region.height <= 0.0) {
-			return false;
-		}
-
-		var totalRect = new Rectangle(
-			region.x - padding,
-			region.y - padding,
-			region.width + (padding * 2),
-			region.height + (padding * 2)
-		);
-		if (totalRect.x < 0.0 || totalRect.y < 0.0 || totalRect.right > pageWidth || totalRect.bottom > pageHeight) {
-			return false;
-		}
-
-		addFreeRect(totalRect);
+		if (region == null || region.width <= 0.0 || region.height <= 0.0) return false;
+		var x = Std.int(region.x) - padding, y = Std.int(region.y) - padding;
+		var right = Std.int(region.right) + padding, bottom = Std.int(region.bottom) + padding, area = (right - x) * (bottom - y);
+		if (x < 0 || y < 0 || right > pageWidth || bottom > pageHeight || area > usedArea) return false;
+		// Nor can what no row has taken yet, or what is free already
+		if (bottom > _nextY + _rowHeight || (bottom > _nextY && right > _nextX)) return false;
+		for (span in _free) if (span.x < right && x < span.right && span.y < bottom && y < span.bottom) return false;
+		usedArea -= area;
+		// An empty page is as good as a new one
+		if (usedArea == 0) reset();
+		else give(x, y, right, bottom);
 		return true;
 	}
 
 	public function reset():Void {
-		_freeRects = [];
-		_nextX = 0;
-		_nextY = 0;
-		_rowHeight = 0;
+		_free = [];
+		_row = [];
+		_nextX = _nextY = _rowHeight = usedArea = _askedWidth = 0;
 	}
 
-	private function reserveFromReusableRect(index:Int, width:Int, height:Int, totalWidth:Int, totalHeight:Int, padding:Int):Rectangle {
-		var freeRect = _freeRects.splice(index, 1)[0];
-		if (freeRect == null) {
-			return null;
-		}
+	private inline function fitsRow(width:Int, height:Int):Bool return _nextX + width <= pageWidth && _nextY + height <= pageHeight;
 
-		var rightWidth = Std.int(freeRect.width) - totalWidth;
-		if (rightWidth > 0) {
-			addFreeRect(new Rectangle(freeRect.x + totalWidth, freeRect.y, rightWidth, totalHeight));
+	/** The smallest free rectangle that holds this much: of two alike the higher one, or the one further left. **/
+	private function findFree(width:Int, height:Int):PageSpan {
+		if (width == _askedWidth && height == _askedHeight) return _answer;
+		// What had no room for less has none for this
+		if (_answer == null && _askedWidth > 0 && width >= _askedWidth && height >= _askedHeight) return null;
+		var best:PageSpan = null, least = 0;
+		for (span in _free) {
+			var across = span.right - span.x, down = span.bottom - span.y;
+			if (across < width || down < height) continue;
+			var area = across * down;
+			if (best == null || area < least || (area == least && (span.y < best.y || (span.y == best.y && span.x < best.x)))) {
+				best = span;
+				least = area;
+			}
 		}
-
-		var bottomHeight = Std.int(freeRect.height) - totalHeight;
-		if (bottomHeight > 0) {
-			addFreeRect(new Rectangle(freeRect.x, freeRect.y + totalHeight, freeRect.width, bottomHeight));
-		}
-
-		return new Rectangle(freeRect.x + padding, freeRect.y + padding, width, height);
+		_askedWidth = width;
+		_askedHeight = height;
+		return _answer = best;
 	}
 
-	private function findReusableRectIndex(totalWidth:Int, totalHeight:Int):Int {
-		var bestIndex = -1;
-		var bestArea = 0x7FFFFFFF;
+	/** Gives back what the row's pictures left of it, and begins the next one under it. **/
+	private function closeRow():Void {
+		var bottom = _nextY + _rowHeight;
+		give(_nextX, _nextY, pageWidth, bottom);
+		for (taken in _row) give(taken.x, taken.bottom, taken.right, bottom);
+		_row.resize(0);
+		_nextX = _rowHeight = 0;
+		_nextY = bottom;
+	}
 
-		for (index in 0..._freeRects.length) {
-			var rect = _freeRects[index];
-			if (rect == null || rect.width < totalWidth || rect.height < totalHeight) {
+	/** Gives back all that no row has taken, for pictures that are too large for another row. @return Whether there was any. **/
+	private function closePage():Bool {
+		if (_nextY >= pageHeight) return false;
+		// The end of the row goes down to the foot of the page
+		var right = _nextX, bottom = _nextY + _rowHeight;
+		give(right, _nextY, pageWidth, pageHeight);
+		_nextX = pageWidth;
+		closeRow();
+		give(0, bottom, right, pageHeight);
+		_nextY = pageHeight;
+		return true;
+	}
+
+	/** Adds free room, as one with any that it makes a rectangle with. **/
+	private function give(x:Int, y:Int, right:Int, bottom:Int):Void {
+		if (right <= x || bottom <= y) return;
+		_askedWidth = 0;
+		var i = 0;
+		while (i < _free.length) {
+			var span = _free[i];
+			var beside = span.y == y && span.bottom == bottom && (span.right == x || span.x == right);
+			if (!beside && !(span.x == x && span.right == right && (span.bottom == y || span.y == bottom))) {
+				i++;
 				continue;
 			}
-
-			var area = Std.int(rect.width * rect.height);
-			if (area < bestArea) {
-				bestArea = area;
-				bestIndex = index;
-			}
+			if (span.x < x) x = span.x;
+			if (span.y < y) y = span.y;
+			if (span.right > right) right = span.right;
+			if (span.bottom > bottom) bottom = span.bottom;
+			// It is larger now, and may be one with some that were passed
+			_free[i] = _free[_free.length - 1];
+			_free.pop();
+			i = 0;
 		}
-
-		return bestIndex;
+		_free.push(new PageSpan(x, y, right, bottom));
 	}
+}
 
-	private function addFreeRect(rect:Rectangle):Void {
-		if (rect == null || rect.width <= 0.0 || rect.height <= 0.0) {
-			return;
-		}
+private class PageSpan {
+	public final x:Int;
+	public final y:Int;
+	public final right:Int;
+	public final bottom:Int;
 
-		_freeRects.push(rect);
-		normalizeFreeRects();
-	}
-
-	private function normalizeFreeRects():Void {
-		var changed = true;
-		while (changed) {
-			changed = false;
-
-			for (i in 0..._freeRects.length) {
-				var left = _freeRects[i];
-				if (left == null) {
-					continue;
-				}
-
-				for (j in (i + 1)..._freeRects.length) {
-					var right = _freeRects[j];
-					if (right == null) {
-						continue;
-					}
-
-					if (containsRect(left, right)) {
-						_freeRects.splice(j, 1);
-						changed = true;
-						break;
-					}
-					if (containsRect(right, left)) {
-						_freeRects.splice(i, 1);
-						changed = true;
-						break;
-					}
-
-					var merged = mergeAdjacent(left, right);
-					if (merged != null) {
-						_freeRects[i] = merged;
-						_freeRects.splice(j, 1);
-						changed = true;
-						break;
-					}
-				}
-
-				if (changed) {
-					break;
-				}
-			}
-		}
-	}
-
-	private static function containsRect(container:Rectangle, inner:Rectangle):Bool {
-		return container.x <= inner.x
-			&& container.y <= inner.y
-			&& container.right >= inner.right
-			&& container.bottom >= inner.bottom;
-	}
-
-	private static function mergeAdjacent(left:Rectangle, right:Rectangle):Rectangle {
-		if (left.y == right.y && left.height == right.height) {
-			if (left.right == right.x) {
-				return new Rectangle(left.x, left.y, left.width + right.width, left.height);
-			}
-			if (right.right == left.x) {
-				return new Rectangle(right.x, right.y, right.width + left.width, right.height);
-			}
-		}
-
-		if (left.x == right.x && left.width == right.width) {
-			if (left.bottom == right.y) {
-				return new Rectangle(left.x, left.y, left.width, left.height + right.height);
-			}
-			if (right.bottom == left.y) {
-				return new Rectangle(right.x, right.y, right.width, right.height + left.height);
-			}
-		}
-
-		return null;
+	public function new(x:Int, y:Int, right:Int, bottom:Int) {
+		this.x = x;
+		this.y = y;
+		this.right = right;
+		this.bottom = bottom;
 	}
 }

@@ -38,6 +38,8 @@ class TextureAtlasPixelPreparation {
 			}
 		}
 		@:privateAccess atlas.writePreparedRows(Std.int(region.x)-padding,Std.int(region.y)-padding+row,width+2*padding,count,upload);
-		row+=count;return upload.length;
+		row+=count;
+		if(complete)@:privateAccess atlas.endPreparation(region);
+		return upload.length;
 	}
 }
