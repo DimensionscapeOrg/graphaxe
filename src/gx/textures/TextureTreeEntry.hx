@@ -16,7 +16,9 @@ class TextureTreeEntry
 	/** Stable dictionary-style id used to retrieve the entry from the tree. */
 	public var id(default, null):String;
 	/** Dense zero-based index assigned by the tree, or `-1` after removal. */
-	public var index(default, null):Int = -1;
+	public var index(get, never):Int;
+	@:allow(gx.textures.TextureTree)
+	private var __index:Int = -1;
 	/** Whether this entry comes from the tree's managed runtime atlas rather than a fixed page. */
 	public var managed(default, null):Bool;
 	/** Page that currently backs this entry. */
@@ -55,6 +57,12 @@ class TextureTreeEntry
 		this.managed = managed;
 	}
 
+	private function get_index():Int
+	{
+		if (tree != null) tree.settleIndices();
+		return __index;
+	}
+
 	private function get_pageId():String
 	{
 		return page != null ? page.id : null;
@@ -64,7 +72,7 @@ class TextureTreeEntry
 	private function __detach():Void
 	{
 		available = false;
-		index = -1;
+		__index = -1;
 		tree = null;
 		page = null;
 		texture = null;
@@ -73,7 +81,7 @@ class TextureTreeEntry
 	@:allow(gx.textures.TextureTree)
 	private function __setIndex(value:Int):Void
 	{
-		index = value;
+		__index = value;
 	}
 
 	@:allow(gx.textures.TextureTree)

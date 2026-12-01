@@ -38,9 +38,10 @@ class TextureTree extends EventDispatcher
 	private var disposed:Bool = false;
 	private var entries:Map<String, TextureTreeEntry>;
 	private var entryIdsByLocalPageKey:Map<String, String>;
+	/** In the order of their indices. Where one was removed there is null until somebody asks for an index (`settleIndices`). */
 	private var entryIds:Array<String>;
+	private var removedIds:Int = 0;
 	private var entryIdsByPageId:Map<String, Array<String>>;
-	private var entryIndexById:Map<String, Int>;
 	private var localPageIds:Array<String>;
 	private var localPageIndexById:Map<String, Int>;
 	private var nextManagedOverflowPageId:Int = 0;
@@ -79,7 +80,6 @@ class TextureTree extends EventDispatcher
 		this.entryIdsByLocalPageKey = new Map();
 		this.entryIds = [];
 		this.entryIdsByPageId = new Map();
-		this.entryIndexById = new Map();
 		this.localPageIds = [];
 		this.localPageIndexById = new Map();
 		this.pages = new Map();
@@ -347,7 +347,6 @@ class TextureTree extends EventDispatcher
 		localPageIds = null;
 		entryIds = null;
 		localPageIndexById = null;
-		entryIndexById = null;
 		entryIdsByPageId = null;
 		assetManager = null;
 		runtime = null;
@@ -370,20 +369,22 @@ class TextureTree extends EventDispatcher
 	public function getEntryIdAt(index:Int):String
 	{
 		ensureActive();
+		settleIndices();
 		return index >= 0 && index < entryIds.length ? entryIds[index] : null;
 	}
 
 	public function getEntryIds():Array<String>
 	{
 		ensureActive();
+		settleIndices();
 		return entryIds.copy();
 	}
 
 	public function getEntryIndex(id:String):Int
 	{
 		ensureActive();
-		var resolvedId = resolveEntryId(id);
-		return resolvedId != null && entryIndexById.exists(resolvedId) ? entryIndexById.get(resolvedId) : -1;
+		var resolvedId = resolveEntryId(id), entry = resolvedId != null ? entries.get(resolvedId) : null;
+		return entry != null ? entry.index : -1;
 	}
 
 	public function getAliasEntryId(alias:String):String
@@ -983,7 +984,7 @@ class TextureTree extends EventDispatcher
 
 	private function get_textureCount():Int
 	{
-		return entryIds.length;
+		return entryIds.length - removedIds;
 	}
 
 	private static function buildDynamicTextureAtlasOptions(options:TextureTreeOptions):DynamicTextureAtlasOptions
@@ -1147,6 +1148,7 @@ class TextureTree extends EventDispatcher
 
 	private function clearManagedInternal():Void
 	{
+		settleIndices();
 		var managedIds = entryIds.copy();
 		for (entryId in managedIds)
 		{
@@ -1320,7 +1322,6 @@ class TextureTree extends EventDispatcher
 		entries.set(entry.id, entry);
 		entry.__setIndex(entryIds.length);
 		entryIds.push(entry.id);
-		entryIndexById.set(entry.id, entry.index);
 		var pageId = entry.pageId;
 		if (pageId != null)
 		{
@@ -1411,15 +1412,20 @@ class TextureTree extends EventDispatcher
 		entryIdsByPageId.remove(pageId);
 	}
 
-	private function reindexEntries():Void
+	/** Closes the gaps that removed entries left. Many may go at once, so it waits until an index matters. */
+	@:allow(gx.textures.TextureTreeEntry)
+	private function settleIndices():Void
 	{
-		for (index in 0...entryIds.length)
+		if (removedIds == 0) return;
+		removedIds = 0;
+		var count = 0;
+		for (id in entryIds) if (id != null)
 		{
-			var id = entryIds[index];
-			entryIndexById.set(id, index);
 			var entry = entries.get(id);
-			if (entry != null) entry.__setIndex(index);
+			if (entry != null) entry.__setIndex(count);
+			entryIds[count++] = id;
 		}
+		entryIds.resize(count);
 	}
 
 	private function reindexPages():Void
@@ -1474,11 +1480,10 @@ class TextureTree extends EventDispatcher
 		var page = entry.page;
 		removeAliasesForEntry(entry.id);
 		entries.remove(entry.id);
-		if (entry.index >= 0 && entry.index < entryIds.length)
-		{
-			entryIds.splice(entry.index, 1);
-		}
-		entryIndexById.remove(entry.id);
+		entryIds[entry.__index] = null;
+		removedIds++;
+		// A tree whose indices nobody asks for has to close them too, now and then
+		if (removedIds > 64 && removedIds > entryIds.length >> 1) settleIndices();
 		var pageId = entry.pageId;
 		if (pageId != null)
 		{
@@ -1498,7 +1503,6 @@ class TextureTree extends EventDispatcher
 		{
 			dispatchChange(TextureResourceChangeType.ENTRY_REMOVED, page, entry);
 		}
-		reindexEntries();
 		entry.__detach();
 	}
 
