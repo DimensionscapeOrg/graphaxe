@@ -154,6 +154,42 @@ sent to the GPU. `evict(...)` gives the space back when the last thing that used
 Hundreds of characters then draw in a call or two, until something else breaks the batch: a blend mode, a
 filter, a mask.
 
+### Small pages in texture arrays
+
+Small pages waste less, but there are more of them, and a draw takes only so many textures: 8 or 16 on most devices. While all
+the pages of a scene fit in one draw, leave the tree on `STANDARD`, the default. Arrays don't draw faster: in a browser the same
+frame takes about a tenth of a millisecond longer with them.
+
+When a scene needs more pages than a draw takes, use `ADVANCED`. The tree then puts its pages in texture arrays. An array counts
+as one texture, and a draw takes several:
+
+```haxe
+var options = new TextureTreeOptions(512, 512, 1, 1.0, "world", CPU, ADVANCED);
+options.layersPerFamily = 2; // how many pages an array has room for
+```
+
+A page that comes or goes sends only itself. When all arrays are full another is made, and one goes with its last page. The graphics card holds whole arrays, also the layers that have no page yet, so a small
+`layersPerFamily` wastes less, and a large one takes fewer of a draw's textures. `0`, the default, makes arrays of 4 MB.
+
+Where the graphics card has no arrays, the pages are ordinary textures again, and some of those devices take only 4 to a draw.
+Make the pages larger there: `var side = runtime.supportsTextureArrays() ? 512 : 1024`.
+
+A draw can't use an array and a texture that is in none, so everything that is drawn among the pictures has to be in an array
+too, or it ends the batch: ten characters with a name over each take twenty draws, where they took one. Give each thing its
+array once, at the start:
+
+```haxe
+// Words, in a tree of their own
+font.glyphTextureTree = new TextureTree(null, new TextureTreeOptions(512, 512, 1, 1.0, "words", CPU, ADVANCED), runtime);
+// Plain quads, which are drawn with a white pixel
+new TextureArrayFamily("white").addTexture(Texture.sharedWhitePixel());
+// A loose picture: a light, a sheet of the interface
+new TextureArrayFamily("light").addTexture(light);
+```
+
+Pictures that are drawn sharp and pictures that are drawn smooth need trees of their own, as one array is sampled one way in a
+draw. `runtime.getBatchEnds()` says `texture_array_family` for each draw that ended because something was in no array.
+
 ## TextureTree Policies
 
 The default tree policy makes the ownership model explicit:

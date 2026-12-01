@@ -50,7 +50,8 @@ class TextureTree extends EventDispatcher
 
 	public var advancedSupported(get, never):Bool;
 	public var contentRevision(default, null):Int = 0;
-	public var family(default, null):TextureArrayFamily;
+	/** Array family of the default book's pages, or `null` when arrays are not active. It can have more: see `TextureBook.family`. */
+	public var family(get, never):TextureArrayFamily;
 	public var layoutRevision(default, null):Int = 0;
 	public var options(default, null):TextureTreeOptions;
 	/**
@@ -86,7 +87,6 @@ class TextureTree extends EventDispatcher
 		var defaultBook = getDefaultBook();
 		this.requestedMode = defaultBook.requestedMode;
 		this.resolvedMode = defaultBook.resolvedMode;
-		this.family = defaultBook.family;
 	}
 
 	/** Adds an additional named backing book to this tree. */
@@ -341,7 +341,6 @@ class TextureTree extends EventDispatcher
 		bookIds = null;
 		aliasEntryIdsById = null;
 		aliasIds = null;
-		family = null;
 		pages = null;
 		entries = null;
 		entryIdsByLocalPageKey = null;
@@ -947,6 +946,12 @@ class TextureTree extends EventDispatcher
 		page.__detach();
 	}
 
+	private function get_family():TextureArrayFamily
+	{
+		var defaultBook = getDefaultBook();
+		return defaultBook != null ? defaultBook.family : null;
+	}
+
 	private function get_advancedSupported():Bool
 	{
 		var defaultBook = getDefaultBook();
@@ -999,7 +1004,9 @@ class TextureTree extends EventDispatcher
 		var scale = options != null ? options.scale : 1.0;
 		var familyId = options != null ? options.familyId : null;
 		var mode = options != null ? options.mode : TextureBatchMode.STANDARD;
-		return new TextureBookOptions(pageWidth, pageHeight, scale, familyId, mode);
+		var result = new TextureBookOptions(pageWidth, pageHeight, scale, familyId, mode);
+		if (options != null) result.layersPerFamily = options.layersPerFamily;
+		return result;
 	}
 
 	private function createBook(options:TextureBookOptions):TextureBook
@@ -1535,6 +1542,13 @@ class TextureTree extends EventDispatcher
 	private function rebindPageEntries(page:TextureTreePage):Void
 	{
 		if (page == null || page.atlas == null) return;
+		// The atlas has another texture now
+		var book = page.__getBackingBook();
+		if (book != null)
+		{
+			book.__replacePageTexture(page.id, page.atlas.texture);
+			page.__attachBackingPage(book.getPage(page.id));
+		}
 		var ids = entryIdsByPageId.get(page.id);
 		if (ids == null) return;
 		for (entryId in ids.copy())

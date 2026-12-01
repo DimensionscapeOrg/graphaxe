@@ -39,7 +39,7 @@ class TextureTreeOptions extends TextureBookOptions
 	public override function clone():TextureTreeOptions
 	{
 		var result = new TextureTreeOptions(pageWidth, pageHeight, padding, scale, familyId, buildMode, mode, policy, allowDirectOverflow);
-		result.premultipliedAlpha=premultipliedAlpha; return result;
+		result.premultipliedAlpha=premultipliedAlpha; result.layersPerFamily=layersPerFamily; return result;
 	}
 
 	/** @return `true` when this policy accepts fixed atlas pages or full-page textures. */

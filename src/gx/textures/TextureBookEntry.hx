@@ -56,6 +56,13 @@ class TextureBookEntry
 	}
 
 	@:allow(gx.textures.TextureBook)
+	private function __setTexture(value:Texture):Void
+	{
+		texture = value;
+		revision++;
+	}
+
+	@:allow(gx.textures.TextureBook)
 	private function __setResolved(texture:Texture, page:TextureBookPage):Void
 	{
 		this.texture = texture;

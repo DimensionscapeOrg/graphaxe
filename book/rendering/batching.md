@@ -220,7 +220,7 @@ with ordinary ones until then.
 
 An array grows by being made anew, with every texture in it sent again. A family whose members come and go should have its room
 from the start: `new TextureArrayFamily(id, capacity)`. A member that comes then sends only itself, and one that goes sends
-nothing.
+nothing. The pages of a `TextureTree` on `ADVANCED` [are kept so](../assets/textures-atlases-and-streams.md#small-pages-in-texture-arrays).
 
 Compatible array members keep using their array even when a batch contains only one page. A blend
 boundary or a disappearing neighbor must not cause that page to be uploaded again as a standalone

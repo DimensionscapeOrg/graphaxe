@@ -15,15 +15,20 @@ class TextureArrayLayerAllocator {
 	private var _allocated:IntMap<Bool> = new IntMap();
 	public var activeLayerCount(default, null):Int = 0;
 	public var retired(default, null):Bool = false;
+	/** Whether a page more fits in the family without its storage being made anew. */
+	public var hasRoom(get, never):Bool;
 
-	public function new(familyId:String) {
+	/** Hands out the layers of a family of a set size, or with `capacity` 0 of one that grows. */
+	public function new(familyId:String, capacity:Int = 0) {
 		if (familyId == null || familyId.length == 0) {
 			throw new ArgumentError("TextureArrayLayerAllocator family id must not be empty.");
 		}
 
-		family = new TextureArrayFamily(familyId);
+		family = new TextureArrayFamily(familyId, capacity);
 		_freeLayers = [];
 	}
+
+	private function get_hasRoom():Bool return !retired && (family.capacity == 0 || activeLayerCount < family.capacity);
 
 	public function allocate():Int {
 		if (retired || family == null) throw new StateError("Cannot allocate from a retired texture-array allocator.");

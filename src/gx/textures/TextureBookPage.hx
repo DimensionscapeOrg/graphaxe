@@ -17,6 +17,8 @@ class TextureBookPage
 	public var id(default, null):String;
 	/** Dense zero-based page index assigned by the book, or `-1` after removal. */
 	public var index(default, null):Int = -1;
+	/** Texture-array family this page is in, or `null` when arrays are not active. */
+	public var family(default, null):TextureArrayFamily;
 	/** Texture-array layer assigned to this page, or `-1` when arrays are not active. */
 	public var layer(default, null):Int = -1;
 	/** Whether the book owns the lifetime of the page texture. */
@@ -28,8 +30,9 @@ class TextureBookPage
 	public var entryId(get, never):String;
 
 	@:allow(gx.textures.TextureBook)
-	private function new(book:TextureBook, id:String, texture:Texture, layer:Int = -1, ownsAsset:Bool = false)
+	private function new(book:TextureBook, id:String, texture:Texture, layer:Int = -1, ownsAsset:Bool = false, ?family:TextureArrayFamily)
 	{
+		this.family = family;
 		this.book = book;
 		this.id = id;
 		this.texture = texture;
@@ -62,7 +65,14 @@ class TextureBookPage
 		book = null;
 		entry = null;
 		texture = null;
+		family = null;
 		layer = -1;
+	}
+
+	@:allow(gx.textures.TextureBook)
+	private function __setTexture(value:Texture):Void
+	{
+		texture = value;
 	}
 
 	@:allow(gx.textures.TextureBook)

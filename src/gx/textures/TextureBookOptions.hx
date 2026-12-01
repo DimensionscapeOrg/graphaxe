@@ -11,8 +11,16 @@ import gx.runtime.GraphaxeRuntime;
  */
 class TextureBookOptions
 {
-	/** Optional stable texture-array family id used when advanced batching is enabled. */
+	private static inline var DEFAULT_FAMILY_BYTES:Int = 4194304;
+
+	/** Optional stable texture-array family id used when advanced batching is enabled. A second family has `#2` after it. */
 	public var familyId:String;
+	/**
+	 * How many pages each texture array has room for when advanced batching is enabled, from 1 to 256. The room is taken from
+	 * the graphics card's memory with the array's first page, and one more array is made when all are full. `0`, the
+	 * default, is as many as make 4 MB, from 2 to 16: 2 pages of 1024 by 1024, 4 of 512 by 512, 16 of 256 by 256.
+	 */
+	public var layersPerFamily(default, set):Int = 0;
 	/** Requested batching mode for the book. */
 	public var mode:TextureBatchMode;
 	/** Native page height shared by pages in the book. */
@@ -37,7 +45,24 @@ class TextureBookOptions
 	/** @return A deep copy of this options bag. */
 	public function clone():TextureBookOptions
 	{
-		return new TextureBookOptions(pageWidth, pageHeight, scale, familyId, mode);
+		var result = new TextureBookOptions(pageWidth, pageHeight, scale, familyId, mode);
+		result.layersPerFamily = layersPerFamily;
+		return result;
+	}
+
+	/** @return How many pages an array has room for: {@link layersPerFamily}, or what that is by default. */
+	public function resolveLayersPerFamily():Int
+	{
+		if (layersPerFamily > 0) return layersPerFamily;
+		var layers = Std.int(DEFAULT_FAMILY_BYTES / (pageWidth * 4.0 * pageHeight));
+		return layers < 2 ? 2 : layers > 16 ? 16 : layers;
+	}
+
+	private function set_layersPerFamily(value:Int):Int
+	{
+		// Every graphics card that has texture arrays has 256 layers
+		if (value < 0 || value > 256) throw new ArgumentError("TextureBookOptions layersPerFamily must be from 0 to 256.");
+		return layersPerFamily = value;
 	}
 
 	/** @return `true` when the active runtime can honor advanced texture-array batching. */

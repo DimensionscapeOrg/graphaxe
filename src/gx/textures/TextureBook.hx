@@ -30,7 +30,10 @@ class TextureBook extends EventDispatcher
 	private var entries:Map<String, TextureBookEntry>;
 	private var entryIds:Array<String>;
 	private var entryIndexById:Map<String, Int>;
-	private var familyAllocator:TextureArrayLayerAllocator;
+	/** One for each texture array the pages are in. */
+	private var familyAllocators:Array<TextureArrayLayerAllocator> = [];
+	private var familyId:String;
+	private var familiesMade:Int = 0;
 	private var pageIds:Array<String>;
 	private var pageIndexById:Map<String, Int>;
 	private var pages:Map<String, TextureBookPage>;
@@ -40,7 +43,10 @@ class TextureBook extends EventDispatcher
 	public var advancedSupported(get, never):Bool;
 	/** Monotonic revision that increments whenever published texture content changes. */
 	public var contentRevision(default, null):Int = 0;
-	/** Shared array family when `ADVANCED` batching is active, otherwise `null`. */
+	/**
+	 * Shared array family when `ADVANCED` batching is active, otherwise `null`. A book with more pages than a family has room
+	 * for (`TextureBookOptions.layersPerFamily`) has several: this is the oldest, and a page says which it is in.
+	 */
 	public var family(default, null):TextureArrayFamily;
 	/** Monotonic revision that increments whenever page or entry layout changes. */
 	public var layoutRevision(default, null):Int = 0;
@@ -73,13 +79,12 @@ class TextureBook extends EventDispatcher
 
 		if (this.options.usesTextureArray(runtime))
 		{
-			var familyId = this.options.familyId;
+			familyId = this.options.familyId;
 			if (familyId == null || familyId.length == 0)
 			{
 				familyId = TextureBookSupport.buildAnonymousFamilyId("texture-book-family", this.options.pageWidth, this.options.pageHeight);
 			}
-			familyAllocator = new TextureArrayLayerAllocator(familyId);
-			family = familyAllocator.family;
+			family = openFamily().family;
 		}
 	}
 
@@ -147,10 +152,19 @@ class TextureBook extends EventDispatcher
 		validateUniqueEntryId(resolvedEntryId);
 		validateCompatiblePageTexture(texture, pageId);
 
-		var layer = familyAllocator != null ? familyAllocator.allocate() : -1;
-		if (family != null) texture.assignArrayFamily(family, layer);
+		var allocator = family != null ? findFamilyWithRoom() : null;
+		var layer = allocator != null ? allocator.allocate() : -1;
+		if (allocator != null)
+		{
+			try texture.assignArrayFamily(allocator.family, layer)
+			catch (error:Dynamic)
+			{
+				allocator.release(layer);
+				throw error;
+			}
+		}
 
-		var page = new TextureBookPage(this, pageId, texture, layer, ownsAsset);
+		var page = new TextureBookPage(this, pageId, texture, layer, ownsAsset, allocator != null ? allocator.family : null);
 		registerPage(page);
 		var entry = new TextureBookEntry(this, resolvedEntryId, texture, page);
 		registerEntry(entry);
@@ -181,11 +195,8 @@ class TextureBook extends EventDispatcher
 	{
 		if (disposed) return;
 		clear();
-		if (familyAllocator != null)
-		{
-			familyAllocator.dispose();
-			familyAllocator = null;
-		}
+		for (allocator in familyAllocators) allocator.dispose();
+		familyAllocators = [];
 		family = null;
 		pages = null;
 		entries = null;
@@ -392,7 +403,7 @@ class TextureBook extends EventDispatcher
 		var entry = page.entry;
 		if (entry != null) unregisterEntry(entry, true);
 		unregisterPage(page);
-		if (page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+		if (page.family != null && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == page.family)
 		{
 			page.texture.clearArrayFamily();
 		}
@@ -552,11 +563,55 @@ class TextureBook extends EventDispatcher
 			pageIds.splice(page.index, 1);
 		}
 		pageIndexById.remove(page.id);
-		if (page.layer >= 0 && releaseLayer && familyAllocator != null)
-		{
-			familyAllocator.release(page.layer);
-		}
+		if (page.layer >= 0 && releaseLayer) releaseLayerOf(page);
 		reindexPages();
+	}
+
+	private function openFamily():TextureArrayLayerAllocator
+	{
+		familiesMade++;
+		var allocator = new TextureArrayLayerAllocator(familiesMade > 1 ? familyId + "#" + familiesMade : familyId, options.resolveLayersPerFamily());
+		familyAllocators.push(allocator);
+		return allocator;
+	}
+
+	/** The fullest family that has room for a page, so that others empty; a new one where none has. */
+	private function findFamilyWithRoom():TextureArrayLayerAllocator
+	{
+		var best:TextureArrayLayerAllocator = null;
+		for (allocator in familyAllocators)
+		{
+			if (allocator.hasRoom && (best == null || allocator.activeLayerCount > best.activeLayerCount)) best = allocator;
+		}
+		return best != null ? best : openFamily();
+	}
+
+	/** Has a page that was packed anew be its new texture, on the same layer. */
+	@:allow(gx.textures.TextureTree)
+	private function __replacePageTexture(pageId:String, texture:Texture):Void
+	{
+		var page = pages.get(pageId);
+		if (page == null) return;
+		page.__setTexture(texture);
+		if (page.entry != null) page.entry.__setTexture(texture);
+		if (page.family != null) texture.assignArrayFamily(page.family, page.layer);
+	}
+
+	private function releaseLayerOf(page:TextureBookPage):Void
+	{
+		for (allocator in familyAllocators)
+		{
+			if (allocator.family != page.family) continue;
+			allocator.release(page.layer);
+			// Its room on the graphics card is given back with its last page
+			if (allocator.activeLayerCount == 0 && familyAllocators.length > 1)
+			{
+				familyAllocators.remove(allocator);
+				allocator.retire();
+				family = familyAllocators[0].family;
+			}
+			return;
+		}
 	}
 
 	private function validateCompatiblePageTexture(texture:Texture, pageId:String):Void
