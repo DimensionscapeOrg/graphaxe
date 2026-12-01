@@ -23,6 +23,9 @@ class TimeTools
 		return untyped __global__.__time_stamp();
 		#elseif (hl || sys)
 		return Sys.time();
+		#elseif js
+		// The browser's fine clock, where that of `Timer` has whole milliseconds, with the same zero as far as can be
+		return js.Syntax.code("(performance.now() + (performance.timeOrigin || 0)) / 1000");
 		#else
 		return haxe.Timer.stamp();
 		#end
