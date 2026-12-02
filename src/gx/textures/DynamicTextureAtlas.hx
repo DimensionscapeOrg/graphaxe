@@ -189,7 +189,7 @@ class DynamicTextureAtlas extends TextureAtlas
 	{
 		if (texture == null) return null;
 		var region = getRegion(name);
-		return createPageTextureView(texture, region, getFrame(name), getRotation(name), getFlipX(name), getFlipY(name));
+		return region == null ? null : Texture.fromTexture(texture, region, getFrame(name), getRotation(name), getFlipX(name), getFlipY(name));
 	}
 
 	/** Whether `texture` can be added without taking any more of the page: its pixels are already on it. */
@@ -279,7 +279,7 @@ class DynamicTextureAtlas extends TextureAtlas
 			if (movedFrom == null || !rectEquals(movedFrom, snapshot.region))
 			{
 				movedFrom = snapshot.region;
-				var sourceTexture = createPageTextureView(previousTexture, snapshot.region);
+				var sourceTexture = Texture.fromTexture(previousTexture, snapshot.region);
 				var placement = placements[index];
 				writeTexture(sourceTexture, placement);
 				sourceTexture.dispose();
@@ -515,23 +515,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		if (peers == null) return;
 		peers.remove(source);
 		if (peers.length == 0) sources.remove(source.serial);
-	}
-
-	private function createPageTextureView(pageTexture:Texture, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false,
-			flipY:Bool = false):Texture
-	{
-		if (pageTexture == null || region == null) return null;
-		return switch (buildMode)
-		{
-			case CPU:
-				Texture.fromTexture(pageTexture, region, frame, rotated, flipX, flipY);
-
-			case GPU:
-				Texture.fromTopLeftPageRegion(pageTexture, region, frame, rotated, flipX, flipY);
-
-			case AUTO:
-				throw new StateError("DynamicTextureAtlas page build mode was not resolved.");
-		}
 	}
 
 	private function captureRegionSnapshots():Array<DynamicTextureAtlasRegionSnapshot>

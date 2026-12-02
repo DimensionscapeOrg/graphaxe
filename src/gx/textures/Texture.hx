@@ -390,30 +390,6 @@ class Texture
 	}
 
 	/**
-	 * Creates a subtexture view from a region expressed in top-left page coordinates.
-	 *
-	 * Runtime page builders such as dynamic atlases and padded texture-book pages tend to track
-	 * placements in a conventional top-left layout. This helper converts that logical page-space
-	 * rectangle into the texture-space region expected by Graphaxe sampling.
-	 *
-	 * @param texture Source page texture.
-	 * @param region Region in top-left logical page coordinates.
-	 * @param frame Optional untrimmed frame rectangle for the new view.
-	 * @param rotated Whether the subtexture should use rotated atlas coordinates.
-	 * @param flipX Whether the view mirrors the region left to right.
-	 * @param flipY Whether the view mirrors the region top to bottom.
-	 * @return Shared subtexture view, or `null` when the source texture or region is null.
-	 */
-	public static function fromTopLeftPageRegion(texture:Texture, region:Rectangle, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false,
-			flipY:Bool = false):Texture
-	{
-		if (texture == null || region == null) return null;
-		var logicalPageHeight = texture.region != null ? texture.region.height : texture.height;
-		return fromTexture(texture, new Rectangle(region.x, logicalPageHeight - region.y - region.height, region.width, region.height), frame, rotated,
-			flipX, flipY);
-	}
-
-	/**
 	 * Creates a subtexture view into this texture.
 	 *
 	 * @param region Region in this texture's logical coordinate space.

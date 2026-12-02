@@ -2915,7 +2915,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var destinationScale = targetTexture.scale > 0.0 ? targetTexture.scale : 1.0;
 		var left = (x - activeTexture.frameX) * destinationScale;
 		var height = activeTexture.trimmedHeight * destinationScale;
-		var top = (y - activeTexture.frameY) * destinationScale;		
+		// A texture's first row is its top one, and is drawn to as the lowest
+		var top = targetTexture.data.height - (y - activeTexture.frameY) * destinationScale - height;
 		var right = left + activeTexture.trimmedWidth * destinationScale;
 		var bottom = top + height;
 		var u1 = activeTexture.u1;
