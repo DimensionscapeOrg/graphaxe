@@ -31,6 +31,8 @@ class DynamicTextureAtlas extends TextureAtlas
 	private var sources:IntMap<Array<DynamicTextureAtlasSource>> = new IntMap();
 	/** Where on the page the pixels of each entry lie. Entries that share them have the same one. */
 	private var places:Map<String, DynamicTextureAtlasPlace> = new Map();
+	/** The same places, each once, the tallest first. */
+	private var placesInOrder:Array<DynamicTextureAtlasPlace> = [];
 	/** The places of entries that are still being written (`beginPixels`), in pixels. */
 	private var preparing:Array<Rectangle> = [];
 
@@ -231,6 +233,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		@:privateAccess __clearRegions();
 		sources = new IntMap();
 		places = new Map();
+		placesInOrder = [];
 		preparing = [];
 	}
 
@@ -265,6 +268,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		@:privateAccess __clearRegions();
 		var previousPlaces = places;
 		places = new Map();
+		placesInOrder = [];
 
 		// Names that share pixels have the same rectangle, and sort next to each other
 		var movedFrom:Rectangle = null;
@@ -360,6 +364,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		disposePageResources(false);
 		sources = new IntMap();
 		places = new Map();
+		placesInOrder = [];
 		assignedFamily = null;
 		arrayLayer = -1;
 		runtime = null;
@@ -423,7 +428,7 @@ class DynamicTextureAtlas extends TextureAtlas
 	private function addPlaced(name:String, place:DynamicTextureAtlasPlace, ?frame:Rectangle, rotated:Bool = false, flipX:Bool = false, flipY:Bool = false):Void
 	{
 		addRegion(name, logicalRegionFor(place.getRegion()), frame, rotated, flipX, flipY);
-		place.names.push(name);
+		if (place.names.push(name) == 1) placesInOrder.insert(findOrder(place), place);
 		places.set(name, place);
 	}
 
@@ -435,6 +440,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		places.remove(name);
 		place.names.remove(name);
 		if (place.names.length > 0) return;
+		placesInOrder.splice(findOrder(place), 1);
 		forgetSource(place);
 		for (region in preparing) if (region.x == place.x && region.y == place.y)
 		{
@@ -443,6 +449,44 @@ class DynamicTextureAtlas extends TextureAtlas
 		}
 		if (pagePacker == null || !pagePacker.release(place.getRegion(), options.padding))
 			throw new StateError("DynamicTextureAtlas failed to release packed space for `" + name + "`.");
+	}
+
+	/** Where its entries lie, the tallest first. */
+	private function getPlaces():Array<DynamicTextureAtlasPlace> return placesInOrder.copy();
+
+	/** Where `place` is among them, or would be. */
+	private function findOrder(place:DynamicTextureAtlasPlace):Int
+	{
+		var low = 0, high = placesInOrder.length;
+		while (low < high)
+		{
+			var middle = (low + high) >> 1;
+			if (placesInOrder[middle].comesBefore(place)) low = middle + 1;
+			else high = middle;
+		}
+		return low;
+	}
+
+	/** Whether anything still lies there. */
+	private function holdsPlace(place:DynamicTextureAtlasPlace):Bool
+	{
+		return place.names.length > 0 && places.get(place.names[0]) == place;
+	}
+
+	/** Lets another page of the same kind have what lies at `place`, whose pixels were copied to `to` on it. @return The names it has. */
+	private function giveTo(other:DynamicTextureAtlas, place:DynamicTextureAtlasPlace, to:Rectangle):Array<String>
+	{
+		var names = place.names.copy(), moved = new DynamicTextureAtlasPlace(to), source = place.source;
+		for (name in names) other.addPlaced(name, moved, getFrame(name), getRotation(name), getFlipX(name), getFlipY(name));
+		if (source != null)
+		{
+			forgetSource(place);
+			moved.source = source;
+			source.place = moved;
+			other.file(source);
+		}
+		for (name in names) removeRegion(name);
+		return names;
 	}
 
 	/** An entry about to get pixels of its own can't share them, and is no longer a copy of what it was added from. */

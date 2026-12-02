@@ -10,6 +10,7 @@ import gx.events.EventDispatcher;
 import gx.events.TextureTreeEvent;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures._internal.TextureBookSupport;
+import gx.textures._internal.TextureTreeTidier;
 
 /**
  * Higher-level texture data structure layered over one or more backing {@link TextureBook}s.
@@ -47,6 +48,9 @@ class TextureTree extends EventDispatcher
 	private var nextManagedOverflowPageId:Int = 0;
 	private var nextManagedPackedPageId:Int = 0;
 	private var pages:Map<String, TextureTreePage>;
+	/** Another number each time an entry comes, goes or is let go of. */
+	private var arrangement:Int = 0;
+	private var tidier:TextureTreeTidier;
 	private var runtime:GraphaxeRuntime;
 
 	public var advancedSupported(get, never):Bool;
@@ -576,6 +580,7 @@ class TextureTree extends EventDispatcher
 		if (page.atlas != null && Std.isOfType(page.atlas, DynamicTextureAtlas) && entry.sourceName != null)
 		{
 			var atlas:DynamicTextureAtlas = cast page.atlas;
+			if (compact && tidier != null) tidier.release(page);
 			if (!atlas.evict(entry.sourceName, compact))
 			{
 				return false;
@@ -587,16 +592,7 @@ class TextureTree extends EventDispatcher
 
 		if (page.entryCount <= 0)
 		{
-			var wasBackedByBook = unregisterPage(page);
-			if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
-			{
-				page.texture.clearArrayFamily();
-			}
-			if (page.atlas != null) page.atlas.dispose();
-			else if (page.texture != null) page.texture.dispose();
-			layoutRevision++;
-			dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
-			page.__detach();
+			dropManagedPage(page);
 			return true;
 		}
 
@@ -606,6 +602,32 @@ class TextureTree extends EventDispatcher
 		}
 		dispatchChange(TextureResourceChangeType.PAGE_UPDATED, page, null);
 		return true;
+	}
+
+	/**
+	 * Has the managed pages take less memory, a little at a time: it empties the emptiest page into the others and drops it,
+	 * over as many calls as that takes. Call it once a frame, before drawing, while the game has time to spare.
+	 *
+	 * An entry that is moved keeps its `Texture`, which is drawn from its new page from then on, as is any texture cut from
+	 * it. The tree dispatches `ENTRY_MOVED` for it. Images, sprites, tile maps, mesh batches and particles follow by
+	 * themselves; a mesh that reads `u1` to `v2` of a texture itself has to read them again. An entry that is retained is
+	 * never moved, nor is any other on its page.
+	 *
+	 * Only pages that are built in memory (`DynamicTextureAtlasBuildMode.CPU`, the default) are tidied.
+	 *
+	 * @param maxMilliseconds How long it may take. It finishes the step it is at, which takes a few hundredths of a
+	 * millisecond, or a few tenths where it has to make a page.
+	 * @param maxBytes How many bytes of pictures it may copy, which is also how many more are sent to the graphics card. It
+	 * copies one row of a picture at least, and with `0` nothing.
+	 * @return Whether there may be more to do. While it is `false` a call costs nothing.
+	 */
+	public function tidy(maxMilliseconds:Float = 0.35, maxBytes:Int = 262144):Bool
+	{
+		ensureActive();
+		if (!(maxMilliseconds >= 0.0) || maxBytes < 0) throw new ArgumentError("TextureTree.tidy requires a time and a byte limit that aren't negative.");
+		if (!options.allowsManagedPages() || options.resolveBuildMode(runtime) != CPU) return false;
+		if (tidier == null) tidier = new TextureTreeTidier(this);
+		return tidier.advance(maxMilliseconds, maxBytes);
 	}
 
 	public function registerAlias(alias:String, entryId:String):Void
@@ -1173,8 +1195,66 @@ class TextureTree extends EventDispatcher
 			page.__detach();
 		}
 
+		if (tidier != null) tidier.forget();
 		nextManagedPackedPageId = 0;
 		nextManagedOverflowPageId = 0;
+	}
+
+	/** Drops a managed page that has no entries any more. */
+	private function dropManagedPage(page:TextureTreePage):Void
+	{
+		if (tidier != null) tidier.release(page);
+		var wasBackedByBook = unregisterPage(page);
+		if (!wasBackedByBook && page.texture != null && page.texture.data != null && page.texture.data.arrayFamily == family)
+		{
+			page.texture.clearArrayFamily();
+		}
+		if (page.atlas != null) page.atlas.dispose();
+		else if (page.texture != null) page.texture.dispose();
+		layoutRevision++;
+		dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
+		page.__detach();
+	}
+
+	/** Has the entries of these names, whose pixels are on `to` now, be there. */
+	private function moveEntries(from:TextureTreePage, names:Array<String>, to:TextureTreePage):Void
+	{
+		var moved:Array<TextureTreeEntry> = [], pageWasNew = to.entryCount == 0;
+		for (name in names)
+		{
+			var localKey = buildLocalPageEntryKey(from.id, name), entryId = entryIdsByLocalPageKey.get(localKey);
+			var entry = entryId != null ? entries.get(entryId) : null;
+			if (entry == null) continue;
+			entryIdsByLocalPageKey.remove(localKey);
+			entryIdsByLocalPageKey.set(buildLocalPageEntryKey(to.id, name), entryId);
+			var left = entryIdsByPageId.get(from.id), joined = entryIdsByPageId.get(to.id);
+			left.remove(entryId);
+			if (left.length == 0) entryIdsByPageId.remove(from.id);
+			if (joined == null) entryIdsByPageId.set(to.id, joined = []);
+			joined.push(entryId);
+			from.__setEntryCount(left.length);
+			to.__setEntryCount(joined.length);
+			entry.texture.__retarget(to.atlas.texture.data, to.atlas.getRegion(name), to.atlas.getRotation(name));
+			entry.__setResolved(entry.texture, to, name);
+			moved.push(entry);
+		}
+		if (moved.length == 0) return;
+		contentRevision++;
+		layoutRevision++;
+		if (pageWasNew) dispatchChange(TextureResourceChangeType.PAGE_ADDED, to, null);
+		for (entry in moved) if (entry.available) dispatchChange(TextureResourceChangeType.ENTRY_MOVED, to, entry);
+	}
+
+	@:allow(gx.textures.TextureTreeEntry)
+	private function __onEntryRetained(entry:TextureTreeEntry):Void
+	{
+		if (tidier != null && tidier.page != null && entry.page == tidier.page) tidier.abandon();
+	}
+
+	@:allow(gx.textures.TextureTreeEntry)
+	private function __onEntryReleased():Void
+	{
+		arrangement++;
 	}
 
 	private function createManagedRuntimePage():TextureTreePage
@@ -1221,7 +1301,13 @@ class TextureTree extends EventDispatcher
 			var page = pages.get(pageId);
 			if (page == null || !page.managed || page.atlas == null || !Std.isOfType(page.atlas, DynamicTextureAtlas)) continue;
 			var atlas:DynamicTextureAtlas = cast page.atlas;
-			if (atlas.canFit(width, height)) return page;
+			if ((tidier == null || page != tidier.page) && atlas.canFit(width, height)) return page;
+		}
+		if (tidier != null && tidier.page != null)
+		{
+			// The room it is emptying, or has taken for what is there, is better than another page
+			tidier.abandon();
+			return ensureManagedRuntimePage(width, height);
 		}
 		return createManagedRuntimePage();
 	}
@@ -1251,6 +1337,7 @@ class TextureTree extends EventDispatcher
 			return false;
 		}
 
+		if (tidier != null) tidier.release(page);
 		var atlas:DynamicTextureAtlas = cast page.atlas;
 		var changed = atlas.compact();
 		if (!changed)
@@ -1259,6 +1346,7 @@ class TextureTree extends EventDispatcher
 		}
 
 		rebindPageEntries(page);
+		arrangement++;
 		contentRevision++;
 		dispatchChange(TextureResourceChangeType.PAGE_UPDATED, page, null);
 		return true;
@@ -1320,6 +1408,7 @@ class TextureTree extends EventDispatcher
 	private function registerEntry(entry:TextureTreeEntry):Void
 	{
 		validateUniqueEntryId(entry.id);
+		arrangement++;
 		entries.set(entry.id, entry);
 		entry.__setIndex(entryIds.length);
 		entryIds.push(entry.id);
@@ -1349,6 +1438,8 @@ class TextureTree extends EventDispatcher
 	private function registerManagedEntry(id:String, texture:Texture, page:TextureTreePage, pageWasNew:Bool):Void
 	{
 		var entry = new TextureTreeEntry(this, id, texture, page, id, true);
+		// Before anything is cut from it
+		if (options.resolveBuildMode(runtime) == CPU) texture.__movable = true;
 		registerEntry(entry);
 		contentRevision++;
 		if (pageWasNew)
@@ -1479,6 +1570,7 @@ class TextureTree extends EventDispatcher
 	{
 		if (entry == null || !entries.exists(entry.id)) return;
 		var page = entry.page;
+		arrangement++;
 		removeAliasesForEntry(entry.id);
 		entries.remove(entry.id);
 		entryIds[entry.__index] = null;
@@ -1560,7 +1652,12 @@ class TextureTree extends EventDispatcher
 		{
 			var entry = entries.get(entryId);
 			if (entry == null || entry.page != page || entry.sourceName == null) continue;
-			entry.__setResolved(page.atlas.getTexture(entry.sourceName), page, entry.sourceName);
+			if (entry.texture.__movable)
+			{
+				entry.texture.__retarget(page.atlas.texture.data, page.atlas.getRegion(entry.sourceName), page.atlas.getRotation(entry.sourceName));
+				entry.__setResolved(entry.texture, page, entry.sourceName);
+			}
+			else entry.__setResolved(page.atlas.getTexture(entry.sourceName), page, entry.sourceName);
 		}
 	}
 

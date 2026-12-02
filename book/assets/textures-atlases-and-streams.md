@@ -154,6 +154,29 @@ sent to the GPU. `evict(...)` gives the space back when the last thing that used
 Hundreds of characters then draw in a call or two, until something else breaks the batch: a blend mode, a
 filter, a mask.
 
+### Keeping the pages few
+
+Pictures are placed fast as they arrive, in rows, and room that is given back is used again. Still, pages end up half empty
+once much has come and gone. `tidy()` mends that a little at a time: it empties the emptiest page into the others and drops
+it. Call it once a frame, before drawing:
+
+```haxe
+world.tidy(); // at most 0.35 ms and 256 KB
+```
+
+It returns `false` when there is nothing to gain, and then a call costs nothing until something comes or goes. `occupancy`
+says how full the pages are, from 0 to 1.
+
+A picture that is moved keeps its `Texture`, which says where it is from then on, so images, sprites, tile maps, mesh batches,
+particles and textures cut from it follow by themselves. Two things don't:
+
+- a mesh of your own that reads `u1`, `v1`, `u2` and `v2` of a texture into its vertices. Read them again when the tree
+  dispatches `ENTRY_MOVED`, or when the texture's `placementRevision` is another, or hold the entry with `retain(id)`: what is
+  retained never moves, nor does anything else on its page.
+- a texture asked of a page's atlas (`tree.getAtlas(pageId).getTexture(name)`). Ask the tree: `tree.getTexture(id)`.
+
+`compact()` closes the gaps on every page at once. That takes long enough to be seen, so it is for a loading screen.
+
 ### Small pages in texture arrays
 
 Small pages waste less, but there are more of them, and a draw takes only so many textures: 8 or 16 on most devices. While all
@@ -168,7 +191,8 @@ var options = new TextureTreeOptions(512, 512, 1, 1.0, "world", CPU, ADVANCED);
 options.layersPerFamily = 2; // how many pages an array has room for
 ```
 
-A page that comes or goes sends only itself. When all arrays are full another is made, and one goes with its last page. The graphics card holds whole arrays, also the layers that have no page yet, so a small
+A page that comes or goes sends only itself. When all arrays are full another is made, and `tidy()` gives one up when its
+pages fit in the others. The graphics card holds whole arrays, also the layers that have no page yet, so a small
 `layersPerFamily` wastes less, and a large one takes fewer of a draw's textures. `0`, the default, makes arrays of 4 MB.
 
 Where the graphics card has no arrays, the pages are ordinary textures again, and some of those devices take only 4 to a draw.
@@ -179,7 +203,7 @@ too, or it ends the batch: ten characters with a name over each take twenty draw
 array once, at the start:
 
 ```haxe
-// Words, in a tree of their own
+// Words: in a tree of their own, because glyphs are retained and would keep the world's pages from being tidied
 font.glyphTextureTree = new TextureTree(null, new TextureTreeOptions(512, 512, 1, 1.0, "words", CPU, ADVANCED), runtime);
 // Plain quads, which are drawn with a white pixel
 new TextureArrayFamily("white").addTexture(Texture.sharedWhitePixel());

@@ -34,6 +34,8 @@ class TextureBook extends EventDispatcher
 	private var familyAllocators:Array<TextureArrayLayerAllocator> = [];
 	private var familyId:String;
 	private var familiesMade:Int = 0;
+	/** A family whose pages are being emptied: pages are added to it only where no other has room. */
+	private var closingFamily:TextureArrayFamily;
 	private var pageIds:Array<String>;
 	private var pageIndexById:Map<String, Int>;
 	private var pages:Map<String, TextureBookPage>;
@@ -578,12 +580,34 @@ class TextureBook extends EventDispatcher
 	/** The fullest family that has room for a page, so that others empty; a new one where none has. */
 	private function findFamilyWithRoom():TextureArrayLayerAllocator
 	{
-		var best:TextureArrayLayerAllocator = null;
+		var best:TextureArrayLayerAllocator = null, closing:TextureArrayLayerAllocator = null;
 		for (allocator in familyAllocators)
 		{
-			if (allocator.hasRoom && (best == null || allocator.activeLayerCount > best.activeLayerCount)) best = allocator;
+			if (!allocator.hasRoom) continue;
+			if (allocator.family == closingFamily) closing = allocator;
+			else if (best == null || allocator.activeLayerCount > best.activeLayerCount) best = allocator;
 		}
-		return best != null ? best : openFamily();
+		return best != null ? best : closing != null ? closing : openFamily();
+	}
+
+	/** The family with the fewest pages, if they fit in the others, or null. */
+	private function findFamilyToEmpty():TextureArrayFamily
+	{
+		if (familyAllocators.length < 2) return null;
+		var least = familyAllocators[0], room = 0;
+		for (allocator in familyAllocators)
+		{
+			room += allocator.family.capacity - allocator.activeLayerCount;
+			if (allocator.activeLayerCount < least.activeLayerCount) least = allocator;
+		}
+		room -= least.family.capacity - least.activeLayerCount;
+		return least.activeLayerCount <= room ? least.family : null;
+	}
+
+	private function countPagesIn(family:TextureArrayFamily):Int
+	{
+		for (allocator in familyAllocators) if (allocator.family == family) return allocator.activeLayerCount;
+		return 0;
 	}
 
 	/** Has a page that was packed anew be its new texture, on the same layer. */

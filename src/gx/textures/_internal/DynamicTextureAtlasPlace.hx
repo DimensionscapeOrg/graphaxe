@@ -19,6 +19,13 @@ class DynamicTextureAtlasPlace {
 		height = Std.int(region.height);
 	}
 
+	/** Whether it is the one to pack first: the taller, then the wider, then the one that comes first on the page. **/
+	public function comesBefore(other:DynamicTextureAtlasPlace):Bool {
+		if (height != other.height) return height > other.height;
+		if (width != other.width) return width > other.width;
+		return y != other.y ? y < other.y : x < other.x;
+	}
+
 	public function getRegion():Rectangle return new Rectangle(x, y, width, height);
 }
 

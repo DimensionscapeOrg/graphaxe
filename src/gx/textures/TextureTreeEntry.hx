@@ -33,9 +33,18 @@ class TextureTreeEntry
 	public var retainCount(default, null):Int = 0;
 
 	@:allow(gx.textures.TextureTree)
-	private function __retain():Void { retainCount++; }
+	private function __retain():Void
+	{
+		retainCount++;
+		if (tree != null) tree.__onEntryRetained(this);
+	}
 	@:allow(gx.textures.TextureTreeLease)
-	private function __release():Void { if (retainCount > 0) retainCount--; }
+	private function __release():Void
+	{
+		if (retainCount == 0) return;
+		retainCount--;
+		if (tree != null) tree.__onEntryReleased();
+	}
 
 	/** Id of the page that currently backs this entry, or `null` when unavailable. */
 	public var pageId(get, never):String;

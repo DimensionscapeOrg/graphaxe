@@ -91,6 +91,19 @@ class ShelfAtlasPacker {
 		_nextX = _nextY = _rowHeight = usedArea = _askedWidth = 0;
 	}
 
+	/** @return Another packer of a page with the same room, for trying what fits. **/
+	public function copy():ShelfAtlasPacker {
+		var other = new ShelfAtlasPacker(pageWidth, pageHeight);
+		// The spans themselves never change
+		other._free = _free.copy();
+		other._row = _row.copy();
+		other._nextX = _nextX;
+		other._nextY = _nextY;
+		other._rowHeight = _rowHeight;
+		other.usedArea = usedArea;
+		return other;
+	}
+
 	private inline function fitsRow(width:Int, height:Int):Bool return _nextX + width <= pageWidth && _nextY + height <= pageHeight;
 
 	/** The smallest free rectangle that holds this much: of two alike the higher one, or the one further left. **/

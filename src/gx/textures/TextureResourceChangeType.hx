@@ -18,6 +18,11 @@ enum TextureResourceChangeType
 	ENTRY_ADDED;
 	/** An existing entry was removed and is no longer addressable. */
 	ENTRY_REMOVED;
+	/**
+	 * An existing entry is on another page of the collection now. Its texture is still the same object, and says where it is
+	 * (`Texture.placementRevision`): only what was made from its `data`, `region` or UVs has to be made again.
+	 */
+	ENTRY_MOVED;
 	/** Request or prefetch demand changed for an entry. */
 	REQUEST_UPDATED;
 	/** Loading started for a source level. */

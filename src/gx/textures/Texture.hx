@@ -36,8 +36,9 @@ class Texture
 	/** Whether the region is drawn mirrored top to bottom. */
 	public var flipY(default, null):Bool;
 	/**
-	 * Another number each time the texture is moved to other storage (`gx.textures.RegionCache` moves the
-	 * textures it manages), and `0` until then: geometry built from its old UVs is stale. Meshes compare it as they are drawn. No two moves have the same number, whichever textures they were of.
+	 * Another number each time the texture is moved to other storage (`gx.textures.RegionCache` and
+	 * `gx.textures.TextureTree.tidy` move the textures they manage), and `0` until then: geometry built from its old UVs is
+	 * stale. Meshes compare it as they are drawn. No two moves have the same number, whichever textures they were of.
 	 *
 	 * A texture cut from one that is moved goes with it. It does so when this or a UV is read, so read one of them before
 	 * its `data` or `region`.

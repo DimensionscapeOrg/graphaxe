@@ -437,9 +437,20 @@ class TextureData
 		__invalidateArrayFamilyContexts();
 	}
 
+	/** Copies a part of another texture's pixels, of the same alpha, to this one's. */
+	@:allow(gx.textures._internal.TextureTreeTidier)
+	private function __copyPixelRegion(source:TextureData, sourceX:Int, sourceY:Int, x:Int, y:Int, width:Int, height:Int):Void {
+		if (disposed || pixels == null || source.pixels == null) throw new gx.errors.StateError("Pixels are copied between live CPU textures.");
+		if (x < 0 || y < 0 || sourceX < 0 || sourceY < 0 || width <= 0 || height <= 0 || x + width > this.width || y + height > this.height
+			|| sourceX + width > source.width || sourceY + height > source.height) throw new gx.errors.ArgumentError("Invalid texture pixel copy.");
+		for (row in 0...height) pixels.blit(((y + row) * this.width + x) * 4, source.pixels, ((sourceY + row) * source.width + sourceX) * 4, width * 4);
+		__notePixels(x, y, width, height);
+	}
+
 	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	@:allow(gx._internal.lime.rendering.VulkanRenderContext)
 	@:allow(gx.textures.TextureReplica)
+	@:allow(gx.textures._internal.TextureTreeTidier)
 	private function __dirtyPixelsSince(revision:Int):Rectangle {
 		return __pixelUpdates != null && __pixelUpdates.revision == __revision ? __pixelUpdates.since(revision) : null;
 	}
