@@ -3121,6 +3121,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (textureHandles.get(data) != null || !supportsTextureArrays()) return info;
 		var arrayHandle = textureArrayHandles.get(data.arrayFamily);
 		if (arrayHandle != null && arrayHandle.preparation != null) return info;
+		// A family of too few to need its array doesn't get one for this, but one that is there is used
+		if (arrayHandle == null && data.arrayFamily.layerCount < data.arrayFamily.minimumLayers) return info;
 		if (singleArraySelectors == null || singleArraySelectors.length < vertexCount)
 		{
 			singleArraySelectors = new Float32Array(Std.int(Math.max(vertexCount, singleArraySelectors != null ? singleArraySelectors.length * 2 : 256)));
