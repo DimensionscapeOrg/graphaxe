@@ -1031,12 +1031,16 @@ class TileMap extends DisplayObject
 		var tileX = chunk.chunkX * chunkWidth + localX;
 		var tileY = chunk.chunkY * chunkHeight + localY;
 
-		var scaleX = texture.frameWidth != 0.0 ? tileWidth / texture.frameWidth : 1.0;
-		var scaleY = texture.frameHeight != 0.0 ? tileHeight / texture.frameHeight : 1.0;
-		var left = tileX * tileWidth - texture.frameX * scaleX;
-		var top = tileY * tileHeight - texture.frameY * scaleY;
-		var right = left + texture.trimmedWidth * scaleX;
-		var bottom = top + texture.trimmedHeight * scaleY;
+		// Where in its cell the picture is, from 0 to 1: one that was trimmed doesn't fill it
+		var x1 = 0.0, y1 = 0.0, x2 = 1.0, y2 = 1.0;
+		if (texture.frame != null && texture.frameWidth != 0.0 && texture.frameHeight != 0.0)
+		{
+			x1 = -texture.frameX / texture.frameWidth;
+			y1 = -texture.frameY / texture.frameHeight;
+			x2 = x1 + texture.trimmedWidth / texture.frameWidth;
+			y2 = y1 + texture.trimmedHeight / texture.frameHeight;
+		}
+		var before = x1;
 
 		var corner0 = 0;
 		var corner1 = 1;
@@ -1050,6 +1054,10 @@ class TileMap extends DisplayObject
 			corner1 = 0;
 			corner2 = 1;
 			corner3 = 2;
+			x1 = 1.0 - y2;
+			y2 = x2;
+			x2 = 1.0 - y1;
+			y1 = before;
 		}
 		else if ((normalizedFlags & TileFlags.ROTATE_180) != 0)
 		{
@@ -1057,6 +1065,11 @@ class TileMap extends DisplayObject
 			corner1 = 3;
 			corner2 = 0;
 			corner3 = 1;
+			x1 = 1.0 - x2;
+			x2 = 1.0 - before;
+			before = y1;
+			y1 = 1.0 - y2;
+			y2 = 1.0 - before;
 		}
 		else if ((normalizedFlags & TileFlags.ROTATE_270) != 0)
 		{
@@ -1064,6 +1077,10 @@ class TileMap extends DisplayObject
 			corner1 = 2;
 			corner2 = 3;
 			corner3 = 0;
+			x1 = y1;
+			y1 = 1.0 - x2;
+			x2 = y2;
+			y2 = 1.0 - before;
 		}
 
 		if ((normalizedFlags & TileFlags.FLIP_X) != 0)
@@ -1076,6 +1093,9 @@ class TileMap extends DisplayObject
 			corner1 = fx0;
 			corner2 = fx3;
 			corner3 = fx2;
+			before = x1;
+			x1 = 1.0 - x2;
+			x2 = 1.0 - before;
 		}
 
 		if ((normalizedFlags & TileFlags.FLIP_Y) != 0)
@@ -1088,16 +1108,50 @@ class TileMap extends DisplayObject
 			corner1 = fy2;
 			corner2 = fy1;
 			corner3 = fy0;
+			before = y1;
+			y1 = 1.0 - y2;
+			y2 = 1.0 - before;
 		}
+
+		// One that lies on its side on its page has its first corner where another has its second
+		if (texture.rotated)
+		{
+			corner0 = (corner0 + 1) & 3;
+			corner1 = (corner1 + 1) & 3;
+			corner2 = (corner2 + 1) & 3;
+			corner3 = (corner3 + 1) & 3;
+		}
+		var left = (tileX + x1) * tileWidth;
+		var top = (tileY + y1) * tileHeight;
+		var right = (tileX + x2) * tileWidth;
+		var bottom = (tileY + y2) * tileHeight;
 
 		var offset = quadIndex * 4 * VertexData.ELEMENTS_PER_VERTEX;
 		var red = ((tint >> 16) & 0xFF) / 255.0;
 		var green = ((tint >> 8) & 0xFF) / 255.0;
 		var blue = (tint & 0xFF) / 255.0;
-		var u1 = resolveTextureU1(texture);
-		var v1 = resolveTextureV1(texture);
-		var u2 = resolveTextureU2(texture);
-		var v2 = resolveTextureV2(texture);
+		var u1 = texture.u1;
+		var v1 = texture.v1;
+		var u2 = texture.u2;
+		var v2 = texture.v2;
+		if (_subTextureInset > 0.0)
+		{
+			// Towards each other, whichever way they run
+			if (shouldInsetTextureU(texture))
+			{
+				var insetU = getEdgeInset(texture.region.width * texture.scale, texture.data.width, _subTextureInset) / texture.data.width;
+				if (u1 > u2) insetU = -insetU;
+				u1 += insetU;
+				u2 -= insetU;
+			}
+			if (shouldInsetTextureV(texture))
+			{
+				var insetV = getEdgeInset(texture.region.height * texture.scale, texture.data.height, _subTextureInset) / texture.data.height;
+				if (v1 > v2) insetV = -insetV;
+				v1 += insetV;
+				v2 -= insetV;
+			}
+		}
 
 		writeQuadVertex(packet.localVertices, offset, left, top, selectU(corner0, u1, u2), selectV(corner0, v1, v2), red, green, blue, alpha);
 		writeQuadVertex(packet.localVertices, offset + VertexData.ELEMENTS_PER_VERTEX, right, top, selectU(corner1, u1, u2), selectV(corner1, v1, v2), red, green, blue,
@@ -1357,50 +1411,6 @@ class TileMap extends DisplayObject
 		return (corner == 0 || corner == 1) ? v1 : v2;
 	}
 
-	private inline function resolveTextureU1(texture:Texture):Float
-	{
-		if (_subTextureInset <= 0.0) return texture.u1;
-		if (!shouldInsetTextureU(texture)) return texture.u1;
-		var textureScale = texture.scale;
-		var regionX = texture.region.x * textureScale;
-		var regionWidth = texture.region.width * textureScale;
-		return (texture.flipX ? getInsetRight(regionX, regionWidth, texture.data.width, _subTextureInset)
-			: getInsetLeft(regionX, regionWidth, texture.data.width, _subTextureInset)) / texture.data.width;
-	}
-
-	private inline function resolveTextureV1(texture:Texture):Float
-	{
-		if (_subTextureInset <= 0.0) return texture.v1;
-		if (!shouldInsetTextureV(texture)) return texture.v1;
-		var textureScale = texture.scale;
-		var regionY = texture.region.y * textureScale;
-		var regionHeight = texture.region.height * textureScale;
-		return (texture.flipY ? getInsetBottom(regionY, regionHeight, texture.data.height, _subTextureInset)
-			: getInsetTop(regionY, regionHeight, texture.data.height, _subTextureInset)) / texture.data.height;
-	}
-
-	private inline function resolveTextureU2(texture:Texture):Float
-	{
-		if (_subTextureInset <= 0.0) return texture.u2;
-		if (!shouldInsetTextureU(texture)) return texture.u2;
-		var textureScale = texture.scale;
-		var regionX = texture.region.x * textureScale;
-		var regionWidth = texture.region.width * textureScale;
-		return (texture.flipX ? getInsetLeft(regionX, regionWidth, texture.data.width, _subTextureInset)
-			: getInsetRight(regionX, regionWidth, texture.data.width, _subTextureInset)) / texture.data.width;
-	}
-
-	private inline function resolveTextureV2(texture:Texture):Float
-	{
-		if (_subTextureInset <= 0.0) return texture.v2;
-		if (!shouldInsetTextureV(texture)) return texture.v2;
-		var textureScale = texture.scale;
-		var regionY = texture.region.y * textureScale;
-		var regionHeight = texture.region.height * textureScale;
-		return (texture.flipY ? getInsetTop(regionY, regionHeight, texture.data.height, _subTextureInset)
-			: getInsetBottom(regionY, regionHeight, texture.data.height, _subTextureInset)) / texture.data.height;
-	}
-
 	private static inline function shouldInsetTextureU(texture:Texture):Bool
 	{
 		return texture != null
@@ -1421,30 +1431,6 @@ class TileMap extends DisplayObject
 	{
 		return textureSize > 1
 			&& (regionStart > EDGE_INSET_EPSILON || regionStart + regionSize < textureSize - EDGE_INSET_EPSILON);
-	}
-
-	private static inline function getInsetLeft(x:Float, width:Float, textureWidth:Int, insetTexels:Float):Float
-	{
-		var inset = getEdgeInset(width, textureWidth, insetTexels);
-		return x + inset;
-	}
-
-	private static inline function getInsetRight(x:Float, width:Float, textureWidth:Int, insetTexels:Float):Float
-	{
-		var inset = getEdgeInset(width, textureWidth, insetTexels);
-		return x + width - inset;
-	}
-
-	private static inline function getInsetTop(y:Float, height:Float, textureHeight:Int, insetTexels:Float):Float
-	{
-		var inset = getEdgeInset(height, textureHeight, insetTexels);
-		return y + inset;
-	}
-
-	private static inline function getInsetBottom(y:Float, height:Float, textureHeight:Int, insetTexels:Float):Float
-	{
-		var inset = getEdgeInset(height, textureHeight, insetTexels);
-		return y + height - inset;
 	}
 
 	private static inline function getEdgeInset(regionSize:Float, textureSize:Int, insetTexels:Float):Float

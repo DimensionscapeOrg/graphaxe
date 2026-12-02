@@ -5,10 +5,12 @@ import gx.display.Animation;
 import gx.display.DisplayObject;
 import gx.display.Image;
 import gx.display.MeshBatch;
+import gx.display.TileFlags;
 import gx.display.TileMap;
 import gx.math.Rectangle;
 import gx.rendering.Material;
 import gx.rendering.Painter;
+import gx.textures.RenderTexture;
 import gx.textures.Texture;
 import gx.textures.TextureSmoothing;
 import gx.textures.Tileset;
@@ -104,23 +106,76 @@ class MirroredTextureWebGlTest extends Test {
 		return node;
 	}
 
-	/** The inset a tile map keeps from a tile's edges is on the same sides of the picture when it is mirrored. **/
-	public function testAnInsetTileIsMirrored():Void {
-		var sheet = PictureFixture.numbered(32, 32).texture();
-		var tile = Texture.fromTexture(sheet, new Rectangle(8, 4, 8, 8)), mirrored = Texture.fromTexture(tile, null, null, false, true, true);
-		var map = new TileMap(8, 8, 4, 4);
-		@:privateAccess {
-			map._subTextureInset = 0.5;
-			Assert.floatEquals(8.5 / 32, map.resolveTextureU1(tile));
-			Assert.floatEquals(15.5 / 32, map.resolveTextureU2(tile));
-			Assert.floatEquals(15.5 / 32, map.resolveTextureU1(mirrored));
-			Assert.floatEquals(8.5 / 32, map.resolveTextureU2(mirrored));
-			Assert.floatEquals(4.5 / 32, map.resolveTextureV1(tile));
-			Assert.floatEquals(11.5 / 32, map.resolveTextureV1(mirrored));
-			Assert.floatEquals(4.5 / 32, map.resolveTextureV2(mirrored));
+	/** The inset a tile map keeps from a tile's edges is within the picture whichever way it lies, and on a page that was drawn. **/
+	public function testAnInsetTile():Void {
+		var sheet = PictureFixture.numbered(32, 32).texture(), page = new RenderTexture(null, 32, 32, true, true, 1), tiles = new Tileset();
+		var map = new TileMap(8, 8, 4, 4), layer = map.addLayer("ground", tiles), region = new Rectangle(8, 4, 8, 8);
+		@:privateAccess map._subTextureInset = 0.5;
+		for (texture in [sheet, page]) for (turned in [false, true]) for (flipX in [false, true]) for (flipY in [false, true]) {
+			var tile = Texture.fromTexture(texture, region, null, turned, flipX, flipY), corners = [];
+			tiles.addTile(0, tile);
+			layer.setTile(0, 0, 0);
+			@:privateAccess {
+				var chunk = layer.chunks[0];
+				map.rebuildChunk(layer, chunk, 0, false);
+				var vertices = chunk.packets[0].localVertices;
+				for (i in 0...4) corners.push([vertices[i * 8 + 2] * 32, vertices[i * 8 + 3] * 32]);
+			}
+			// From the first corner to the third, by way of the one beside it
+			var top = texture == page ? 32 - 4 : 4, bottom = texture == page ? 32 - 12 : 12, inwards = texture == page ? -0.5 : 0.5;
+			var far = turned ? !flipY : flipX, low = turned ? flipX : flipY, said = '${texture == page ? "a drawn page" : "a sheet"}, $turned, $flipX, $flipY';
+			Assert.floatEquals(far ? 15.5 : 8.5, corners[0][0], said);
+			Assert.floatEquals(low ? bottom - inwards : top + inwards, corners[0][1], said);
+			Assert.floatEquals(far ? 8.5 : 15.5, corners[2][0], said);
+			Assert.floatEquals(low ? top + inwards : bottom - inwards, corners[2][1], said);
+			Assert.floatEquals(corners[turned ? 0 : 2][0], corners[1][0], said);
+			Assert.floatEquals(corners[turned ? 2 : 0][1], corners[1][1], said);
 		}
 		map.dispose();
 		sheet.dispose();
+		page.dispose();
+	}
+
+	/** A tile is turned and mirrored as a whole: on its side on its page, trimmed of its clear edge or both, it is what its whole picture is. */
+	public function testATileHoweverItLiesOnItsPage():Void {
+		var canvas = js.Browser.document.createCanvasElement();
+		canvas.width = canvas.height = 8;
+		var native:Dynamic = canvas.getContext("webgl2");
+		if (native == null) {
+			Assert.pass();
+			return;
+		}
+		var previous = GL.context;
+		GL.context = cast native;
+		var context = new GLRenderContext(), painter = new Painter(), tiles = new Tileset(), map = new TileMap(6, 6, 4, 4), layer = map.addLayer("ground", tiles);
+		map.textureSmoothing = TextureSmoothing.NONE;
+		// The art is two by four in a picture of six by six
+		var picture = PictureFixture.numbered(6, 6, new Rectangle(1, 0, 2, 4)), art = picture.cut(1, 0, 2, 4), side = new PictureFixture(4, 2);
+		for (y in 0...4) for (x in 0...2) side.set(3 - y, x, art.get(x, y));
+		var sheet = PictureFixture.numbered(16, 16, null, 3).paste(art, 2, 3).paste(side, 7, 9).texture();
+		for (turned in [false, true]) for (mirrorX in [false, true]) for (mirrorY in [false, true]) {
+			var frame = new Rectangle(-(mirrorX ? 3 : 1), -(mirrorY ? 2 : 0), 6, 6);
+			tiles.addTile(0, Texture.fromTexture(sheet, turned ? new Rectangle(7, 9, 4, 2) : new Rectangle(2, 3, 2, 4), frame, turned, mirrorX, mirrorY));
+			for (turn in [TileFlags.NONE, TileFlags.ROTATE_90, TileFlags.ROTATE_180, TileFlags.ROTATE_270]) for (flipX in [false, true]) for (flipY in [false, true]) {
+				var from = picture.mirrored(mirrorX, mirrorY), whole = new PictureFixture(6, 6);
+				for (y in 0...6) for (x in 0...6) whole.set(x, y, switch (turn) {
+					case TileFlags.ROTATE_90: from.get(y, 5 - x);
+					case TileFlags.ROTATE_180: from.get(5 - x, 5 - y);
+					case TileFlags.ROTATE_270: from.get(5 - y, x);
+					default: from.get(x, y);
+				});
+				var loose = whole.mirrored(flipX, flipY).texture(), image = sharp(new Image(loose));
+				layer.setTile(0, 0, 0, turn | (flipX ? TileFlags.FLIP_X : 0) | (flipY ? TileFlags.FLIP_Y : 0));
+				Assert.equals(PictureFixture.drawn(painter, context, image, 8, 8), PictureFixture.drawn(painter, context, map, 8, 8),
+					'on its side $turned, mirrored there $mirrorX $mirrorY, turned $turn, mirrored $flipX $flipY');
+				loose.dispose();
+			}
+		}
+		Assert.equals(GL.NO_ERROR, GL.getError());
+		map.dispose();
+		sheet.dispose();
+		context.dispose();
+		GL.context = previous;
 	}
 	#end
 }
