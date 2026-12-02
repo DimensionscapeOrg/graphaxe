@@ -579,19 +579,18 @@ class Tileset extends EventDispatcher
 		if (animation == null) return -1;
 
 		var effectiveTime = (timeSeconds + phaseOffset) * (speedScale > 0.0 ? speedScale : 1.0);
-		var frameProgress = Std.int(Math.floor(effectiveTime * animation.fps));
+		// So many frames since 1970, which is when a browser's clock began, are more than an Int holds
+		var frameProgress = Math.ffloor(effectiveTime * animation.fps);
+		var length = animation.frames.length;
 		if (animation.loop)
 		{
-			var length = animation.frames.length;
 			if (length == 0) return -1;
-			var wrapped = frameProgress % length;
-			if (wrapped < 0) wrapped += length;
-			return wrapped;
+			return Std.int(frameProgress - Math.ffloor(frameProgress / length) * length);
 		}
 
 		if (frameProgress < 0) return 0;
-		if (frameProgress >= animation.frames.length) return animation.frames.length - 1;
-		return frameProgress;
+		if (frameProgress >= length) return length - 1;
+		return Std.int(frameProgress);
 	}
 
 	/**

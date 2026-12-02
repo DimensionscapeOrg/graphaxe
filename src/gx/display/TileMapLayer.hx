@@ -2,6 +2,7 @@ package gx.display;
 
 import haxe.ds.IntMap;
 import lime.utils.Float32Array;
+import lime.utils.Float64Array;
 import lime.utils.Int32Array;
 import lime.utils.UInt16Array;
 import lime.utils.UInt8Array;
@@ -246,7 +247,8 @@ class TileMapLayer
 	 * @param tileX Tile x-coordinate.
 	 * @param tileY Tile y-coordinate.
 	 * @param animationId Animation identifier to resolve in the tileset.
-	 * @param phaseOffset Additional phase offset in seconds.
+	 * @param phaseOffset Additional phase offset in seconds. Animations run by `haxe.Timer.stamp()`, so one that is played
+	 *                    once begins now with an offset of `-haxe.Timer.stamp()`.
 	 * @param speedScale Playback speed multiplier.
 	 */
 	public function setAnimationOverride(tileX:Int, tileY:Int, animationId:Int, phaseOffset:Float = 0.0, speedScale:Float = 1.0):Void
@@ -709,8 +711,8 @@ class TileMapLayer
 		{
 			var length = chunk.tileIds.length;
 			chunk.animationIds = new Int32Array(length);
-			chunk.animationPhaseOffsets = new Float32Array(length);
-			chunk.animationSpeedScales = new Float32Array(length);
+			chunk.animationPhaseOffsets = new Float64Array(length);
+			chunk.animationSpeedScales = new Float64Array(length);
 			for (index in 0...length)
 			{
 				chunk.animationIds[index] = -1;
@@ -884,8 +886,8 @@ class TileMapChunk
 	public var alphas:Float32Array;
 	public var animatedCells:Array<TileAnimatedCell> = [];
 	public var animationIds:Int32Array;
-	public var animationPhaseOffsets:Float32Array;
-	public var animationSpeedScales:Float32Array;
+	public var animationPhaseOffsets:Float64Array;
+	public var animationSpeedScales:Float64Array;
 	public var chunkX:Int;
 	public var chunkY:Int;
 	public var dirty:Bool = true;
