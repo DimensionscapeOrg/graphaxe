@@ -334,6 +334,8 @@ class TextureBook extends EventDispatcher
 			throw new ArgumentError("TextureBook.loadTexturePage requires a non-empty path.");
 		}
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		// What arrives once this is disposed still has to be let go of, and is told as a failure
+		var assets = assetManager;
 		if (TextureBookSupport.isCompressedTexturePath(path))
 		{
 			var tempName = buildTempTextureName(pageId);
@@ -353,25 +355,25 @@ class TextureBook extends EventDispatcher
 			return;
 		}
 
-		if (assetManager != null)
+		if (assets != null)
 		{
 			var tempName = buildTempTextureName(pageId);
-			assetManager.loadTexture(tempName, path, function(texture)
+			assets.loadTexture(tempName, path, function(texture)
 			{
 				try
 				{
 					var page = addTexturePage(pageId, texture, entryId, ownsAsset);
-					assetManager.removeTexture(tempName, false);
+					assets.removeTexture(tempName, false);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
-					assetManager.removeTexture(tempName, true);
+					assets.removeTexture(tempName, true);
 					fail(error);
 				}
 			}, function(error:Dynamic)
 			{
-				assetManager.removeTexture(tempName, true);
+				assets.removeTexture(tempName, true);
 				fail(error);
 			});
 			return;
@@ -379,13 +381,15 @@ class TextureBook extends EventDispatcher
 
 		Texture.loadFromFile(path, false, false, options.scale).onComplete(function(texture)
 		{
+			var page:TextureBookPage = null;
 			try
 			{
-				var page = addTexturePage(pageId, texture, entryId, ownsAsset);
+				page = addTexturePage(pageId, texture, entryId, ownsAsset);
 				if (onComplete != null) onComplete(page);
 			}
 			catch (error:Dynamic)
 			{
+				if (page == null) texture.dispose();
 				fail(error);
 			}
 		}).onError(fail);
@@ -459,6 +463,7 @@ class TextureBook extends EventDispatcher
 	private function loadCompressedTexturePath(path:String, tempName:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		var assets = assetManager;
 		var resolveTexture = function(bytes:haxe.io.Bytes)
 		{
 			try
@@ -472,15 +477,15 @@ class TextureBook extends EventDispatcher
 			}
 		};
 
-		if (assetManager != null)
+		if (assets != null)
 		{
-			assetManager.loadBytes(tempName, path, function(bytes)
+			assets.loadBytes(tempName, path, function(bytes)
 			{
-				assetManager.removeBytes(tempName);
+				assets.removeBytes(tempName);
 				resolveTexture(bytes);
 			}, function(error:Dynamic)
 			{
-				assetManager.removeBytes(tempName);
+				assets.removeBytes(tempName);
 				fail(error);
 			});
 			return;

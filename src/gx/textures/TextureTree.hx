@@ -680,7 +680,9 @@ class TextureTree extends EventDispatcher
 		ensureActive();
 		var book = requireBook(bookId, "loadAtlasToBook");
 		var fail = onError != null ? onError : function(_:Dynamic) {};
-		if (assetManager != null)
+		// What arrives once this is disposed still has to be let go of, and is told as a failure
+		var assets = assetManager;
+		if (assets != null)
 		{
 			if (TextureBookSupport.isCompressedTexturePath(texturePath))
 			{
@@ -688,17 +690,27 @@ class TextureTree extends EventDispatcher
 				var tempXmlName = buildTempAtlasName(pageId) + "@xml";
 				var pendingTexture:Texture = null;
 				var pendingXml:String = null;
+				var failed = false;
 				var cleanup = function(disposeTexture:Bool)
 				{
-					assetManager.removeText(tempXmlName);
+					assets.removeText(tempXmlName);
 					if (disposeTexture && pendingTexture != null)
 					{
 						pendingTexture.dispose();
 						pendingTexture = null;
 					}
 				};
+				// Once, whichever of the two files it was
+				var failOnce = function(error:Dynamic)
+				{
+					cleanup(true);
+					if (failed) return;
+					failed = true;
+					fail(error);
+				};
 				var maybeComplete = function()
 				{
+					if (failed) cleanup(true);
 					if (pendingTexture == null || pendingXml == null) return;
 					try
 					{
@@ -710,8 +722,7 @@ class TextureTree extends EventDispatcher
 					}
 					catch (error:Dynamic)
 					{
-						cleanup(true);
-						fail(error);
+						failOnce(error);
 					}
 				};
 
@@ -719,41 +730,33 @@ class TextureTree extends EventDispatcher
 				{
 					pendingTexture = texture;
 					maybeComplete();
-				}, function(error:Dynamic)
-				{
-					cleanup(true);
-					fail(error);
-				});
+				}, failOnce);
 
-				assetManager.loadText(tempXmlName, xmlPath, function(text)
+				assets.loadText(tempXmlName, xmlPath, function(text)
 				{
 					pendingXml = text;
 					maybeComplete();
-				}, function(error:Dynamic)
-				{
-					cleanup(true);
-					fail(error);
-				});
+				}, failOnce);
 				return;
 			}
 
 			var tempName = buildTempAtlasName(pageId);
-			assetManager.loadTextureAtlas(tempName, texturePath, xmlPath, function(atlas)
+			assets.loadTextureAtlas(tempName, texturePath, xmlPath, function(atlas)
 			{
 				try
 				{
 					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
-					cleanupTempAtlas(tempName, false);
+					cleanupTempAtlas(assets, tempName, false);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
-					cleanupTempAtlas(tempName, true);
+					cleanupTempAtlas(assets, tempName, true);
 					fail(error);
 				}
 			}, function(error:Dynamic)
 			{
-				cleanupTempAtlas(tempName, true);
+				cleanupTempAtlas(assets, tempName, true);
 				fail(error);
 			}, null, -1);
 			return;
@@ -782,14 +785,16 @@ class TextureTree extends EventDispatcher
 		{
 			Texture.loadFromFile(texturePath, false, false, book.options.scale).onComplete(function(texture)
 			{
+				var page:TextureTreePage = null;
 				try
 				{
 					var atlas = TextureAtlas.fromXml(texture, sys.io.File.getContent(xmlPath));
-					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+					page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
+					if (page == null) texture.dispose();
 					fail(error);
 				}
 			}).onError(fail);
@@ -807,6 +812,8 @@ class TextureTree extends EventDispatcher
 			throw new ArgumentError("TextureTree.loadTexture requires a non-empty path.");
 		}
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		// What arrives once this is disposed still has to be let go of, and is told as a failure
+		var assets = assetManager;
 		if (TextureBookSupport.isCompressedTexturePath(path))
 		{
 			var tempName = buildTempTextureName(id);
@@ -826,10 +833,10 @@ class TextureTree extends EventDispatcher
 			return;
 		}
 
-		if (assetManager != null)
+		if (assets != null)
 		{
 			var tempName = buildTempBitmapName(id);
-			assetManager.loadBitmapData(tempName, path, function(bitmapData)
+			assets.loadBitmapData(tempName, path, function(bitmapData)
 			{
 				try
 				{
@@ -840,10 +847,10 @@ class TextureTree extends EventDispatcher
 				{
 					fail(error);
 				}
-				assetManager.removeBitmapData(tempName, true);
+				assets.removeBitmapData(tempName, true);
 			}, function(error:Dynamic)
 			{
-				assetManager.removeBitmapData(tempName, true);
+				assets.removeBitmapData(tempName, true);
 				fail(error);
 			});
 			return;
@@ -884,6 +891,8 @@ class TextureTree extends EventDispatcher
 			throw new ArgumentError("TextureTree.loadTexturePage requires a non-empty path.");
 		}
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		// What arrives once this is disposed still has to be let go of, and is told as a failure
+		var assets = assetManager;
 		if (TextureBookSupport.isCompressedTexturePath(path))
 		{
 			var tempName = buildTempTextureName(pageId);
@@ -903,25 +912,25 @@ class TextureTree extends EventDispatcher
 			return;
 		}
 
-		if (assetManager != null)
+		if (assets != null)
 		{
 			var tempName = buildTempTextureName(pageId);
-			assetManager.loadTexture(tempName, path, function(texture)
+			assets.loadTexture(tempName, path, function(texture)
 			{
 				try
 				{
 					var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
-					assetManager.removeTexture(tempName, false);
+					assets.removeTexture(tempName, false);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
-					assetManager.removeTexture(tempName, true);
+					assets.removeTexture(tempName, true);
 					fail(error);
 				}
 			}, function(error:Dynamic)
 			{
-				assetManager.removeTexture(tempName, true);
+				assets.removeTexture(tempName, true);
 				fail(error);
 			});
 			return;
@@ -929,13 +938,15 @@ class TextureTree extends EventDispatcher
 
 		Texture.loadFromFile(path, false, false, book.options.scale).onComplete(function(texture)
 		{
+			var page:TextureTreePage = null;
 			try
 			{
-				var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
+				page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
 				if (onComplete != null) onComplete(page);
 			}
 			catch (error:Dynamic)
 			{
+				if (page == null) texture.dispose();
 				fail(error);
 			}
 		}).onError(fail);
@@ -1059,17 +1070,17 @@ class TextureTree extends EventDispatcher
 		return "__textureTree/" + safeId + "/texture/" + nextId;
 	}
 
-	private function cleanupTempAtlas(tempName:String, dispose:Bool):Void
+	private static function cleanupTempAtlas(assets:AssetManager, tempName:String, dispose:Bool):Void
 	{
-		if (assetManager == null || tempName == null) return;
-		assetManager.removeTextureAtlas(tempName, dispose);
-		assetManager.removeTexture(tempName + "@texture", false);
-		assetManager.removeText(tempName + "@xml");
+		assets.removeTextureAtlas(tempName, dispose);
+		assets.removeTexture(tempName + "@texture", false);
+		assets.removeText(tempName + "@xml");
 	}
 
 	private function loadCompressedTexturePath(path:String, tempName:String, scale:Float, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		var assets = assetManager;
 		var resolveTexture = function(bytes:haxe.io.Bytes)
 		{
 			try
@@ -1083,15 +1094,15 @@ class TextureTree extends EventDispatcher
 			}
 		};
 
-		if (assetManager != null)
+		if (assets != null)
 		{
-			assetManager.loadBytes(tempName, path, function(bytes)
+			assets.loadBytes(tempName, path, function(bytes)
 			{
-				assetManager.removeBytes(tempName);
+				assets.removeBytes(tempName);
 				resolveTexture(bytes);
 			}, function(error:Dynamic)
 			{
-				assetManager.removeBytes(tempName);
+				assets.removeBytes(tempName);
 				fail(error);
 			});
 			return;

@@ -845,15 +845,17 @@ class TextureStream extends EventDispatcher
 			if (caught != null) onError(caught);
 		};
 
-		if (assetManager != null)
+		// It may arrive once this is disposed
+		var assets = assetManager;
+		if (assets != null)
 		{
-			assetManager.loadBitmapData(source.tempName, source.path, function(bitmapData)
+			assets.loadBitmapData(source.tempName, source.path, function(bitmapData)
 			{
-				assetManager.removeBitmapData(source.tempName, false);
+				assets.removeBitmapData(source.tempName, false);
 				completeFromBitmapData(bitmapData);
 			}, function(error:Dynamic)
 			{
-				assetManager.removeBitmapData(source.tempName, false);
+				assets.removeBitmapData(source.tempName, false);
 				onError(error);
 			});
 			return;
@@ -1019,15 +1021,16 @@ class TextureStream extends EventDispatcher
 			}
 		};
 
-		if (assetManager != null)
+		var assets = assetManager;
+		if (assets != null)
 		{
-			assetManager.loadBytes(source.tempName, source.path, function(bytes)
+			assets.loadBytes(source.tempName, source.path, function(bytes)
 			{
-				assetManager.removeBytes(source.tempName);
+				assets.removeBytes(source.tempName);
 				completeFromBytes(bytes);
 			}, function(error:Dynamic)
 			{
-				assetManager.removeBytes(source.tempName);
+				assets.removeBytes(source.tempName);
 				onError(error);
 			});
 			return;
