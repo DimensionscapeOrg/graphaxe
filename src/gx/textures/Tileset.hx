@@ -23,6 +23,9 @@ class Tileset extends EventDispatcher
 	private var animations:Map<Int, TilesetAnimation> = new Map();
 	private var sourceBindings:Array<TilesetSourceBinding> = [];
 	private var textures:Array<Texture> = [];
+	/** The tiles that changed since `Event.CHANGE` was last sent, all of them from `changedFirst` to before `changedEnd`. */
+	private var changedFirst:Int = 0;
+	private var changedEnd:Int = 0;
 	/**
 	 * Per-tile ownership flags parallel to `textures`.
 	 *
@@ -697,6 +700,7 @@ class Tileset extends EventDispatcher
 			if (textures[tileId] != texture)
 			{
 				textures[tileId] = texture;
+				noteChanged(tileId, 1);
 				changed = true;
 			}
 		}
@@ -755,9 +759,38 @@ class Tileset extends EventDispatcher
 
 	private function dispatchTilesetChange(firstTileId:Int, tileCount:Int, layoutChanged:Bool):Void
 	{
+		noteChanged(firstTileId, tileCount);
+		dispatchChangedTiles(layoutChanged);
+	}
+
+	/** Tells of every tile that was noted since the last time. */
+	private function dispatchChangedTiles(layoutChanged:Bool):Void
+	{
 		contentRevision++;
 		if (layoutChanged) layoutRevision++;
-		dispatchEventWith(Event.CHANGE, false, new TilesetChange(this, firstTileId, tileCount, layoutChanged));
+		var change = new TilesetChange(this, changedFirst, changedEnd - changedFirst, layoutChanged);
+		changedFirst = changedEnd = 0;
+		dispatchEventWith(Event.CHANGE, false, change);
+	}
+
+	private function noteChanged(firstTileId:Int, tileCount:Int):Void
+	{
+		if (changedEnd == changedFirst)
+		{
+			changedFirst = firstTileId;
+			changedEnd = firstTileId + tileCount;
+			return;
+		}
+		if (firstTileId < changedFirst) changedFirst = firstTileId;
+		if (firstTileId + tileCount > changedEnd) changedEnd = firstTileId + tileCount;
+	}
+
+	/** The tiles that the animation with this id shows, or null. */
+	@:allow(gx.display.TileMap)
+	private inline function __getAnimationFrames(animationId:Int):Array<Int>
+	{
+		var animation = animations.get(animationId);
+		return animation != null ? animation.frames : null;
 	}
 
 	private function ensureTileCapacity(required:Int):Void
@@ -779,46 +812,31 @@ class Tileset extends EventDispatcher
 	private function rebuildTextureTreeEntriesBinding(binding:TilesetTextureTreeEntriesBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
-		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures()))
-		{
-			dispatchTilesetChange(binding.firstTileId, binding.tileCount, false);
-		}
+		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
 	private function rebuildTextureBookEntriesBinding(binding:TilesetTextureBookEntriesBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
-		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures()))
-		{
-			dispatchTilesetChange(binding.firstTileId, binding.tileCount, false);
-		}
+		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
 	private function rebuildTextureTreePageGridBinding(binding:TilesetTextureTreePageGridBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
-		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures()))
-		{
-			dispatchTilesetChange(binding.firstTileId, binding.tileCount, false);
-		}
+		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
 	private function rebuildTextureBookPageGridBinding(binding:TilesetTextureBookPageGridBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
-		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures()))
-		{
-			dispatchTilesetChange(binding.firstTileId, binding.tileCount, false);
-		}
+		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
 	private function rebuildTextureStreamGridBinding(binding:TilesetTextureStreamGridBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
-		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures()))
-		{
-			dispatchTilesetChange(binding.firstTileId, binding.tileCount, false);
-		}
+		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
 	private function removeBindingsOverlapping(firstTileId:Int, tileCount:Int):Bool
@@ -830,6 +848,8 @@ class Tileset extends EventDispatcher
 			if (binding != null && binding.overlaps(firstTileId, tileCount))
 			{
 				detachBinding(binding);
+				// Those of its tiles that keep their picture don't ask its source for it any more
+				noteChanged(binding.firstTileId, binding.tileCount);
 				changed = true;
 			}
 		}

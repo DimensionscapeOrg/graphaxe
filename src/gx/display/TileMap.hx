@@ -596,6 +596,8 @@ class TileMap extends DisplayObject
 	/** The `tileListing` each tile id was last listed in: a chunk lists each of its tiles' textures once. */
 	private var listedTiles:Array<Int> = [];
 	private var tileListing:Int = 0;
+	/** The same for `TileMapChunk.usedTiles`. */
+	private var notedTiles:Array<Int> = [];
 	private var _scrollX:Float = 0.0;
 	private var _scrollY:Float = 0.0;
 
@@ -717,6 +719,7 @@ class TileMap extends DisplayObject
 			if (layer == null || !layer.visible || layer.alpha <= 0.0 || layer.tileset == null) continue;
 
 			layer.__followTextures();
+			layer.__followTileset();
 			var layerTranslationX = resolveLayerTranslationX(layer);
 			var layerTranslationY = resolveLayerTranslationY(layer);
 			findChunksInView(visibleRect, layerTranslationX, layerTranslationY);
@@ -933,6 +936,7 @@ class TileMap extends DisplayObject
 		var animatedCellCount = 0;
 		var cellCount = chunk.tileIds.length;
 		chunk.streamBindingIndices.resize(0);
+		chunk.usedTiles.resize(0);
 		var movableCount = 0;
 		tileListing++;
 		for (cellIndex in 0...cellCount)
@@ -943,6 +947,8 @@ class TileMap extends DisplayObject
 			var overrideAnimationId = chunk.animationIds != null ? chunk.animationIds[cellIndex] : -1;
 			var phaseOffset = chunk.animationPhaseOffsets != null ? chunk.animationPhaseOffsets[cellIndex] : 0.0;
 			var speedScale = chunk.animationSpeedScales != null ? chunk.animationSpeedScales[cellIndex] : 1.0;
+			noteUse(layer.tileset, chunk, tileId);
+			if (overrideAnimationId >= 0) noteUse(layer.tileset, chunk, overrideAnimationId);
 			var resolvedTileId = layer.tileset.resolveTileId(tileId, overrideAnimationId, timeSeconds, phaseOffset, speedScale);
 			var texture = layer.tileset.getTexture(resolvedTileId);
 			if (texture == null) continue;
@@ -1005,6 +1011,17 @@ class TileMap extends DisplayObject
 				chunk.tints != null ? chunk.tints[cellIndex] : 0xFFFFFF,
 				chunk.alphas != null ? chunk.alphas[cellIndex] : 1.0);
 		}
+	}
+
+	/** Notes that a chunk shows a tile, and with it all that its animation shows. */
+	private function noteUse(tileset:Tileset, chunk:TileMapChunk, tileId:Int):Void
+	{
+		while (notedTiles.length <= tileId) notedTiles.push(0);
+		if (notedTiles[tileId] == tileListing) return;
+		notedTiles[tileId] = tileListing;
+		chunk.usedTiles.push(tileId);
+		var frames = tileset.__getAnimationFrames(tileId);
+		if (frames != null) for (frame in frames) if (frame >= 0) noteUse(tileset, chunk, frame);
 	}
 
 	private function writeTileQuad(packet:TileRenderPacket, quadIndex:Int, chunk:TileMapChunk, cellIndex:Int, texture:Texture, flags:Int, tint:Int, alpha:Float):Void

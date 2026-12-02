@@ -16,6 +16,7 @@ import gx.rendering.VertexData;
 import gx.textures.Texture;
 import gx.textures.TextureArrayFamily;
 import gx.textures.Tileset;
+import gx.textures.TilesetChange;
 
 /**
  * One named tile layer inside a {@link TileMap}.
@@ -64,6 +65,10 @@ class TileMapLayer
 	private var _streamResidencyEnabled:Bool = true;
 	private var _tileset:Tileset;
 	private var seenTextureMoves:Int = 0;
+	/** The tiles of the tileset that changed since the chunks were last looked at, by id: any may have if `allTilesChanged`. */
+	private var changedTiles:Array<Bool> = [];
+	private var tilesChanged:Bool = false;
+	private var allTilesChanged:Bool = false;
 	private var _tint:Int = 0xFFFFFF;
 	private var _visible:Bool = true;
 	private var activeStreamBindingEpochs:IntMap<Int> = new IntMap();
@@ -445,6 +450,7 @@ class TileMapLayer
 			chunk.dirty = true;
 			chunk.streamBindingIndices.resize(0);
 		}
+		forgetTilesetChanges();
 		owner.__onLayerTilesChanged();
 		return value;
 	}
@@ -833,13 +839,42 @@ class TileMapLayer
 
 	private function onTilesetChanged(event:Event):Void
 	{
+		var change:TilesetChange = Std.isOfType(event.data, TilesetChange) ? cast event.data : null;
+		tilesChanged = true;
+		if (change == null || change.tileCount == 0) allTilesChanged = true;
+		else if (!allTilesChanged)
+		{
+			while (changedTiles.length < change.firstTileId + change.tileCount) changedTiles.push(false);
+			for (tileId in change.firstTileId...change.firstTileId + change.tileCount) changedTiles[tileId] = true;
+		}
+		if (owner != null) owner.__onLayerTilesChanged();
+	}
+
+	/** Has the chunks that show a tile the tileset changed made again. However many changed, the chunks are looked at once a frame. */
+	@:allow(gx.display.TileMap)
+	private function __followTileset():Void
+	{
+		if (!tilesChanged) return;
 		for (chunk in chunks)
 		{
-			if (chunk == null) continue;
+			if (chunk == null || chunk.dirty || chunk.nonEmptyCount <= 0) continue;
+			if (!allTilesChanged && !usesChangedTile(chunk)) continue;
 			chunk.dirty = true;
 			chunk.streamBindingIndices.resize(0);
 		}
-		if (owner != null) owner.__onLayerTilesChanged();
+		forgetTilesetChanges();
+	}
+
+	private function usesChangedTile(chunk:TileMapChunk):Bool
+	{
+		for (tileId in chunk.usedTiles) if (tileId < changedTiles.length && changedTiles[tileId]) return true;
+		return false;
+	}
+
+	private function forgetTilesetChanges():Void
+	{
+		tilesChanged = allTilesChanged = false;
+		changedTiles.resize(0);
 	}
 }
 
@@ -864,6 +899,8 @@ class TileMapChunk
 	public var textures:Array<Texture> = [];
 	public var placements:Array<Int> = [];
 	public var streamBindingIndices:Array<Int> = [];
+	/** Each tile it was made from, once, with all that its animations show, and those that have no picture yet. */
+	public var usedTiles:Array<Int> = [];
 	public var tileIds:Int32Array;
 	public var tints:Int32Array;
 
