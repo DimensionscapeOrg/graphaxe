@@ -92,10 +92,11 @@ class BackdropCompositeFilter extends FragmentFilter
 		var uvValues = backdropUvRectUniform.values;
 		if (backdropTexture != null)
 		{
+			// Rows of a copy lie in memory as the fragments they came from are numbered, and v runs the other way
 			uvValues[0] = backdropTexture.u1;
-			uvValues[1] = backdropTexture.v1;
+			uvValues[1] = backdropTexture.v2;
 			uvValues[2] = backdropTexture.u2 - backdropTexture.u1;
-			uvValues[3] = backdropTexture.v2 - backdropTexture.v1;
+			uvValues[3] = backdropTexture.v1 - backdropTexture.v2;
 		}
 		else
 		{

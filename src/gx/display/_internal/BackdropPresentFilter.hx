@@ -51,10 +51,11 @@ class BackdropPresentFilter extends FragmentFilter
 		rect[2] = backdropRect.width > 0.0 ? backdropRect.width : 1.0;
 		rect[3] = backdropRect.height > 0.0 ? backdropRect.height : 1.0;
 		var uv = backdropUvRectUniform.values;
+		// Rows of a copy lie in memory as the fragments they came from are numbered, and v runs the other way
 		uv[0] = backdrop.u1;
-		uv[1] = backdrop.v1;
+		uv[1] = backdrop.v2;
 		uv[2] = backdrop.u2 - backdrop.u1;
-		uv[3] = backdrop.v2 - backdrop.v1;
+		uv[3] = backdrop.v1 - backdrop.v2;
 		var colour = tintUniform.values;
 		colour[0] = ((tint >> 16) & 0xFF) / 255.0;
 		colour[1] = ((tint >> 8) & 0xFF) / 255.0;

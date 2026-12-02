@@ -3,6 +3,7 @@ package cases.filters;
 import gx.GraphaxeConfig;
 import gx._internal.lime.rendering.GLRenderContext;
 import gx.display.BitmapData;
+import gx.display.BlendMode;
 import gx.display.Quad;
 import gx.display.Sprite;
 import gx.filters.BackdropBlurFilter;
@@ -73,6 +74,46 @@ class BackdropFilterWebGlTest extends Test
 			setup.root.addChild(holder);
 			var middle = setup.draw().pixels.getPixel32(64, 48);
 			Assert.isTrue(blended(middle), "still blurred: " + hex(middle));
+		});
+	}
+
+	/** A backdrop is read where it lies: put back as it is, nothing changes, in a target that is stored either way up. */
+	public function testTheBackdropIsTheRightWayUp():Void
+	{
+		forEachApi(function(scene) {
+			for (held in [false, true]) for (blend in [null, BlendMode.DIFFERENCE, BlendMode.EXCLUSION])
+			{
+				var setup = scene(null), holder = new Sprite();
+				// Off the middle, so that turning the picture over shows
+				for (y in 0...5)
+				{
+					var band = new Quad(128, 7, 0x203040 * (y + 1));
+					band.y = 13 + y * 9;
+					setup.root.addChildAt(band, 64 + y);
+				}
+				if (held)
+				{
+					holder.filter = new FragmentFilter();
+					while (setup.root.numChildren > 0) holder.addChild(setup.root.getChildAt(0));
+					setup.root.addChild(holder);
+				}
+				var before = setup.draw().pixels;
+				if (blend == null) setup.panel.backdropFilter = new FragmentFilter();
+				else
+				{
+					// What is black takes nothing off and adds nothing
+					var group = new Sprite();
+					group.addChild(new Quad(4, 4, 0x000000));
+					group.addChild(new Quad(4, 4, 0x000000)).y = 50;
+					group.x = 40;
+					group.y = 20;
+					group.blendMode = blend;
+					setup.panel.parent.addChild(group);
+				}
+				var after = setup.draw().pixels, wrong = 0;
+				for (y in 0...96) for (x in 0...128) if (before.getPixel32(x, y) != after.getPixel32(x, y)) wrong++;
+				Assert.equals(0, wrong, '${blend == null ? "a backdrop filter" : blend}, ${held ? "in a filtered container" : "in the scene"}');
+			}
 		});
 	}
 
