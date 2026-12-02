@@ -11,9 +11,11 @@ just object count.
 ## Regional geometry uploads
 
 `GeometryStream` is a backend-neutral shadow of final baked float data. `update(source, count)`
-finds an unchanged prefix/tail and exposes `dirtyStart`, `dirtyEnd` and `storageChanged`; it does
-not assume mesh identity or source revisions. `invalidate()` forces the next active range to upload.
-Callers must upload a new storage allocation in full and consume the range before the next update.
+compares it bit for bit with what the slot last held and tells what differs as up to 16 ranges
+(`ranges`, `rangeStart`, `rangeEnd`), so two sprites moving at either end of a batch don't send what
+lies between them. Changes with less than 2 KB between them are one range. It does not assume mesh
+identity or source revisions. `invalidate()` forces the next active range to upload.
+Callers must upload a new storage allocation in full and consume the ranges before the next update.
 It handles shrink/regrowth and reordered/replaced sources without stale destinations.
 
 OpenGL uses bounded persistent submission slots for ordinary merged 2D batches, not a text-only
@@ -21,13 +23,14 @@ or standalone-only shortcut. Unchanged slots skip uploads; local edits use byte-
 directly from native typed-array memory. Fully changed slots orphan their GPU storage before writing,
 while partial writes preserve the untouched bytes. Standalone mesh batches use the same primitive.
 Transforms, alpha, custom vertex attributes and reordered source objects are already baked into the
-compared stream. Selectors are uploaded independently; canonical indices remain shared, and custom
-topology keeps its full-upload path.
+compared stream. Texture selectors are compared the same way, in streams of their own. Canonical
+indices are shared by every quad and by meshes of many quads; one mesh in another order has the
+whole batch upload its indices each frame.
 
-At most 64 shared slots retain shadows, each limited to 65,536 floats (up to 16 MiB each of CPU
-shadow/GPU storage in the worst case). Larger/later submissions keep the original streaming path.
+At most 64 shared slots retain shadows, of any size a batch can have, and all together no more than
+16 MiB each of CPU shadow and GPU storage. Larger/later submissions keep the original streaming path.
 This is bounded transport reuse, not asset residency policy or GXE's adaptive manager. Upload-byte
-metrics report actual vertex transfers. Vulkan transport is unchanged.
+metrics report actual transfers of vertices and selectors. Vulkan transport is unchanged.
 
 ## What Usually Breaks A Batch
 

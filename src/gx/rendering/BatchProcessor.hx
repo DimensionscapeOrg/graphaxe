@@ -324,7 +324,7 @@ class BatchProcessor
 			return;
 		}
 
-		var meshUsesCanonicalQuadIndices = isCanonicalQuad(mesh);
+		var meshUsesCanonicalQuadIndices = mesh.usesCanonicalQuadIndices();
 		if (batchVertexCount > 0)
 		{
 			var flushReason:BatchEndReason = null;
@@ -355,7 +355,7 @@ class BatchProcessor
 			batchUsesCanonicalQuadIndices = false;
 		}
 
-		if (meshUsesCanonicalQuadIndices)
+		if (meshUsesCanonicalQuadIndices && mesh.numVertices == VERTICES_PER_CANONICAL_QUAD)
 		{
 			mesh.material.copyQuadVertexDataToRaw(mesh.vertexData, batchVertices, batchVertexCount, transform, alpha);
 		}
@@ -757,9 +757,10 @@ class BatchProcessor
 		{
 			beginBatch(mesh, mesh.usesCanonicalQuadIndices(), resolveMaterialScale(mesh, transform, projection), context);
 		}
-		else
+		else if (batchUsesCanonicalQuadIndices && !mesh.usesCanonicalQuadIndices())
 		{
-			batchUsesCanonicalQuadIndices = batchUsesCanonicalQuadIndices && mesh.usesCanonicalQuadIndices();
+			backfillCanonicalQuadIndices(batchQuadCount);
+			batchUsesCanonicalQuadIndices = false;
 		}
 
 		mesh.material.copyProjectedVertexDataToRaw(mesh.vertexData, batchVertices, batchVertexCount, transform, alpha, projection);
@@ -768,7 +769,10 @@ class BatchProcessor
 		{
 			clearBatchVertexAlpha(batchVertexCount, mesh.numVertices, mesh.vertexData.format);
 		}
-		mesh.material.copyIndexDataToRaw(mesh.indexData, batchIndices, batchIndexCount, batchVertexCount);
+		if (!batchUsesCanonicalQuadIndices)
+		{
+			mesh.material.copyIndexDataToRaw(mesh.indexData, batchIndices, batchIndexCount, batchVertexCount);
+		}
 		writeTextureSelectors(mesh, batchVertexCount, context);
 		noteEvidenceTexture(mesh.material.texture, capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
 
@@ -2070,13 +2074,6 @@ class BatchProcessor
 		telemetryClearPendingSingleSource();
 	}
 
-	private inline function isCanonicalQuad(mesh:Mesh):Bool
-	{
-		return mesh.numVertices == VERTICES_PER_CANONICAL_QUAD
-			&& mesh.numIndices == INDICES_PER_CANONICAL_QUAD
-			&& mesh.usesCanonicalQuadIndices();
-	}
-
 	private inline function canBatchPendingTexture(texture:Texture, material:Material, blendMode:BlendMode, context:RenderContext):Bool
 	{
 		if (pendingSingleMesh == null) return false;
@@ -2128,7 +2125,7 @@ class BatchProcessor
 		if (pendingSingleMesh == null) return;
 
 		var mesh = pendingSingleMesh;
-		var meshUsesCanonicalQuadIndices = isCanonicalQuad(mesh);
+		var meshUsesCanonicalQuadIndices = mesh.usesCanonicalQuadIndices();
 		ensureCapacity(batchVertexCount + mesh.numVertices, batchIndexCount + mesh.numIndices, mesh.vertexData.format);
 
 		if (batchVertexCount == 0)
@@ -2141,7 +2138,7 @@ class BatchProcessor
 			batchUsesCanonicalQuadIndices = false;
 		}
 
-		if (meshUsesCanonicalQuadIndices)
+		if (meshUsesCanonicalQuadIndices && mesh.numVertices == VERTICES_PER_CANONICAL_QUAD)
 		{
 			mesh.material.copyQuadVertexDataToRaw(mesh.vertexData, batchVertices, batchVertexCount, pendingSingleTransform, pendingSingleAlpha);
 		}

@@ -153,6 +153,10 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		return true;
 	}
 	private static inline var FLOATS_PER_VERTEX:Int = VertexData.ELEMENTS_PER_VERTEX;
+	/** Batches of a frame that keep a buffer of their own, which takes only what changed. **/
+	private static inline var MAX_GEOMETRY_STREAMS:Int = 64;
+	/** Floats those may have room for together, whether in many small batches or a few full ones: 16 MB, and as much on the card. **/
+	private static inline var MAX_STREAMED_FLOATS:Int = 4194304;
 	private static inline var ARRAY_SHADER_FLAVOR_LEGACY:Int = 0;
 	private static inline var ARRAY_SHADER_FLAVOR_GL3:Int = 1;
 	private static inline var ARRAY_SHADER_FLAVOR_GLES3:Int = 2;
@@ -363,6 +367,12 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	// Large/unbounded workloads retain the streaming fallback; no scene or font policy.
 	private var geometryStreams:Array<GeometryStreamHandle> = [];
 	private var geometryStreamIndex:Int = 0;
+	/** The stream the batch being drawn has its vertices in, where its selectors go too. Null while it has none. **/
+	private var geometryStream:GeometryStreamHandle;
+	/** How many floats all streams have room for. **/
+	private var streamedFloats:Int = 0;
+	private var uploadedSelectorBuffer:GLBuffer;
+	private var uploadedSecondarySelectorBuffer:GLBuffer;
 	private var uploadedVertexBuffer:GLBuffer;
 	private var lastVertexUploadBytes:Int = 0;
 	private var viewSizeLocation:Null<GLUniformLocation>;
@@ -427,7 +437,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		else gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(this);
 		#end
 		contextGeneration++;
-		geometryStreams.resize(0); uploadedVertexBuffer = null;
+		forgetGeometryStreams();
 		clearRetainedBatches();
 		clearRenderTargetHandles();
 		clearDistanceFieldPrograms();
@@ -637,8 +647,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		detachOwnedTextures();
 		for (state in managedDrawStates) state.release();
 		managedDrawStates.resize(0); managedDrawDepth = 0;
-		for (handle in geometryStreams) if (handle.buffer != null) resources.deleteBuffer(handle.buffer);
-		geometryStreams.resize(0); uploadedVertexBuffer = null;
+		for (handle in geometryStreams) handle.eachBuffer(buffer -> resources.deleteBuffer(buffer));
+		forgetGeometryStreams();
 		#if (cpp && windows)
 		gx.display._internal.NanoVGCanvasRenderer.invalidateSharedResources(this);
 		#end
@@ -5387,7 +5397,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		return resources.buffers();
 		#else
 		var buffers = [vertexBuffer, selectorBuffer, samplingBuffer, secondarySelectorBuffer, particleInstanceBuffer, simpleQuadVertexBuffer];
-		for (stream in geometryStreams) buffers.push(stream.buffer);
+		for (stream in geometryStreams) stream.eachBuffer(buffer -> buffers.push(buffer));
 		for (batch in retainedBatches) buffers.push(batch.vertexBuffer);
 		return buffers;
 		#end
@@ -5469,15 +5479,17 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	{
 		if (programHandle.selectorLocation >= 0)
 		{
-			bindArrayBuffer(selectorBuffer);
+			var buffer = uploadedSelectorBuffer != null ? uploadedSelectorBuffer : selectorBuffer;
+			bindArrayBuffer(buffer);
 			configureCustomVertexAttribute(programHandle.selectorLocation, 1, Float32Array.BYTES_PER_ELEMENT, 0);
-			activeSelectorBuffer = selectorBuffer;
+			activeSelectorBuffer = buffer;
 		}
 		if (programHandle.secondarySelectorLocation >= 0)
 		{
-			bindArrayBuffer(secondarySelectorBuffer);
+			var buffer = uploadedSecondarySelectorBuffer != null ? uploadedSecondarySelectorBuffer : secondarySelectorBuffer;
+			bindArrayBuffer(buffer);
 			configureCustomVertexAttribute(programHandle.secondarySelectorLocation, 1, Float32Array.BYTES_PER_ELEMENT, 0);
-			activeSecondarySelectorBuffer = secondarySelectorBuffer;
+			activeSecondarySelectorBuffer = buffer;
 		}
 	}
 
@@ -5798,14 +5810,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				var vertexUploadStartUs = profilingEnabled ? nowUs() : 0.0;
 				var floats = handle.geometryStream.update(meshBatch.vertexData.rawData,vertexFloatCount);
 				bindArrayBuffer(handle.vertexBuffer);
-				if (floats > 0) {
-					var start = handle.geometryStream.dirtyStart;
-					#if (js && html5)
-					GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER,start*4,meshBatch.vertexData.rawData.subarray(start,start+floats));
-					#else
-					GL.bufferSubData(GL.ARRAY_BUFFER,start*4,floats*4,DataPointer.fromArrayBufferView(meshBatch.vertexData.rawData)+start*4);
-					#end
-				}
+				sendChanges(handle.geometryStream, meshBatch.vertexData.rawData);
 				if (profilingEnabled)
 				{
 					frameMetrics.vertexUploadUs += nowUs() - vertexUploadStartUs;
@@ -6246,6 +6251,15 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private function uploadSelectorData(selectors:Float32Array, selectorCount:Int):Void
 	{
 		if (selectors == null || selectorCount <= 0) return;
+		if (geometryStream != null)
+		{
+			if (geometryStream.selectors == null) geometryStream.selectors = new GeometryStreamHandle();
+			lastVertexUploadBytes = 0;
+			uploadedSelectorBuffer = uploadStream(geometryStream.selectors, selectors, selectorCount);
+			if (profilingEnabled) frameMetrics.vertexUploadBytes += lastVertexUploadBytes;
+			if (uploadedSelectorBuffer != null) return;
+		}
+		if (profilingEnabled) frameMetrics.vertexUploadBytes += selectorCount * Float32Array.BYTES_PER_ELEMENT;
 		ensureSelectorCapacity(selectorCount);
 		bindSelectorBuffer(selectorBuffer);
 
@@ -6266,6 +6280,15 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private function uploadSecondarySelectorData(selectors:Float32Array, selectorCount:Int):Void
 	{
 		if (selectors == null || selectorCount <= 0) return;
+		if (geometryStream != null)
+		{
+			if (geometryStream.secondarySelectors == null) geometryStream.secondarySelectors = new GeometryStreamHandle();
+			lastVertexUploadBytes = 0;
+			uploadedSecondarySelectorBuffer = uploadStream(geometryStream.secondarySelectors, selectors, selectorCount);
+			if (profilingEnabled) frameMetrics.vertexUploadBytes += lastVertexUploadBytes;
+			if (uploadedSecondarySelectorBuffer != null) return;
+		}
+		if (profilingEnabled) frameMetrics.vertexUploadBytes += selectorCount * Float32Array.BYTES_PER_ELEMENT;
 		ensureSecondarySelectorCapacity(selectorCount);
 		bindSecondarySelectorBuffer(secondarySelectorBuffer);
 
@@ -8508,6 +8531,8 @@ void main() {
 			recoverDrawSubmissionFailure();
 			throw error;
 		}
+		// What comes next isn't this batch's
+		geometryStream = null;
 	}
 
 	private inline function drawUnitQuadGeometry():Void
@@ -10065,43 +10090,18 @@ void main() {
 		var vertexFloatCount = vertexCount * vertexStride;
 		var slot = geometryStreamIndex++;
 		lastVertexUploadBytes = 0;
-		if (slot < 64 && vertexFloatCount <= 65536) {
+		uploadedVertexBuffer = uploadedSelectorBuffer = uploadedSecondarySelectorBuffer = null;
+		geometryStream = null;
+		if (slot < MAX_GEOMETRY_STREAMS)
+		{
 			while (slot >= geometryStreams.length) geometryStreams.push(new GeometryStreamHandle());
 			var handle = geometryStreams[slot];
-			try {
-				var count = handle.stream.update(vertices, vertexFloatCount);
-				if (handle.buffer == null) {
-					handle.buffer = resources.createBuffer();
-					if (handle.buffer == null) throw new RenderError('Could not allocate geometry stream buffer.');
-				}
-				uploadedVertexBuffer = handle.buffer;
-				bindVertexBuffer(handle.buffer);
-				if (handle.stream.storageChanged || count == vertexFloatCount) {
-					#if (js && html5)
-					GL.bufferDataWEBGL(GL.ARRAY_BUFFER, handle.stream.data.byteLength, GL.DYNAMIC_DRAW);
-					#else
-					GL.bufferData(GL.ARRAY_BUFFER, handle.stream.data.byteLength, cast null, GL.DYNAMIC_DRAW);
-					#end
-				}
-				if (count > 0) {
-					var byteOffset = handle.stream.dirtyStart * Float32Array.BYTES_PER_ELEMENT;
-					lastVertexUploadBytes = count * Float32Array.BYTES_PER_ELEMENT;
-					#if (js && html5)
-					GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, byteOffset, vertices.subarray(handle.stream.dirtyStart, handle.stream.dirtyEnd));
-					#else
-					// Lime's pointer includes the view offset. No temporary array or native copy.
-					GL.bufferSubData(GL.ARRAY_BUFFER, byteOffset, lastVertexUploadBytes, DataPointer.fromArrayBufferView(vertices) + byteOffset);
-					#end
-				}
-			} catch (error:Dynamic) {
-				// update() has already changed the shadow. Force a full upload on retry,
-				// even when the caller submits exactly the same source next frame.
-				handle.stream.invalidate();
-				uploadedVertexBuffer = null;
-				lastVertexUploadBytes = 0;
-				throw error;
+			uploadedVertexBuffer = uploadStream(handle, vertices, vertexFloatCount, true);
+			if (uploadedVertexBuffer != null)
+			{
+				geometryStream = handle;
+				return;
 			}
-			return;
 		}
 		lastVertexUploadBytes = vertexFloatCount * Float32Array.BYTES_PER_ELEMENT;
 		uploadedVertexBuffer = vertexBuffer;
@@ -10120,6 +10120,70 @@ void main() {
 		var uploadVertices = resolveNativeFloatUploadData(vertices, vertexFloatCount);
 		GL.bufferSubData(GL.ARRAY_BUFFER, 0, vertexFloatCount * Float32Array.BYTES_PER_ELEMENT, uploadVertices);
 		#end
+	}
+
+	/**
+		Sends what is not as it was in the stream's last frame, and returns its buffer, bound. Null where the streams hold as much
+		as they may: it goes out whole then, through a buffer that every such batch shares.
+	**/
+	private function uploadStream(handle:GeometryStreamHandle, source:Float32Array, count:Int, vertices:Bool = false):GLBuffer
+	{
+		var stream = handle.stream, more = stream.capacityFor(count) - stream.capacityFor(0);
+		if (streamedFloats + more > MAX_STREAMED_FLOATS) return null;
+		try
+		{
+			var changed = stream.update(source, count);
+			streamedFloats += more;
+			if (handle.buffer == null)
+			{
+				handle.buffer = resources.createBuffer();
+				if (handle.buffer == null) throw new RenderError('Could not allocate geometry stream buffer.');
+			}
+			if (vertices) bindVertexBuffer(handle.buffer);
+			else bindArrayBuffer(handle.buffer);
+			if (stream.storageChanged || changed == count)
+			{
+				#if (js && html5)
+				GL.bufferDataWEBGL(GL.ARRAY_BUFFER, stream.data.byteLength, GL.DYNAMIC_DRAW);
+				#else
+				GL.bufferData(GL.ARRAY_BUFFER, stream.data.byteLength, cast null, GL.DYNAMIC_DRAW);
+				#end
+			}
+			sendChanges(stream, source);
+			lastVertexUploadBytes += changed * Float32Array.BYTES_PER_ELEMENT;
+			return handle.buffer;
+		}
+		catch (error:Dynamic)
+		{
+			// update() has already changed the shadow. Force a full upload on retry,
+			// even when the caller submits exactly the same source next frame.
+			stream.invalidate();
+			lastVertexUploadBytes = 0;
+			throw error;
+		}
+	}
+
+	/** Sends the ranges that changed to the buffer that is bound. **/
+	private function sendChanges(stream:gx.rendering.GeometryStream, source:Float32Array):Void
+	{
+		for (range in 0...stream.ranges)
+		{
+			var start = stream.rangeStart(range), end = stream.rangeEnd(range), byteOffset = start * Float32Array.BYTES_PER_ELEMENT;
+			#if (js && html5)
+			GL.bufferSubDataWEBGL(GL.ARRAY_BUFFER, byteOffset, source.subarray(start, end));
+			#else
+			// Lime's pointer includes the view offset. No temporary array or native copy.
+			GL.bufferSubData(GL.ARRAY_BUFFER, byteOffset, (end - start) * Float32Array.BYTES_PER_ELEMENT, DataPointer.fromArrayBufferView(source) + byteOffset);
+			#end
+		}
+	}
+
+	private function forgetGeometryStreams():Void
+	{
+		geometryStreams.resize(0);
+		streamedFloats = 0;
+		geometryStream = null;
+		uploadedVertexBuffer = uploadedSelectorBuffer = uploadedSecondarySelectorBuffer = null;
 	}
 
 	private function uploadStandaloneVertexData(buffer:GLBuffer, vertices:Float32Array, vertexCount:Int, vertexStride:Int):Void
