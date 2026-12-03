@@ -27,6 +27,8 @@ class MeshBatch extends Mesh
 	private var activePacketCount:Int = 0;
 	private var _batchable:Bool = true;
 	private var canonicalQuadIndices:Bool = true;
+	/** Whether its indices may have been written from outside since `canonicalQuadIndices` was last right. */
+	private var indicesUnread:Bool = true;
 	private var packetMeshes:Array<Mesh> = [];
 	private var packetPresentationDirty:Bool = false;
 	/** What its vertices were added with, in order: only `activeTextureRuns` of them, and none if none of it can be moved. */
@@ -121,6 +123,7 @@ class MeshBatch extends Mesh
 		var vertexOffset = vertexData.numVertices;
 		var indexOffset = indexData.numIndices;
 
+		readIndices(vertexOffset == 0);
 		if (vertexOffset == 0)
 		{
 			material = mesh.material.clone();
@@ -129,7 +132,6 @@ class MeshBatch extends Mesh
 				vertexData = new VertexData(0, material.getVertexFormat());
 			}
 			blendMode = mesh.blendMode;
-			canonicalQuadIndices = true;
 		}
 		else if (activePacketCount == 0 && !material.canBatchWith(mesh.material))
 		{
@@ -217,6 +219,7 @@ class MeshBatch extends Mesh
 		mesh.material.copyIndexDataToRaw(mesh.indexData, indexData.rawData, targetIndexID, targetVertexID);
 
 		canonicalQuadIndices = false;
+		indicesUnread = false;
 		super.__setGeometryChanged(true, true);
 		return true;
 	}
@@ -262,11 +265,11 @@ class MeshBatch extends Mesh
 		var texture = quadMaterial.texture;
 		noteTexture(texture, 4, 6);
 		var vertexOffset = numVertices, indexOffset = numIndices;
+		readIndices(vertexOffset == 0);
 		if (vertexOffset == 0) {
 			material = quadMaterial.clone();
 			if (!vertexData.format.isStandard()) vertexData = new VertexData();
 			blendMode = quadBlendMode;
-			canonicalQuadIndices = true;
 		} else if (activePacketCount == 0 && !material.canBatchWith(quadMaterial)) {
 			activatePacketizationFromMergedBatch();
 		}
@@ -369,7 +372,7 @@ class MeshBatch extends Mesh
 				if (numVertices == 0) {
 					material = mesh.material.clone(); blendMode = source.blendMode;
 					if (!vertexData.format.isStandard()) vertexData = new VertexData();
-					canonicalQuadIndices = true;
+					readIndices(true);
 				}
 				else if (activePacketCount == 0 && !material.canBatchWith(mesh.material)) activatePacketizationFromMergedBatch();
 				copyQuadBlock(mesh, this, start - offset, stop - start, dx, dy);
@@ -419,7 +422,7 @@ class MeshBatch extends Mesh
 	{
 		vertexData.setNumVertices(0);
 		indexData.setNumIndices(0);
-		canonicalQuadIndices = true;
+		indicesUnread = true;
 		resetPackets();
 		packetPresentationDirty = false;
 		forgetTextures();
@@ -462,7 +465,16 @@ class MeshBatch extends Mesh
 	 */
 	public override function usesCanonicalQuadIndices():Bool
 	{
+		readIndices(false);
 		return canonicalQuadIndices && numVertices > 0 && (numVertices & 3) == 0 && numIndices == Std.int(numVertices / 4) * 6;
+	}
+
+	/** Has `canonicalQuadIndices` be right for the indices there are, or for those to come where it has `none`. */
+	private inline function readIndices(none:Bool):Void
+	{
+		if (none) canonicalQuadIndices = true;
+		else if (indicesUnread) canonicalQuadIndices = hasCanonicalQuadIndexData(numVertices, numIndices);
+		indicesUnread = false;
 	}
 
 	public override function setMaterialChanged():Void
@@ -504,6 +516,7 @@ class MeshBatch extends Mesh
 	{
 		resetPackets();
 		packetPresentationDirty = false;
+		indicesUnread = true;
 		super.setIndexDataChanged();
 	}
 
