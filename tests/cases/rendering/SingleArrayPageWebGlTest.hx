@@ -103,4 +103,38 @@ class SingleArrayPageWebGlTest extends Test {
 		root.dispose(); target.dispose(); for (page in pages) page.dispose(); family.dispose(); context.dispose(); GL.context = previous;
 		#end
 	}
+
+	/** Pages that went from the end of a family before it had an array take no memory in it. */
+	public function testANewArrayHasNoLayersForWhatWent():Void {
+		#if (js && html5)
+		var canvas = js.Browser.document.createCanvasElement(); canvas.width = 32; canvas.height = 16;
+		var native:Dynamic = canvas.getContext("webgl2");
+		if (native == null) { Assert.pass(); return; }
+		var previous = GL.context; GL.context = cast native;
+		var context = new GLRenderContext(), painter = new Painter(), root = new Sprite();
+		var pages = [for (color in [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF]) Texture.fromColor(8, 8, color)], family = new TextureArrayFamily("went");
+		var target = new RenderTexture(null, 40, 16, true, true, 1);
+		function draw(shown:Array<Int>, layers:Int):Void {
+			root.removeChildren(0, -1, true);
+			for (i in 0...shown.length) root.addChild(new Image(pages[shown[i]])).x = i * 10;
+			painter.renderToTarget(root, context, target.renderTarget, 40, 16, new Matrix(), 1, 0, 1, true);
+			var pixels = context.captureRenderTarget(target.renderTarget);
+			Assert.same([for (page in shown) [0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF][page]], [for (i in 0...shown.length) pixels.getPixel32(i * 10 + 4, 4) & 0xFFFFFF]);
+			pixels.dispose(); Assert.equals(GL.NO_ERROR, GL.getError());
+			Assert.equals(layers * 8 * 8 * 4, context.getTextureMemoryStats().textureArrayBytes);
+		}
+		if (context.supportsTextureArrays()) {
+			for (page in pages) family.addTexture(page);
+			family.removeTexture(pages[3]); family.removeTexture(pages[1]);
+			// What went from between the others keeps its layer, for theirs would be other ones
+			draw([0, 2], 3);
+			// An array that is there stays as it is
+			family.removeTexture(pages[2]);
+			draw([0], 3);
+			family.addTexture(pages[2]);
+			draw([0, 2], 3);
+		} else Assert.pass();
+		root.dispose(); target.dispose(); for (page in pages) page.dispose(); family.dispose(); context.dispose(); GL.context = previous;
+		#end
+	}
 }

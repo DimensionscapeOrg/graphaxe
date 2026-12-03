@@ -6518,6 +6518,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			var data=family.getTextureDataAt(i);
 			if(data!=null && data.uploadOnly)throw new StateError("Source-backed arrays require complete explicit row preparation before sampling.");
 		}
+		// A new array needs no layers for pages that went from the end. One that is there keeps them, for it would be made again
+		if (existing == null) family.trimEmptyTail();
 		if (existing != null) {
 			refreshTextureArray(existing, family);
 			return existing;
