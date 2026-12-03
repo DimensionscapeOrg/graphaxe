@@ -167,6 +167,10 @@ world.tidy(); // at most 0.35 ms and 256 KB
 It returns `false` when there is nothing to gain, and then a call costs nothing until something comes or goes. `occupancy`
 says how full the pages are, from 0 to 1.
 
+It waits until nothing has come or gone for a second, and leaves room for half a page, so that it doesn't empty a page which
+the next pictures need again. `options.tidyRestSeconds` and `options.tidySpareRoom` say otherwise: both `0` has the fewest
+pages at once, for a loading screen.
+
 A picture that is moved keeps its `Texture`, which says where it is from then on, so images, sprites, tile maps, mesh batches,
 particles and textures cut from it follow by themselves. Two things don't:
 

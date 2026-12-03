@@ -18,6 +18,7 @@ import utest.Test;
 @:access(gx.textures.TextureData)
 @:access(gx.textures.TextureTree)
 @:access(gx.textures.TextureBook)
+@:access(gx.textures._internal.TextureTreeTidier)
 class TextureTreeTidyTest extends Test {
 	static inline final PAGE = 64;
 
@@ -69,6 +70,52 @@ class TextureTreeTidyTest extends Test {
 		tree.evict("p1");
 		tidy(tree);
 		Assert.equals(1, tree.pageCount);
+	}
+
+	/** By default a page only goes if the others keep room for half a page after that: the next picture doesn't bring it back. */
+	public function testThereIsRoomToSpare():Void {
+		var tree = filled(18);
+		tree.options.tidySpareRoom = new TextureTreeOptions().tidySpareRoom;
+		Assert.equals(0.5, tree.options.tidySpareRoom);
+		// 18 by 18 with their edges, of 64 by 64: six of them are the half of a page
+		for (i in 0...18) {
+			tidy(tree);
+			var before = tree.pageCount;
+			Assert.equals(18 - i > 6 ? 2 : 1, before, '${18 - i} of them');
+			tree.evict("p" + (i % 2 * 9 + (i >> 1)));
+		}
+		var other = new TextureTreeOptions();
+		other.tidySpareRoom = 0.25;
+		other.tidyRestSeconds = 3;
+		Assert.equals(0.25, other.clone().tidySpareRoom);
+		Assert.equals(3.0, other.clone().tidyRestSeconds);
+	}
+
+	/** And only once nothing came or went for a second. What it has begun it ends all the same. */
+	public function testItWaitsWhileThingsComeAndGo():Void {
+		var tree = filled(18);
+		tree.options.tidyRestSeconds = new TextureTreeOptions().tidyRestSeconds;
+		Assert.equals(1.0, tree.options.tidyRestSeconds);
+		var later = (seconds:Float) -> tree.tidier._changedAt -= seconds * 1000000;
+		for (i in 0...18) if (i % 3 > 0) tree.evict("p" + i);
+		Assert.isFalse(tree.tidy(1000, 100));
+		later(0.9);
+		Assert.isFalse(tree.tidy(1000, 100));
+		// One more goes
+		tree.evict("p0");
+		Assert.isFalse(tree.tidy(1000, 100));
+		later(0.9);
+		Assert.isFalse(tree.tidy(1000, 100));
+		Assert.isNull(tree.tidier.page);
+		later(0.2);
+		Assert.isTrue(tree.tidy(1000, 100));
+		Assert.notNull(tree.tidier.page);
+		var late = picture(40, 16, 16);
+		tree.addTexture("late", late);
+		late.dispose();
+		Assert.isTrue(tidy(tree) > 0);
+		Assert.equals(1, tree.pageCount);
+		Assert.isTrue(shows(tree.getTexture("late"), 40, 16, 16));
 	}
 
 	public function testARetainedEntryNeverMoves():Void {
@@ -304,6 +351,7 @@ class TextureTreeTidyTest extends Test {
 	function tree(layers:Int = 0):TextureTree {
 		var options = new TextureTreeOptions(PAGE, PAGE, 1, 1.0, "tidy", DynamicTextureAtlasBuildMode.CPU, layers > 0 ? ADVANCED : STANDARD);
 		options.layersPerFamily = layers;
+		options.tidySpareRoom = options.tidyRestSeconds = 0;
 		// All a tree wants to know of its runtime here
 		var runtime:gx.runtime.GraphaxeRuntime = #if js layers > 0 ? js.Syntax.code("{0}", {supportsTextureArrays: () -> true}) : null #else null #end;
 		var tree = new TextureTree(null, options, runtime);

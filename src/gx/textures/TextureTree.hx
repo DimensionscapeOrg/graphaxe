@@ -608,6 +608,10 @@ class TextureTree extends EventDispatcher
 	 * Has the managed pages take less memory, a little at a time: it empties the emptiest page into the others and drops it,
 	 * over as many calls as that takes. Call it once a frame, before drawing, while the game has time to spare.
 	 *
+	 * It begins once nothing has come or gone for a second, and where the others keep room for half a page more, so that it
+	 * doesn't empty a page that is needed again at the next step: see `TextureTreeOptions.tidyRestSeconds` and `tidySpareRoom`.
+	 * On a loading screen, set both to `0` and call it until it returns `false`.
+	 *
 	 * An entry that is moved keeps its `Texture`, which is drawn from its new page from then on, as is any texture cut from
 	 * it. The tree dispatches `ENTRY_MOVED` for it. Images, sprites, tile maps, mesh batches and particles follow by
 	 * themselves; a mesh that reads `u1` to `v2` of a texture itself has to read them again. An entry that is retained is
@@ -619,7 +623,7 @@ class TextureTree extends EventDispatcher
 	 * millisecond, or a few tenths where it has to make a page.
 	 * @param maxBytes How many bytes of pictures it may copy, which is also how many more are sent to the graphics card. It
 	 * copies one row of a picture at least, and with `0` nothing.
-	 * @return Whether there may be more to do. While it is `false` a call costs nothing.
+	 * @return Whether there may be more to do now. While it is `false` a call costs nothing.
 	 */
 	public function tidy(maxMilliseconds:Float = 0.35, maxBytes:Int = 262144):Bool
 	{

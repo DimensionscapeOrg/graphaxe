@@ -317,6 +317,7 @@ class TidyingWebGlTest extends Test {
 	function plant(layers:Int):TextureTree {
 		var options = new TextureTreeOptions(PAGE, PAGE, 1, 1.0, "tidying", DynamicTextureAtlasBuildMode.CPU, layers > 0 ? ADVANCED : STANDARD);
 		options.layersPerFamily = layers;
+		options.tidySpareRoom = options.tidyRestSeconds = 0;
 		var runtime:gx.runtime.GraphaxeRuntime = js.Syntax.code("{0}", {supportsTextureArrays: () -> context.supportsTextureArrays()});
 		return new TextureTree(null, options, runtime);
 	}

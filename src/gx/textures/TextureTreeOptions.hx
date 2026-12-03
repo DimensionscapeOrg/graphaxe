@@ -18,6 +18,16 @@ class TextureTreeOptions extends TextureBookOptions
 	public var padding:Int;
 	/** Alpha representation of managed CPU pages (not fixed pages). */
 	public var premultipliedAlpha:Bool = false;
+	/**
+	 * How much of a page has to stay free on the others for `TextureTree.tidy` to empty one into them: half of one by default.
+	 * With `0` there are as few pages as can be, and the next picture that comes may need the page again that has just gone.
+	 */
+	public var tidySpareRoom:Float = 0.5;
+	/**
+	 * For how many seconds nothing has to have come to the pages or left them before `TextureTree.tidy` begins to empty one: a
+	 * second by default, so that it waits while someone walks through a world. With `0` it begins at once.
+	 */
+	public var tidyRestSeconds:Float = 1.0;
 	/** Source-management policy that decides whether fixed, managed, or hybrid content is allowed. */
 	public var policy:TextureTreePolicy;
 
@@ -39,7 +49,8 @@ class TextureTreeOptions extends TextureBookOptions
 	public override function clone():TextureTreeOptions
 	{
 		var result = new TextureTreeOptions(pageWidth, pageHeight, padding, scale, familyId, buildMode, mode, policy, allowDirectOverflow);
-		result.premultipliedAlpha=premultipliedAlpha; result.layersPerFamily=layersPerFamily; return result;
+		result.premultipliedAlpha=premultipliedAlpha; result.layersPerFamily=layersPerFamily;
+		result.tidySpareRoom=tidySpareRoom; result.tidyRestSeconds=tidyRestSeconds; return result;
 	}
 
 	/** @return `true` when this policy accepts fixed atlas pages or full-page textures. */

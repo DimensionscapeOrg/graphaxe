@@ -45,17 +45,30 @@ class TextureTreeTidier {
 	private var _refused:Array<String> = [];
 	private var _refusedAt:Int = -1;
 	private var _settledAt:Int = -1;
+	/** The tree's `arrangement` as it was left, and when somebody else changed it. **/
+	private var _leftAt:Int = -1;
+	private var _changedAt:Float = 0.0;
 
 	public function new(tree:TextureTree) {
 		_tree = tree;
 	}
 
-	/** @return Whether there may be more to do. **/
+	/** @return Whether there may be more to do now. **/
 	public function advance(maxMilliseconds:Float, maxBytes:Int):Bool {
-		var deadline = TimeTools.nowMicroseconds() + maxMilliseconds * 1000.0, left = maxBytes;
+		var now = TimeTools.nowMicroseconds();
+		if (_leftAt != _tree.arrangement) _changedAt = now;
+		var more = work(now, now + maxMilliseconds * 1000.0, maxBytes);
+		_leftAt = _tree.arrangement;
+		return more;
+	}
+
+	private function work(now:Float, deadline:Float, maxBytes:Int):Bool {
+		var left = maxBytes;
 		while (true) {
 			if (page == null) {
 				if (_settledAt == _tree.arrangement) return false;
+				// What comes or goes is seldom alone
+				if (now - _changedAt < _tree.options.tidyRestSeconds * 1000000.0) return false;
 				if (!choosePage() && !chooseFamily()) {
 					_settledAt = _tree.arrangement;
 					return false;
@@ -115,7 +128,7 @@ class TextureTreeTidier {
 		for (candidate in pages) {
 			var taken = (cast candidate.atlas : DynamicTextureAtlas).occupancy;
 			// The others are fuller still
-			if (taken > free - (1.0 - taken)) return false;
+			if (taken > free - (1.0 - taken) - _tree.options.tidySpareRoom) return false;
 			if (_refused.indexOf(candidate.id) >= 0 || isPinned(candidate)) continue;
 			// The fullest first, so that those with the most room can be emptied themselves
 			var targets = pages.filter(other -> other != candidate);
