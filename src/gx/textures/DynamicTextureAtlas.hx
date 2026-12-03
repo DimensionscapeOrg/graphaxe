@@ -6,11 +6,12 @@ import gx.errors.StateError;
 import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
 import gx.rendering.SamplerState;
-import gx.textures._internal.AtlasBitmapTools;
 import gx.textures._internal.DynamicTextureAtlasPlace;
 import gx.textures._internal.ShelfAtlasPacker;
 import gx.textures.TextureSmoothing;
 import haxe.ds.IntMap;
+import lime.graphics.ImageType;
+import lime.graphics.PixelFormat;
 
 /**
  * Writable single-page dynamic texture atlas.
@@ -23,8 +24,6 @@ class DynamicTextureAtlas extends TextureAtlas
 	private static final ATLAS_NEAREST_SAMPLER:SamplerState = new SamplerState(TextureSmoothing.NONE);
 
 	private var disposed:Bool = false;
-	/** Where a bitmap is drawn and its edges repeated on the way to the page, as large as the largest that was. */
-	private var staging:BitmapData;
 	private var pagePacker:ShelfAtlasPacker;
 	private var assignedFamily:TextureArrayFamily;
 	/** What the entries added from textures were taken from, so a picture that has a second name is packed once. */
@@ -132,21 +131,17 @@ class DynamicTextureAtlas extends TextureAtlas
 			|| dirty.x < 0 || dirty.y < 0 || dirty.width <= 0 || dirty.height <= 0
 			|| dirty.right > bitmapData.width || dirty.bottom > bitmapData.height)
 			throw new ArgumentError("Dirty rectangle must be an integer region inside the source bitmap.");
-		var x = Std.int(region.x * options.scale), y = Std.int(region.y * options.scale), padding = options.padding;
-		prepareStaging(bitmapData.width + padding * 2, bitmapData.height + padding * 2);
-		// Refresh extrusion only when an outer source edge changed; never overwrite a neighbor.
-		var left = dirty.x == 0 ? options.padding : 0, top = dirty.y == 0 ? options.padding : 0;
-		var right = dirty.right == bitmapData.width ? options.padding : 0, bottom = dirty.bottom == bitmapData.height ? options.padding : 0;
-		var upload:Rectangle;
-		if (left+top+right+bottom > 0) {
-			// Boundary edits also affect extrusion; replace the complete block atomically.
-			AtlasBitmapTools.blitBitmapData(staging,bitmapData,padding,padding,padding);
-			upload = new Rectangle(0,0,bitmapData.width+2*padding,bitmapData.height+2*padding);
-		} else {
-			staging.copyPixels(bitmapData,dirty,new gx.math.Point(padding+dirty.x,padding+dirty.y),false);
-			upload = new Rectangle(padding+dirty.x,padding+dirty.y,dirty.width,dirty.height);
+		var placement = new Rectangle(region.x * options.scale, region.y * options.scale, bitmapData.width, bitmapData.height);
+		if (options.padding > 0 && (dirty.x == 0 || dirty.y == 0 || dirty.right == bitmapData.width || dirty.bottom == bitmapData.height))
+		{
+			// What is at its edge is repeated round it: the whole of it is written
+			writeBitmap(bitmapData, placement);
 		}
-		sendStaging(upload,x-padding,y-padding);
+		else
+		{
+			texture.data.__updatePixelRegion(Std.int(placement.x + dirty.x), Std.int(placement.y + dirty.y), Std.int(dirty.width), Std.int(dirty.height),
+				readBitmap(bitmapData, dirty));
+		}
 		return getTexture(name);
 	}
 
@@ -412,11 +407,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		{
 			texture.dispose();
 		}
-		if (staging != null)
-		{
-			staging.dispose();
-			staging = null;
-		}
 		pagePacker = null;
 	}
 
@@ -589,7 +579,7 @@ class DynamicTextureAtlas extends TextureAtlas
 		switch (buildMode)
 		{
 			case CPU:
-				writeStaged(bitmapData, placement);
+				writeBitmap(bitmapData, placement);
 
 			case GPU:
 				var sourceTexture = Texture.fromBitmapData(bitmapData, false, false, options.scale);
@@ -619,16 +609,18 @@ class DynamicTextureAtlas extends TextureAtlas
 				{
 					throw new ArgumentError("DynamicTextureAtlas CPU mode cannot pack compressed textures. Use GPU mode or promote them to whole pages in a book instead.");
 				}
-				// Pixels already in memory, in the page's alpha, are copied as they are; others go through a bitmap
+				// Pixels already in memory are taken from there; others go through a bitmap
 				var data = sourceTexture.data;
-				if (data != null && data.pixels != null && !data.isRenderTarget() && data.premultipliedAlpha == texture.data.premultipliedAlpha)
+				if (data != null && data.pixels != null && !data.isRenderTarget())
 				{
 					var scale = options.scale;
 					var x = Math.round(sourceTexture.region.x * scale), y = Math.round(sourceTexture.region.y * scale);
 					var within = x >= 0 && y >= 0 && x + placement.width <= data.width && y + placement.height <= data.height;
 					if (within)
 					{
-						writePixels(placement, @:privateAccess data.__pixelRegionBytes(new Rectangle(x, y, placement.width, placement.height)));
+						var bytes = @:privateAccess data.__pixelRegionBytes(new Rectangle(x, y, placement.width, placement.height));
+						if (data.premultipliedAlpha != options.premultipliedAlpha) convertAlpha(bytes, options.premultipliedAlpha);
+						writePixels(placement, bytes);
 						return;
 					}
 				}
@@ -636,7 +628,7 @@ class DynamicTextureAtlas extends TextureAtlas
 				var bitmapError:Dynamic = null;
 				try
 				{
-					writeStaged(bitmapData, placement);
+					writeBitmap(bitmapData, placement);
 				}
 				catch (error:Dynamic)
 				{
@@ -738,38 +730,42 @@ class DynamicTextureAtlas extends TextureAtlas
 		if (drawError != null) throw drawError;
 	}
 
-	private function writeStaged(bitmapData:BitmapData, placement:Rectangle):Void
+	private function writeBitmap(bitmapData:BitmapData, placement:Rectangle):Void
 	{
-		var padding = options.padding, width = bitmapData.width + padding * 2, height = bitmapData.height + padding * 2;
-		prepareStaging(width, height);
-		AtlasBitmapTools.blitBitmapData(staging, bitmapData, padding, padding, padding);
-		sendStaging(new Rectangle(0, 0, width, height), Std.int(placement.x) - padding, Std.int(placement.y) - padding);
+		writePixels(placement, readBitmap(bitmapData, bitmapData.rect));
 	}
 
-	private function prepareStaging(width:Int, height:Int):Void
+	/** The pixels of a part of a bitmap as the page has them: premultiplied or not. */
+	private function readBitmap(bitmapData:BitmapData, part:Rectangle):haxe.io.Bytes
 	{
-		if (staging != null && staging.width >= width && staging.height >= height) return;
-		if (staging != null)
+		var image = bitmapData.image, width = Std.int(part.width), height = Std.int(part.height);
+		if (options.premultipliedAlpha && bitmapData.premultipliedAlpha && image.type == ImageType.DATA && image.format == PixelFormat.RGBA32)
 		{
-			if (staging.width > width) width = staging.width;
-			if (staging.height > height) height = staging.height;
-			staging.dispose();
+			var from = image.buffer.data.toBytes(), bytes = haxe.io.Bytes.alloc(width * height * 4);
+			var x = image.offsetX + Std.int(part.x), y = image.offsetY + Std.int(part.y);
+			for (row in 0...height) bytes.blit(row * width * 4, from, ((y + row) * image.buffer.width + x) * 4, width * 4);
+			return bytes;
 		}
-		staging = BitmapData.fromBytes(width, height, haxe.io.Bytes.alloc(width * height * 4), true, options.premultipliedAlpha);
+		// These are never premultiplied
+		var bytes = bitmapData.getPixels(part);
+		if (options.premultipliedAlpha) convertAlpha(bytes, true);
+		return bytes;
 	}
 
-	/** Puts `part` of what was staged on the page, whose (`x`, `y`) is the staging's corner: only that is sent to the graphics card. */
-	private function sendStaging(part:Rectangle, x:Int, y:Int):Void
+	private static function convertAlpha(bytes:haxe.io.Bytes, premultiply:Bool):Void
 	{
-		var width = Std.int(part.width), height = Std.int(part.height), bytes:haxe.io.Bytes;
-		if (staging.premultipliedAlpha)
+		for (pixel in 0...bytes.length >> 2)
 		{
-			var from = staging.image.buffer.data.toBytes();
-			bytes = haxe.io.Bytes.alloc(width * height * 4);
-			for (row in 0...height) bytes.blit(row * width * 4, from, ((Std.int(part.y) + row) * staging.width + Std.int(part.x)) * 4, width * 4);
+			var at = pixel * 4, alpha = bytes.get(at + 3);
+			if (alpha == 255) continue;
+			for (channel in 0...3)
+			{
+				var value = bytes.get(at + channel);
+				if (premultiply) value = Std.int((value * alpha + 127) / 255);
+				else value = alpha == 0 ? 0 : value >= alpha ? 255 : Std.int((value * 255 + (alpha >> 1)) / alpha);
+				bytes.set(at + channel, value);
+			}
 		}
-		else bytes = staging.getPixels(part);
-		texture.data.__updatePixelRegion(x + Std.int(part.x), y + Std.int(part.y), width, height, bytes);
 	}
 }
 
