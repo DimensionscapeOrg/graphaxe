@@ -213,6 +213,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var windowFramebuffer:GLFramebuffer;
 	private var windowFramebufferKnown:Bool = false;
 	private var currentMaskDrawMode:Bool = false;
+	/** What the main program's `u_maskMode` is, which a program keeps while others are in use. */
+	private var mainMaskMode:Bool = false;
 	private var currentRenderTargetHandle:RenderTargetHandle;
 	private var currentVertexCapacity:Int = 0;
 	private var currentBlendMode:Null<BlendMode>;
@@ -494,6 +496,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		videoYuvPositionLocation = -1;
 		videoYuvTexCoordLocation = -1;
 		maskModeLocation = null;
+		mainMaskMode = false;
 		positionLocation = -1;
 		texCoordLocation = -1;
 		colorLocation = -1;
@@ -1541,7 +1544,6 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		setScissorState(state.scissor, state.scissorX, state.scissorY, state.scissorWidth, state.scissorHeight);
 		setColorMask(state.red, state.green, state.blue, state.alpha);
 		restoreStencilState(state.stencil);
-		currentMaskDrawMode = !state.mask;
 		restoreMainProgram();
 		setMainMaskMode(state.mask);
 		state.release();
@@ -2105,7 +2107,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (isUniformLocationValid(viewSizeLocation)) GL.uniform2f(viewSizeLocation, currentViewportWidth, currentViewportHeight);
 		if (isUniformLocationValid(texturedLocation)) GL.uniform1f(texturedLocation, 1.0);
 		if (isUniformLocationValid(texturePmaLocation)) GL.uniform1f(texturePmaLocation, 0.0);
-		GL.uniform1f(maskModeLocation, currentMaskDrawMode ? 1.0 : 0.0);
+		setMainMaskMode(currentMaskDrawMode);
 		bindTexture0(texture, false, GL.TEXTURE_2D);
 		applyExternalVideoSampler(GL.TEXTURE_2D, smoothing);
 		uploadSharedBatchGeometry(vertices, 4, filteredQuadIndices, 6, 1, false, VertexDataFormat.STANDARD.stride);
@@ -4584,6 +4586,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			texturedLocation = pendingTexturedLocation;
 			texturePmaLocation = pendingTexturePmaLocation;
 			maskModeLocation = pendingMaskModeLocation;
+			mainMaskMode = false;
 			positionLocation = pendingPositionLocation;
 			texCoordLocation = pendingTexCoordLocation;
 			colorLocation = pendingColorLocation;
@@ -9986,12 +9989,10 @@ void main() {
 
 	private inline function setMainMaskMode(enabled:Bool):Void
 	{
-		if (currentMaskDrawMode == enabled) return;
 		currentMaskDrawMode = enabled;
-		if (currentProgramBinding == program && isUniformLocationValid(maskModeLocation))
-		{
-			GL.uniform1f(maskModeLocation, enabled ? 1.0 : 0.0);
-		}
+		if (mainMaskMode == enabled || currentProgramBinding != program) return;
+		mainMaskMode = enabled;
+		if (isUniformLocationValid(maskModeLocation)) GL.uniform1f(maskModeLocation, enabled ? 1.0 : 0.0);
 	}
 
 	private inline function restoreStencilState(reference:Int):Void
