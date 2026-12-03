@@ -3,6 +3,7 @@ package cases.textures;
 import gx.GraphaxeConfig;
 import gx._internal.lime.rendering.GLRenderContext;
 import gx.display.Sprite;
+import gx.math.Rectangle;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.DynamicTextureAtlas;
 import gx.textures.DynamicTextureAtlasBuildMode;
@@ -64,6 +65,33 @@ class CardPageWebGlTest extends Test {
 			var made = new PictureFixture(32, 32, pages[0].texture.data.pixels);
 			Assert.equals(0, differences(pages[1].texture, made), 'edges of $padding');
 			for (i in 0...pictures.length) Assert.isTrue(pages[0].getTexture("picture" + i).region.equals(pages[1].getTexture("picture" + i).region));
+			for (page in pages) page.dispose();
+		}
+	}
+
+	/** What was drawn on a place before doesn't show through a picture that is clear in part, on an emptied page or beside others. */
+	public function testAPlaceUsedAgain():Void {
+		if (!drawable()) return;
+		for (padding in [0, 1]) for (alone in [true, false]) {
+			var pages = [for (mode in [DynamicTextureAtlasBuildMode.CPU, DynamicTextureAtlasBuildMode.GPU])
+				new DynamicTextureAtlas(runtime, new DynamicTextureAtlasOptions(32, 32, padding, 1, mode))];
+			var regions = [for (page in pages) {
+				var put = (name:String, picture:PictureFixture) -> {
+					var texture = picture.texture();
+					page.addTexture(name, texture);
+					texture.dispose();
+				};
+				if (!alone) put("beside it", PictureFixture.numbered(12, 12, null, 5));
+				put("before", PictureFixture.numbered(10, 10));
+				var before = page.getTexture("before").region.clone();
+				page.evict("before");
+				put("after", PictureFixture.numbered(10, 10, new Rectangle(3, 3, 4, 4), 2));
+				Assert.isTrue(before.equals(page.getTexture("after").region));
+				before;
+			}];
+			Assert.isTrue(regions[0].equals(regions[1]));
+			var made = new PictureFixture(32, 32, pages[0].texture.data.pixels);
+			Assert.equals(0, differences(pages[1].texture, made), 'edges of $padding, ${alone ? "alone" : "beside another"}');
 			for (page in pages) page.dispose();
 		}
 	}

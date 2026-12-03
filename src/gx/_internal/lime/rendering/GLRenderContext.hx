@@ -2941,7 +2941,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX * 3, left, bottom, u1, v2, colorValue);
 		}
 
-		applyBlendMode(BlendMode.NORMAL);
+		// What is clear in the source is so in the copy, whatever was there
+		applyBlendMode(BlendMode.NONE);
 		useProgram(program);
 		if (isUniformLocationValid(samplerLocation)) GL.uniform1i(samplerLocation, 0);
 		if (isUniformLocationValid(viewSizeLocation)) GL.uniform2f(viewSizeLocation, currentViewportWidth, currentViewportHeight);
