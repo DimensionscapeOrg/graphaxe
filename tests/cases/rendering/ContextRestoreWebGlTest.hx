@@ -70,6 +70,8 @@ class ContextRestoreWebGlTest extends Test {
 		}
 		function fail(error:Dynamic):Void {Assert.fail(api + ": " + Std.string(error));finish();}
 		canvas.addEventListener("webglcontextlost", function(event:js.html.Event) {
+			// A browser keeps so many contexts and takes the oldest away, which can be this one in the middle of another test
+			if (finished) return;
 			event.preventDefault();GL.context = cast native;
 			try {
 				host.onRenderContextLost();
@@ -90,6 +92,7 @@ class ContextRestoreWebGlTest extends Test {
 			} catch (error:Dynamic) fail(error);
 		});
 		canvas.addEventListener("webglcontextrestored", function(_:js.html.Event) {
+			if (finished) return;
 			GL.context = cast native;
 			try {
 				var originals:Map<String, Dynamic> = [], restoreErrors:Array<String> = [];
