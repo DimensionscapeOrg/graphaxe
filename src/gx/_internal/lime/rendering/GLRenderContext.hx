@@ -6557,11 +6557,16 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 				resources.deleteTexture(nativeTexture);
 				throw new RenderError("Compressed texture family `" + family.compressedFamily + "` is not supported by the active GL context.");
 			}
+			#if lime_webgl
+			// A browser makes no compressed level without its bytes, so all levels are made at once and the layers sent after
+			GL.texStorage3D(GL.TEXTURE_2D_ARRAY, family.compressedMipLevelCount, family.compressedInternalFormat, family.width, family.height, layerCount);
+			#else
 			for (levelIndex in 0...family.compressedMipLevelCount)
 			{
-				glCompressedTexImage3DCompat(GL.TEXTURE_2D_ARRAY, levelIndex, family.compressedInternalFormat, family.compressedLevelWidths[levelIndex],
-					family.compressedLevelHeights[levelIndex], layerCount, 0, family.compressedLevelByteSizes[levelIndex] * layerCount, null);
+				GL.compressedTexImage3D(GL.TEXTURE_2D_ARRAY, levelIndex, family.compressedInternalFormat, family.compressedLevelWidths[levelIndex],
+					family.compressedLevelHeights[levelIndex], layerCount, 0, family.compressedLevelByteSizes[levelIndex] * layerCount, cast 0);
 			}
+			#end
 		}
 		else
 		{
@@ -9286,16 +9291,6 @@ void main() {
 		}
 		#else
 		GL.texImage3D(target, level, internalformat, width, height, depth, border, format, type, data != null ? DataPointer.fromArrayBufferView(data) : cast 0);
-		#end
-	}
-
-	private inline function glCompressedTexImage3DCompat(target:Int, level:Int, internalformat:Int, width:Int, height:Int, depth:Int, border:Int, imageSize:Int,
-			data:Null<Bytes>):Void
-	{
-		#if lime_webgl
-		GL.compressedTexImage3DWEBGL(target, level, internalformat, width, height, depth, border, data != null ? UInt8Array.fromBytes(data) : null, 0, imageSize);
-		#else
-		GL.compressedTexImage3D(target, level, internalformat, width, height, depth, border, imageSize, data != null ? DataPointer.fromBytes(data) : cast 0);
 		#end
 	}
 
