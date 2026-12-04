@@ -80,9 +80,11 @@ class TextureTreeTidier {
 				// A row at least in each call, so that it gets on
 				if (left <= 0 || (left < maxBytes && left < rowBytes())) return true;
 				left -= copyNext(left);
+				// By someone who was told of the move
+				if (_tree.disposed) return false;
 			} else {
 				finish();
-				return true;
+				return !_tree.disposed;
 			}
 			if (TimeTools.nowMicroseconds() >= deadline) return true;
 		}

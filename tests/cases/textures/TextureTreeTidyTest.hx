@@ -57,6 +57,29 @@ class TextureTreeTidyTest extends Test {
 		Assert.equals(8, events.length);
 	}
 
+	/** Who is told of a move or of a page that went may dispose or clear the tree then and there. */
+	public function testAListenerThatEndsIt():Void {
+		for (type in [TextureResourceChangeType.ENTRY_MOVED, TextureResourceChangeType.PAGE_REMOVED]) for (disposes in [true, false]) {
+			var tree = filled(12), told = 0;
+			for (i in 0...12) if (i % 3 != 1) tree.evict("p" + i);
+			tree.addEventListener(gx.events.TextureTreeEvent.CHANGE, event -> if (event.changeType == type && told++ == 0) {
+				if (disposes) tree.dispose();
+				else tree.clear();
+			});
+			tidy(tree);
+			Assert.isTrue(told > 0);
+			if (disposes) {
+				Assert.raises(() -> tree.tidy(), gx.errors.StateError);
+				continue;
+			}
+			Assert.equals(0, tree.pageCount);
+			var again = picture(3, 16, 16);
+			Assert.isTrue(shows(tree.addTexture("again", again), 3, 16, 16));
+			again.dispose();
+			Assert.equals(0, tidy(tree));
+		}
+	}
+
 	/** Whatever is read of a cut texture first is of where it is now. */
 	public function testACutTextureIsWhereItsOwnIs():Void {
 		for (read in 0...4) {
