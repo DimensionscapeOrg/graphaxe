@@ -20,7 +20,7 @@ class Texture
 	private static var sharedWhitePixelTexture:Texture;
 
 	/** Shared native texture payload. */
-	public var data(default, null):TextureData;
+	public var data(get, never):TextureData;
 	/** Optional trimmed frame rectangle in texture-space units. */
 	public var frame(default, null):Rectangle;
 	/** Native texture height in pixels. */
@@ -28,7 +28,7 @@ class Texture
 	/** Native texture width in pixels. */
 	public var nativeWidth(get, never):Int;
 	/** Visible region inside the underlying texture, in logical texture units. */
-	public var region(default, null):Rectangle;
+	public var region(get, never):Rectangle;
 	/** Whether UVs should be interpreted as a rotated atlas region. */
 	public var rotated(default, null):Bool;
 	/** Whether the region is drawn mirrored left to right. The texture's size and frame are those of the picture as drawn. */
@@ -40,8 +40,7 @@ class Texture
 	 * `gx.textures.TextureTree.tidy` move the textures they manage), and `0` until then: geometry built from its old UVs is
 	 * stale. Meshes compare it as they are drawn. No two moves have the same number, whichever textures they were of.
 	 *
-	 * A texture cut from one that is moved goes with it. It does so when this or a UV is read, so read one of them before
-	 * its `data` or `region`.
+	 * A texture cut from one that is moved goes with it.
 	 */
 	public var placementRevision(get, never):Int;
 	/** Content scale factor applied when converting native pixels to logical units. */
@@ -86,9 +85,13 @@ class Texture
 	@:allow(gx)
 	private var __movable:Bool = false;
 	private var ownsData:Bool;
+	/** Its data and region, which are those of before where what it was cut from has been moved since. */
+	private var ownData:TextureData;
+	private var ownRegion:Rectangle;
 	private var placements:Int = 0;
 	/** What it was cut from, if that may be moved, and where that was when this was last put beside it. */
 	private var origin:Texture;
+	private var originMoves:Int = 0;
 	private var originPlacement:Int = 0;
 	private var originRotated:Bool = false;
 	private var originX:Float = 0.0;
@@ -108,13 +111,13 @@ class Texture
 	public function new(data:TextureData, ?region:Rectangle, ?frame:Rectangle, ownsData:Bool = true, rotated:Bool = false, flipX:Bool = false,
 			flipY:Bool = false)
 	{
-		this.data = data;
+		ownData = data;
 		this.ownsData = ownsData;
 		this.rotated = rotated;
 		this.flipX = flipX;
 		this.flipY = flipY;
 		var resolvedScale = resolveScale(data);
-		this.region = region != null ? region : new Rectangle(0, 0, data.width / resolvedScale, data.height / resolvedScale);
+		ownRegion = region != null ? region : new Rectangle(0, 0, data.width / resolvedScale, data.height / resolvedScale);
 		this.frame = frame != null ? frame.clone() : null;
 	}
 
@@ -378,7 +381,6 @@ class Texture
 			flipY:Bool = false):Texture
 	{
 		if (texture == null) return null;
-		texture.__settle();
 		var source = texture.region;
 		var resolvedRegion = region != null
 			? new Rectangle(texture.flipX ? source.right - region.right : source.x + region.x,
@@ -408,18 +410,23 @@ class Texture
 	@:allow(gx.textures)
 	private function __retarget(data:TextureData, region:Rectangle, rotated:Bool = false):Void
 	{
-		this.data = data;
-		this.region = region;
+		ownData = data;
+		ownRegion = region;
 		this.rotated = rotated;
 		ownsData = false;
 		placements = ++__moves;
 	}
 
-	/** Has `data` and `region` be where the texture is now. */
-	@:allow(gx.textures)
-	private inline function __settle():Void
+	private inline function get_data():TextureData
 	{
 		if (origin != null) followOrigin();
+		return ownData;
+	}
+
+	private inline function get_region():Rectangle
+	{
+		if (origin != null) followOrigin();
+		return ownRegion;
 	}
 
 	private function get_placementRevision():Int
@@ -442,6 +449,7 @@ class Texture
 		__movable = true;
 		origin = texture;
 		originPlacement = texture.placementRevision;
+		originMoves = __moves;
 		originRotated = texture.rotated;
 		originX = texture.region.x;
 		originY = texture.region.y;
@@ -450,8 +458,10 @@ class Texture
 	/** Where its origin has been moved, this goes to the same part of it. */
 	private function followOrigin():Void
 	{
-		var placement = origin.placementRevision;
-		if (placement == originPlacement || origin.region == null || region == null) return;
+		if (originMoves == __moves) return;
+		originMoves = __moves;
+		var placement = origin.placementRevision, place = origin.region;
+		if (placement == originPlacement || place == null || ownRegion == null) return;
 		if (origin.rotated != originRotated)
 		{
 			// It is laid out another way there, so this stays with the storage it has
@@ -459,10 +469,10 @@ class Texture
 			return;
 		}
 		originPlacement = placement;
-		data = origin.data;
-		region = new Rectangle(region.x + origin.region.x - originX, region.y + origin.region.y - originY, region.width, region.height);
-		originX = origin.region.x;
-		originY = origin.region.y;
+		ownData = origin.data;
+		ownRegion = new Rectangle(ownRegion.x + place.x - originX, ownRegion.y + place.y - originY, ownRegion.width, ownRegion.height);
+		originX = place.x;
+		originY = place.y;
 		placements = placement;
 	}
 
@@ -474,14 +484,14 @@ class Texture
 		if (disposed) return;
 
 		disposed = true;
-		if (ownsData && data != null)
+		if (ownsData && ownData != null)
 		{
-			data.__dispose();
+			ownData.__dispose();
 		}
 
-		data = null;
+		ownData = null;
 		frame = null;
-		region = null;
+		ownRegion = null;
 		origin = null;
 	}
 
@@ -494,7 +504,6 @@ class Texture
 	 */
 	public function toBitmapData(includeFrame:Bool = false):BitmapData
 	{
-		__settle();
 		return BitmapData.fromTexture(this, includeFrame);
 	}
 
@@ -654,15 +663,13 @@ class Texture
 
 	private function edgeU(far:Bool):Float
 	{
-		__settle();
-		var scaleFactor = resolveScale(data);
+		var data = this.data, region = ownRegion, scaleFactor = resolveScale(data);
 		return (far ? region.x * scaleFactor + region.width * scaleFactor : region.x * scaleFactor) / data.width;
 	}
 
 	private function edgeV(far:Bool):Float
 	{
-		__settle();
-		var scaleFactor = resolveScale(data);
+		var data = this.data, region = ownRegion, scaleFactor = resolveScale(data);
 		var v = (far ? region.y * scaleFactor + region.height * scaleFactor : region.y * scaleFactor) / data.height;
 		return data.isStoredBottomUp() ? 1.0 - v : v;
 	}

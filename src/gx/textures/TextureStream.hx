@@ -1089,8 +1089,8 @@ class TextureStream extends EventDispatcher
 		if (target == null || source == null) return;
 		@:privateAccess
 		{
-			target.data = source.data;
-			target.region = source.region != null ? source.region.clone() : null;
+			target.ownData = source.data;
+			target.ownRegion = source.region != null ? source.region.clone() : null;
 			target.frame = source.frame != null ? source.frame.clone() : null;
 			target.rotated = source.rotated;
 			target.flipX = source.flipX;

@@ -254,7 +254,6 @@ class TextureTree extends EventDispatcher
 		ensureAllowsManagedPages();
 		validateUniqueEntryId(id);
 		if (texture == null) throw new ArgumentError("TextureTree.addTexture requires a Texture.");
-		texture.__settle();
 		if (!isCompatibleScale(texture))
 		{
 			throw new ArgumentError("TextureTree managed texture `" + id + "` has scale " + texture.scale + " but the book requires " + options.scale + ".");

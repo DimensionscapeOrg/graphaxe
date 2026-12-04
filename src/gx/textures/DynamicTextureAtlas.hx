@@ -155,7 +155,6 @@ class DynamicTextureAtlas extends TextureAtlas
 		ensureActive();
 		requireUniqueName(name);
 		if (texture == null) throw new ArgumentError("DynamicTextureAtlas.addTexture requires a Texture.");
-		texture.__settle();
 		if (Math.abs(texture.scale - options.scale) > 0.00001)
 		{
 			throw new ArgumentError("DynamicTextureAtlas texture scale " + texture.scale + " does not match atlas scale " + options.scale + ".");

@@ -1,5 +1,6 @@
 package cases.textures;
 
+import gx.display.BitmapData;
 import gx.math.Rectangle;
 import gx.textures.DynamicTextureAtlas;
 import gx.textures.DynamicTextureAtlasBuildMode;
@@ -54,6 +55,33 @@ class TextureTreeTidyTest extends Test {
 		Assert.equals(6, events.filter(e -> e == ENTRY_MOVED).length);
 		Assert.equals(2, events.filter(e -> e == PAGE_REMOVED).length);
 		Assert.equals(8, events.length);
+	}
+
+	/** Whatever is read of a cut texture first is of where it is now. */
+	public function testACutTextureIsWhereItsOwnIs():Void {
+		for (read in 0...4) {
+			var tree = filled(12), whole = tree.getTexture("p10"), cut = Texture.fromTexture(Texture.fromTexture(whole, new Rectangle(2, 2, 12, 12)), new Rectangle(2, 1, 8, 9));
+			var bytes = PictureFixture.numbered(16, 16, null, 10);
+			for (i in 0...12) if (i % 3 != 1) tree.evict("p" + i);
+			var data = cut.data;
+			tidy(tree);
+			Assert.isTrue(whole.data != data);
+			switch read {
+				case 0: Assert.isTrue(whole.data == cut.data);
+				case 1: Assert.equals(whole.region.x + 4, cut.region.x);
+				case 2: Assert.equals(whole.placementRevision, cut.placementRevision);
+				case _:
+					var seen = BitmapData.fromTexture(cut), wrong = 0;
+					for (y in 0...9) for (x in 0...8) {
+						var color = bytes.get(x + 4, y + 3);
+						if (seen.getPixel(x, y) != ((color & 0xFF) << 16 | (color & 0xFF00) | (color >> 16 & 0xFF))) wrong++;
+					}
+					Assert.equals(0, wrong);
+					seen.dispose();
+			}
+			Assert.equals(whole.region.y + 3, cut.region.y);
+			Assert.isTrue(whole.data == cut.data);
+		}
 	}
 
 	/** The room there is is what decides, not how it lies: as few pages as there can be, or nearly. */
