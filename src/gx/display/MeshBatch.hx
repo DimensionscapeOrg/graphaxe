@@ -542,11 +542,10 @@ class MeshBatch extends Mesh
 	}
 
 	/** Has what was added with a texture that was moved since be drawn from where it is now. One integer compare when none was. */
-	@:allow(gx.rendering.Painter)
 	@:allow(gx.display.Mesh)
 	private inline function __followTextures():Void
 	{
-		if (activeTextureRuns > 0 && Texture.__moves != seenTextureMoves) followTextures();
+		if (Texture.__moves != seenTextureMoves) followTextures();
 	}
 
 	private function followTextures():Void

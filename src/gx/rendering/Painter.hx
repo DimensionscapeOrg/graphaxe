@@ -791,11 +791,10 @@ class Painter
 		object.__copyConcatenatedMatrix(parentTransform, world);
 		var worldAlpha = parentAlpha * object.alpha;
 		var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
-		if (meshBatch != null) meshBatch.__followTextures();
+		if (meshBatch != null) prepareMeshBatch(meshBatch);
 		if (canUseStandaloneMeshBatchFastPath(meshBatch))
 		{
 			if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
-			meshBatch.__prepareStandaloneDraw();
 			finishStandaloneMeshBarrier(context);
 			var drawn = context.getDrawCallCount();
 			context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
@@ -816,6 +815,13 @@ class Painter
 		}
 
 		return true;
+	}
+
+	/** Before it is chosen how the batch is drawn: with its textures where they are now, it can have another number of packets. */
+	private inline function prepareMeshBatch(meshBatch:MeshBatch):Void
+	{
+		meshBatch.__syncTexturePlacement();
+		if (!meshBatch.batchable) meshBatch.__prepareStandaloneDraw();
 	}
 
 	private inline function canUseStandaloneMeshBatchFastPath(meshBatch:MeshBatch, ?projection:Projection3D):Bool
@@ -1681,11 +1687,10 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
-			if (meshBatch != null) meshBatch.__followTextures();
+			if (meshBatch != null) prepareMeshBatch(meshBatch);
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, projection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
-				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
 				var drawn = context.getDrawCallCount();
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);
@@ -1829,11 +1834,10 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
-			if (meshBatch != null) meshBatch.__followTextures();
+			if (meshBatch != null) prepareMeshBatch(meshBatch);
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, activeProjection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
-				meshBatch.__prepareStandaloneDraw();
 				finishStandaloneMeshBarrier(context);
 				var drawn = context.getDrawCallCount();
 				context.drawStandaloneMeshBatch(meshBatch, world, worldAlpha);

@@ -158,7 +158,7 @@ class ParticleBatch extends MeshBatch
 	{
 		geometryDirty = false;
 		updateQuads();
-		syncVariantPlacement();
+		if (variantPlacement() != seenVariantPlacement) rebuildVariantLayouts();
 		var count = quads.count;
 		if (count == 0)
 		{
@@ -394,15 +394,13 @@ class ParticleBatch extends MeshBatch
 		return sum;
 	}
 
-	private inline function syncVariantPlacement():Void
+	/** Variants that were moved can be on other pages, or on more or fewer than before, so how they are drawn is settled again. */
+	override private function followTextures():Void
 	{
-		if (variantPlacement() != seenVariantPlacement) rebuildVariantLayouts();
-	}
-
-	/** The meshes hold UVs from before the primary texture moved. */
-	override private function __onTexturePlacementChanged():Void
-	{
-		geometryDirty = true;
+		seenTextureMoves = Texture.__moves;
+		if (variantPlacement() == seenVariantPlacement) return;
+		rebuildVariantLayouts();
+		if (numParticles > 0) refreshGeometry();
 	}
 
 	@:allow(gx.rendering.BatchProcessor)
@@ -468,7 +466,6 @@ class ParticleBatch extends MeshBatch
 		if (!_boundsDirty) return _boundsCache;
 		_boundsDirty = false;
 		updateQuads();
-		syncVariantPlacement();
 		if (quads.count == 0) return _boundsCache.setTo(0.0, 0.0, 0.0, 0.0);
 
 		var left = Math.POSITIVE_INFINITY, top = Math.POSITIVE_INFINITY, right = Math.NEGATIVE_INFINITY, bottom = Math.NEGATIVE_INFINITY;
@@ -501,7 +498,6 @@ class ParticleBatch extends MeshBatch
 		if (target == null || transform == null || numParticles == 0) return 0;
 
 		updateQuads();
-		syncVariantPlacement();
 		var count = quads.count;
 		var layouts = variantLayouts;
 		var xs = quads.x, ys = quads.y, rotations = quads.rotation, scaleXs = quads.scaleX, scaleYs = quads.scaleY;

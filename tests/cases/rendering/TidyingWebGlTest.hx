@@ -11,9 +11,13 @@ import gx.display.TileMap;
 import gx.display.TileMapRenderMode;
 import gx.math.Matrix;
 import gx.math.Rectangle;
+import gx.particles.ParticleBatch;
 import gx.rendering.Material;
 import gx.rendering.Painter;
 import gx.runtime.Viewport;
+import gx.text.BitmapFont;
+import gx.text.TextField;
+import gx.text.TextFormat;
 import gx.textures.DynamicTextureAtlasBuildMode;
 import gx.textures.Texture;
 import gx.textures.TextureTree;
@@ -66,7 +70,7 @@ class TidyingWebGlTest extends Test {
 
 	public function testNothingLooksDifferent():Void {
 		if (!drawable()) return;
-		var moved = 0, kinds = ["image", "cut", "section", "batch", "batches", "quads", "range", "tiles", "direct tiles", "tree tiles", "all"];
+		var moved = 0, kinds = ["image", "cut", "section", "batch", "batches", "quads", "range", "tiles", "direct tiles", "tree tiles", "one by itself", "particles", "words", "all"];
 		for (round in 0...kinds.length * 4) {
 			seed = round * 7919 + 1;
 			var kind = kinds[round % kinds.length], layers = Std.int(round / kinds.length) % 3;
@@ -84,10 +88,11 @@ class TidyingWebGlTest extends Test {
 			Assert.isTrue(before == PictureFixture.drawn(painter, context, scene, SIZE, SIZE), 'With $kind and arrays of $layers, the last frame differs');
 			Assert.equals(GL.NO_ERROR, GL.getError());
 			scene.dispose();
+			while (fonts.length > 0) TextField.unregisterBitmapFont(fonts.pop());
 			tree.dispose();
 			tree = null;
 		}
-		Assert.isTrue(moved > 30, 'Pages went in $moved rounds');
+		Assert.isTrue(moved > 40, 'Pages went in $moved rounds');
 	}
 
 	/** A frame like the last one is drawn from what was kept of it: not when what is in it has moved. */
@@ -223,6 +228,48 @@ class TidyingWebGlTest extends Test {
 		first.dispose();
 	}
 
+	/** A batch that is added to while some of what it is drawn with has been moved and the rest hasn't. */
+	public function testAddedToBetweenTwoMoves():Void {
+		if (!drawable()) return;
+		for (cut in [false, true]) for (quads in [false, true]) {
+			tree = plant(0);
+			// Nine to a page
+			for (i in 0...12) add("p" + i, i + 1);
+			var ids = ["p9", "p10", "p11"], pictures = [for (id in ids) cut ? Texture.fromTexture(tree.getTexture(id), new Rectangle(4, 4, 8, 8)) : tree.getTexture(id)];
+			var put = (batch:MeshBatch, picture:Texture, x:Float) -> {
+				if (quads) {
+					var material = new Material();
+					material.texture = picture;
+					batch.addTexturedQuad(material, x, 0);
+				} else batch.addMesh(new Image(picture), new Matrix(1, 0, 0, 1, x, 0));
+			};
+			for (i in [3, 5, 7]) tree.evict("p" + i);
+			var batches = [for (picture in pictures) {
+				var batch = new MeshBatch();
+				put(batch, picture, 0);
+				batch;
+			}];
+			var hasMoved = (i:Int) -> tree.getTexture(ids[i]).placementRevision > 0, moved = -1, still = -1;
+			while (moved < 0 && tree.tidy(1000, 600)) for (i in 0...3) if (hasMoved(i)) moved = i;
+			for (i in 0...3) if (!hasMoved(i)) still = i;
+			Assert.isTrue(moved >= 0 && still >= 0);
+			put(batches[moved], pictures[still], 20);
+			var scene = new Sprite(), apart = new Sprite();
+			scene.addChild(batches[moved]);
+			apart.addChild(new Image(pictures[moved]));
+			apart.addChild(new Image(pictures[still])).x = 20;
+			var expected = PictureFixture.drawn(painter, context, apart, SIZE, SIZE);
+			Assert.isTrue(expected == PictureFixture.drawn(painter, context, scene, SIZE, SIZE), 'cut $cut, quads $quads');
+			while (tree.tidy(1000, 600)) {}
+			Assert.isTrue(expected == PictureFixture.drawn(painter, context, scene, SIZE, SIZE), 'cut $cut, quads $quads, at the end');
+			scene.dispose();
+			apart.dispose();
+			tree.dispose();
+			tree = null;
+		}
+	}
+
+	var fonts:Array<String> = [];
 	var used:Array<String>;
 
 	/** Four of a kind of thing that draws a texture, or of all there are, each with pictures from any page. */
@@ -256,6 +303,14 @@ class TidyingWebGlTest extends Test {
 			add("tiles", () -> tiles(SHARED, false));
 			add("direct tiles", () -> tiles(DIRECT, false));
 			add("tree tiles", () -> tiles(SHARED, true));
+			add("one by itself", () -> {
+				var batch = new MeshBatch(), image = new Image(below(2) == 0 ? any() : Texture.fromTexture(any(), new Rectangle(3, 2, 9, 10)));
+				batch.addMesh(image);
+				batch.batchable = false;
+				batch;
+			});
+			add("particles", particles);
+			add("words", words);
 		}
 		return scene;
 	}
@@ -269,6 +324,37 @@ class TidyingWebGlTest extends Test {
 			image.dispose();
 		}
 		return batch;
+	}
+
+	/** Of one to three pictures, which one move can put on several pages. */
+	function particles():ParticleBatch {
+		var pictures = [for (_ in 0...1 + below(3)) below(3) > 0 ? any() : Texture.fromTexture(any(), new Rectangle(3, 2, 9, 10))];
+		var particles = new ParticleBatch(pictures[0], 6), quads = particles.quads;
+		for (i in 1...pictures.length) particles.addTextureVariant(pictures[i]);
+		particles.drawMode = below(2) == 0 ? AUTO : BATCHED;
+		particles.batchable = below(3) > 0;
+		for (i in 0...6) {
+			quads.x[i] = 8 + i * 4;
+			quads.y[i] = 8 + (i % 3) * 6;
+			quads.rotation[i] = 0;
+			quads.scaleX[i] = quads.scaleY[i] = 1;
+			quads.red[i] = quads.green[i] = quads.blue[i] = quads.alpha[i] = 1;
+			quads.frame[i] = i % pictures.length;
+		}
+		quads.count = 6;
+		particles.setParticlesChanged();
+		return particles;
+	}
+
+	/** In letters that are on one of the pictures. */
+	function words():TextField {
+		var letters = [for (i in 0...3) '<char id="${97 + i}" x="${1 + i * 5}" y="2" width="4" height="8" xoffset="0" yoffset="0" xadvance="5"/>'].join("");
+		var name = "tidied letters " + fonts.length;
+		TextField.registerBitmapFont(new BitmapFont(any(), '<font><info face="$name" size="8"/><common lineHeight="8" base="8"/><chars count="3">$letters</chars></font>'), name);
+		fonts.push(name);
+		var field = new TextField(40, 16, "abcab", new TextFormat(name, 8, 0xFFFFFF));
+		field.batchable = below(2) == 0;
+		return field;
 	}
 
 	function quads():MeshBatch {
