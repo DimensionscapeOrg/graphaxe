@@ -1149,7 +1149,7 @@ class FleetConduitDemo extends BaseShowcaseDemo
 	{
 		var destX = Std.int((familyWidth(family) - asset.width) * 0.5);
 		var destY = Std.int((familyHeight(family) - asset.height) * 0.5);
-		return Texture.fromTopLeftPageRegion(pageTexture, new Rectangle(destX, destY, asset.width, asset.height));
+		return Texture.fromTexture(pageTexture, new Rectangle(destX, destY, asset.width, asset.height));
 	}
 
 	private function registerAtlasCategory(target:Map<String, Texture>, ownedAtlases:Array<DynamicTextureAtlas>, assets:Array<SceneTextureAsset>, pageWidth:Int,
