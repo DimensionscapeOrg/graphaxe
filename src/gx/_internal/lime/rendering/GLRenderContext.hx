@@ -9933,8 +9933,9 @@ void main() {
 		if (isUniformLocationValid(samplerLocation)) GL.uniform1i(samplerLocation, 0);
 		if (isUniformLocationValid(texturedLocation)) GL.uniform1f(texturedLocation, 1.0);
 		if (isUniformLocationValid(viewSizeLocation)) GL.uniform2f(viewSizeLocation, currentViewportWidth, currentViewportHeight);
-		setMainMaskMode(false);
-		restoreStencilState(stencilReference);
+		setMainMaskMode(currentMaskDrawMode);
+		// Between two draws of a mask's shape the stencil stays as it is, to take the rest of the shape
+		if (!currentMaskDrawMode) restoreStencilState(stencilReference);
 		activeVertexBuffer = null;
 		activeSelectorBuffer = null;
 		activeSecondarySelectorBuffer = null;
