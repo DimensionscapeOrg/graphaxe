@@ -108,15 +108,6 @@ private typedef VulkanTextureCopyRegion = {
 	var offset:Int;
 }
 
-private typedef SplitArrayBatch =
-{
-	var vertices:Float32Array;
-	var vertexCount:Int;
-	var indices:UInt16Array;
-	var indexCount:Int;
-	var layerSelectors:Float32Array;
-}
-
 private typedef VulkanGeometryBytes =
 {
 	var vertexBytes:Bytes;
@@ -1316,7 +1307,7 @@ class VulkanRenderContext implements RenderContext
 		if (resolvedTextureInfo.mode == TextureBatchMode.MULTI_ARRAY_SAMPLER)
 		{
 			markRetainedCaptureUnsupported();
-			drawMultiArraySamplerMeshBatchFallback(vertices, vertexCount, indices, indexCount, resolvedBlendMode, resolvedTextureInfo, quadCount, samplerState,
+			drawMultiArraySamplerMeshBatch(vertices, vertexCount, indices, indexCount, resolvedBlendMode, resolvedTextureInfo, quadCount, samplerState,
 				material, useCanonicalQuadIndices);
 			return;
 		}
@@ -1428,35 +1419,92 @@ class VulkanRenderContext implements RenderContext
 		}
 	}
 
-	private function drawMultiArraySamplerMeshBatchFallback(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
-			textureInfo:BatchTextureInfo, quadCount:Int, ?samplerState:SamplerState, ?material:Material, useCanonicalQuadIndices:Bool = false):Void
+	/** Draws what reads several arrays: a draw for each stretch of triangles that reads the same one, so what overlaps stays in its order. **/
+	private function drawMultiArraySamplerMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
+			textureInfo:BatchTextureInfo, quadCount:Int, samplerState:SamplerState, material:Material, useCanonicalQuadIndices:Bool, ?sdf:SDFMaterial,
+			materialScale:Float = 1.0):Void
 	{
-		var families = textureInfo != null ? textureInfo.arrayFamilies : null;
-		if (families == null || families.length == 0)
+		var families = textureInfo.arrayFamilies, slotCount = families != null ? families.length : 0;
+		if (slotCount == 0)
 		{
 			recordUnsupportedDraw("drawMeshBatch", RenderBatchKind.MESH_BATCH, null, blendMode, material, samplerState, quadCount > 0 ? quadCount : 1, null,
-				"Vulkan multi-array fallback received no texture-array families.");
+				"Vulkan multi-array batch received no texture-array families.");
 			return;
 		}
-		for (familySlot in 0...families.length)
-		{
-			drawSplitTextureArrayMeshBatch(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, familySlot,
-				textureInfo.samplerAt(familySlot, samplerState), material,
-				useCanonicalQuadIndices);
-		}
-	}
 
-	private function drawSplitTextureArrayMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
-			textureInfo:BatchTextureInfo, familySlot:Int, ?samplerState:SamplerState, ?material:Material, useCanonicalQuadIndices:Bool = false):Void
-	{
-		var families = textureInfo != null ? textureInfo.arrayFamilies : null;
-		if (families == null || familySlot < 0 || familySlot >= families.length) return;
-		var family = families[familySlot];
-		var split = splitMultiArrayBatch(vertices, vertexCount, useCanonicalQuadIndices ? createCanonicalQuadIndexArray(indexCount) : indices, indexCount, textureInfo,
-			familySlot);
-		if (split == null || split.indexCount <= 0) return;
-		drawTextureArrayMeshBatch(split.vertices, split.vertexCount, split.indices, split.indexCount, blendMode,
-			BatchTextureInfo.textureArray(family, split.layerSelectors, split.vertexCount), Std.int(split.indexCount / 6), samplerState, material);
+		var slotAt = (index:Int) -> resolveMultiSamplerSelector(textureInfo.selectorData, textureInfo.selectorCount,
+			useCanonicalQuadIndices ? Std.int(index / 6) * 4 : indices[index], slotCount);
+		var runSlots:Array<Int> = [], runStarts:Array<Int> = [], from = 0;
+		while (from + 3 <= indexCount)
+		{
+			var slot = slotAt(from);
+			if (runSlots.length == 0 || runSlots[runSlots.length - 1] != slot)
+			{
+				runSlots.push(slot);
+				runStarts.push(from);
+			}
+			from += 3;
+		}
+		runStarts.push(from);
+
+		// Every array is ready before the first draw: getting one ready can end the pass that is drawn in
+		var resources:Array<VulkanTextureArrayResource> = [for (_ in 0...slotCount) null], maxLayers = 1, drawable = false;
+		for (slot in 0...slotCount)
+		{
+			if (runSlots.indexOf(slot) < 0) continue;
+			var family = families[slot], reason = textureArrayUnsupportedReason(family);
+			if (reason == null)
+			{
+				resources[slot] = prepareTextureArrayFamilyResource(family);
+				if (resources[slot] == null) reason = lastTexturePrepareFailure;
+			}
+			if (reason != null)
+			{
+				recordUnsupportedDraw("drawMeshBatch", RenderBatchKind.MESH_BATCH, null, blendMode, material, samplerState, 1, null, reason);
+				continue;
+			}
+			drawable = true;
+			if (family.layerCount > maxLayers) maxLayers = family.layerCount;
+		}
+		if (!drawable) return;
+
+		var pipeline = sdf != null ? getSdfTextureArrayPipeline(blendMode) : getTextureArrayPipeline(blendMode);
+		uploadTextureArrayMeshBatchGeometry(vertices, vertexCount, indices, indexCount, textureInfo.secondarySelectorData, textureInfo.secondarySelectorCount,
+			maxLayers, useCanonicalQuadIndices);
+		var sets:Array<VKDescriptorSet> = [for (slot in 0...slotCount)
+		{
+			var resource = resources[slot], sampler = textureInfo.samplerAt(slot, samplerState);
+			if (resource == null) null;
+			else
+			{
+				var set = sdf != null ? acquireSdfTextureArrayDescriptorSet(resource, resolveSdfSamplerState(sampler, sdf), sdf, materialScale, families[slot])
+					: acquireTextureArrayDescriptorSet(resource, sampler != null ? sampler : (material != null ? material.samplerState : new SamplerState()));
+				if (set == null) throw new RenderError("Graphaxe Vulkan failed allocating a multi-array mesh batch descriptor set.");
+				set;
+			}
+		}];
+
+		var recorded = renderCommandBuffer.bindPipeline(pipeline)
+			&& renderCommandBuffer.bindVertexBuffer(batchVertexBuffer, 0, Int64.ofInt(batchVertexOffsetBytes))
+			&& renderCommandBuffer.bindIndexBuffer(batchIndexBuffer, Int64.ofInt(batchIndexOffsetBytes));
+		for (run in 0...runSlots.length)
+		{
+			var set = sets[runSlots[run]], count = runStarts[run + 1] - runStarts[run];
+			if (set == null) continue;
+			recorded = recorded
+				&& renderCommandBuffer.bindDescriptorSet(sdf != null ? sdfTextureArrayPipelineLayout : textureArrayPipelineLayout, set)
+				&& (sdf != null || pushTextureArrayConstants(families[runSlots[run]]))
+				&& renderCommandBuffer.drawIndexed(count, 1, runStarts[run]);
+			if (!recorded) throw new RenderError("Graphaxe Vulkan failed recording multi-array mesh batch commands: " + VK.getLastError());
+			drawCallCount++;
+			renderedQuadCount += Std.int(count / 6);
+			if (profilingEnabled)
+			{
+				frameMetrics.meshBatchDrawCalls++;
+				frameMetrics.arrayTextureBatchDrawCalls++;
+				frameMetrics.textureBindCount++;
+			}
+		}
 	}
 
 	private function drawMultiSamplerMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
@@ -1720,7 +1768,7 @@ class VulkanRenderContext implements RenderContext
 		}
 		if (textureInfo != null && textureInfo.mode == TextureBatchMode.MULTI_ARRAY_SAMPLER)
 		{
-			drawSdfMultiArraySamplerMeshBatchFallback(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, quadCount, material, samplerState,
+			drawMultiArraySamplerMeshBatch(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, quadCount, samplerState, material, false, material,
 				materialScale);
 			return;
 		}
@@ -1820,36 +1868,6 @@ class VulkanRenderContext implements RenderContext
 			frameMetrics.arrayTextureBatchDrawCalls++;
 			frameMetrics.textureBindCount++;
 		}
-	}
-
-	private function drawSdfMultiArraySamplerMeshBatchFallback(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int,
-			blendMode:BlendMode, textureInfo:BatchTextureInfo, quadCount:Int, material:SDFMaterial, ?samplerState:SamplerState, materialScale:Float = 1.0):Void
-	{
-		var families = textureInfo != null ? textureInfo.arrayFamilies : null;
-		if (families == null || families.length == 0)
-		{
-			recordUnsupportedDraw("drawMeshBatch", RenderBatchKind.MESH_BATCH, material != null ? material.texture : null, blendMode, material, samplerState,
-				quadCount > 0 ? quadCount : 1, null, "Vulkan SDF multi-array fallback received no texture-array families.");
-			return;
-		}
-		for (familySlot in 0...families.length)
-		{
-			drawSplitSdfTextureArrayMeshBatch(vertices, vertexCount, indices, indexCount, blendMode, textureInfo, familySlot, material, samplerState,
-				materialScale);
-		}
-	}
-
-	private function drawSplitSdfTextureArrayMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
-			textureInfo:BatchTextureInfo, familySlot:Int, material:SDFMaterial, ?samplerState:SamplerState, materialScale:Float = 1.0):Void
-	{
-		var families = textureInfo != null ? textureInfo.arrayFamilies : null;
-		if (families == null || familySlot < 0 || familySlot >= families.length) return;
-		var family = families[familySlot];
-		var split = splitMultiArrayBatch(vertices, vertexCount, indices, indexCount, textureInfo, familySlot);
-		if (split == null || split.indexCount <= 0) return;
-		drawSdfTextureArrayMeshBatch(split.vertices, split.vertexCount, split.indices, split.indexCount, blendMode,
-			BatchTextureInfo.textureArray(family, split.layerSelectors, split.vertexCount), Std.int(split.indexCount / 6), material, samplerState,
-			materialScale);
 	}
 
 	private function drawSdfMultiSamplerMeshBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int, blendMode:BlendMode,
@@ -8712,24 +8730,6 @@ class VulkanRenderContext implements RenderContext
 		}
 	}
 
-	private static function createCanonicalQuadIndexArray(indexCount:Int):UInt16Array
-	{
-		var indices = new UInt16Array(indexCount);
-		var quadCount = Std.int(indexCount / 6);
-		for (quadIndex in 0...quadCount)
-		{
-			var vertexOffset = quadIndex * 4;
-			var indexOffset = quadIndex * 6;
-			indices[indexOffset] = vertexOffset;
-			indices[indexOffset + 1] = vertexOffset + 1;
-			indices[indexOffset + 2] = vertexOffset + 2;
-			indices[indexOffset + 3] = vertexOffset;
-			indices[indexOffset + 4] = vertexOffset + 2;
-			indices[indexOffset + 5] = vertexOffset + 3;
-		}
-		return indices;
-	}
-
 	private static function createParticleUnitVertexBytes():Bytes
 	{
 		var vertices = Bytes.alloc(PARTICLE_UNIT_VERTEX_BUFFER_BYTES);
@@ -8857,73 +8857,6 @@ class VulkanRenderContext implements RenderContext
 		{
 			targetVertices[targetOffset + component] = sourceVertices[sourceOffset + component];
 		}
-		vertexMap[sourceVertexID] = nextVertexID;
-		return nextVertexID;
-	}
-
-	private function splitMultiArrayBatch(vertices:Float32Array, vertexCount:Int, indices:UInt16Array, indexCount:Int,
-			textureInfo:BatchTextureInfo, familySlot:Int):SplitArrayBatch
-	{
-		var families = textureInfo != null ? textureInfo.arrayFamilies : null;
-		if (families == null || familySlot < 0 || familySlot >= families.length) return null;
-		var family = families[familySlot];
-		if (family == null) return null;
-
-		var vertexMap:Array<Int> = [for (_ in 0...vertexCount) -1];
-		var splitVertices = new Float32Array(vertexCount * VertexData.ELEMENTS_PER_VERTEX);
-		var splitIndices = new UInt16Array(indexCount);
-		var splitLayerSelectors = new Float32Array(vertexCount);
-		var splitVertexCount = 0;
-		var splitIndexCount = 0;
-		var triangleCount = Std.int(indexCount / 3);
-		for (triangle in 0...triangleCount)
-		{
-			var base = triangle * 3;
-			var i0 = indices[base];
-			var i1 = indices[base + 1];
-			var i2 = indices[base + 2];
-			if (resolveMultiSamplerSelector(textureInfo.selectorData, textureInfo.selectorCount, i0, families.length) != familySlot
-				|| resolveMultiSamplerSelector(textureInfo.selectorData, textureInfo.selectorCount, i1, families.length) != familySlot
-				|| resolveMultiSamplerSelector(textureInfo.selectorData, textureInfo.selectorCount, i2, families.length) != familySlot)
-			{
-				continue;
-			}
-
-			var m0 = remapSplitArrayVertex(vertices, splitVertices, vertexMap, i0, splitVertexCount, textureInfo.secondarySelectorData,
-				textureInfo.secondarySelectorCount, splitLayerSelectors, family.layerCount);
-			if (m0 == splitVertexCount) splitVertexCount++;
-			splitIndices[splitIndexCount++] = m0;
-			var m1 = remapSplitArrayVertex(vertices, splitVertices, vertexMap, i1, splitVertexCount, textureInfo.secondarySelectorData,
-				textureInfo.secondarySelectorCount, splitLayerSelectors, family.layerCount);
-			if (m1 == splitVertexCount) splitVertexCount++;
-			splitIndices[splitIndexCount++] = m1;
-			var m2 = remapSplitArrayVertex(vertices, splitVertices, vertexMap, i2, splitVertexCount, textureInfo.secondarySelectorData,
-				textureInfo.secondarySelectorCount, splitLayerSelectors, family.layerCount);
-			if (m2 == splitVertexCount) splitVertexCount++;
-			splitIndices[splitIndexCount++] = m2;
-		}
-
-		return {
-			vertices: splitVertices,
-			vertexCount: splitVertexCount,
-			indices: splitIndices,
-			indexCount: splitIndexCount,
-			layerSelectors: splitLayerSelectors
-		};
-	}
-
-	private static function remapSplitArrayVertex(sourceVertices:Float32Array, targetVertices:Float32Array, vertexMap:Array<Int>, sourceVertexID:Int,
-			nextVertexID:Int, layerSelectors:Float32Array, layerSelectorCount:Int, targetLayerSelectors:Float32Array, layerCount:Int):Int
-	{
-		var existing = sourceVertexID >= 0 && sourceVertexID < vertexMap.length ? vertexMap[sourceVertexID] : -1;
-		if (existing >= 0) return existing;
-		var sourceOffset = sourceVertexID * VertexData.ELEMENTS_PER_VERTEX;
-		var targetOffset = nextVertexID * VertexData.ELEMENTS_PER_VERTEX;
-		for (component in 0...VertexData.ELEMENTS_PER_VERTEX)
-		{
-			targetVertices[targetOffset + component] = sourceVertices[sourceOffset + component];
-		}
-		targetLayerSelectors[nextVertexID] = resolveTextureArrayLayerSelector(layerSelectors, layerSelectorCount, sourceVertexID, layerCount);
 		vertexMap[sourceVertexID] = nextVertexID;
 		return nextVertexID;
 	}
