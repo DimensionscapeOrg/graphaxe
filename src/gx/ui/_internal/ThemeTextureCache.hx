@@ -16,6 +16,7 @@ import gx.textures.DynamicTextureAtlasOptions;
 import gx.textures.TextureBatchMode;
 import gx.textures.Texture;
 import gx.textures.TextureSmoothing;
+import gx.textures._internal.ShelfAtlasPacker;
 import gx.ui.IControlSkin;
 import gx.ui.Theme;
 import gx.ui.ThemeSkinSource;
@@ -286,29 +287,35 @@ class ThemeTextureCache
 		return options;
 	}
 
+	/** How high a page has to be for its own packer to find room for all of them, in this order. */
 	private function measurePackedHeight(captures:Array<ThemeTextureCapture>, atlasWidth:Int, padding:Int):Int
 	{
-		var nextX = 0;
-		var nextY = 0;
-		var rowHeight = 0;
-
+		var tallest = 1, enough = 0;
 		for (capture in captures)
 		{
-			var totalWidth = capture.width + padding * 2;
-			var totalHeight = capture.height + padding * 2;
-			if (nextX > 0 && nextX + totalWidth > atlasWidth)
-			{
-				nextX = 0;
-				nextY += rowHeight;
-				rowHeight = 0;
-			}
-
-			nextX += totalWidth;
-			if (totalHeight > rowHeight) rowHeight = totalHeight;
+			var height = capture.height + padding * 2;
+			if (height > tallest) tallest = height;
+			enough += height;
 		}
 
-		var height = nextY + rowHeight;
-		return height > 0 ? height : 1;
+		// As far down as they go with room to spare. Where the page ends there they can lie another way, and now and then need more
+		var height = pack(captures, new ShelfAtlasPacker(atlasWidth, enough), padding);
+		if (height < 1) return tallest;
+		while (height < enough && pack(captures, new ShelfAtlasPacker(atlasWidth, height), padding) < 1) height += tallest;
+		return height;
+	}
+
+	/** @return How far down the page they go, or `0` where there is no room for one of them. */
+	private static function pack(captures:Array<ThemeTextureCapture>, packer:ShelfAtlasPacker, padding:Int):Int
+	{
+		var bottom = 0;
+		for (capture in captures)
+		{
+			var place = packer.reserve(capture.width, capture.height, padding);
+			if (place == null) return 0;
+			if (place.bottom + padding > bottom) bottom = Std.int(place.bottom) + padding;
+		}
+		return bottom;
 	}
 
 	private function validateUniqueNames(sources:Array<ThemeSkinSource>):Void
