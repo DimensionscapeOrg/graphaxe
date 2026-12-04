@@ -413,7 +413,7 @@ class MeshBatch extends Mesh
 		}
 	}
 
-	/** Brings the vertex data up to date before the painter draws this batch as is, outside the batcher. */
+	/** Brings the vertex data up to date before the painter draws from it. */
 	@:allow(gx.rendering.Painter)
 	private function __prepareStandaloneDraw():Void {}
 

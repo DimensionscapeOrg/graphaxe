@@ -818,10 +818,11 @@ class Painter
 	}
 
 	/** Before it is chosen how the batch is drawn: with its textures where they are now, it can have another number of packets. */
-	private inline function prepareMeshBatch(meshBatch:MeshBatch):Void
+	private inline function prepareMeshBatch(meshBatch:MeshBatch, ?projection:Projection3D):Void
 	{
 		meshBatch.__syncTexturePlacement();
-		if (!meshBatch.batchable) meshBatch.__prepareStandaloneDraw();
+		// Neither is drawn as instances
+		if (!meshBatch.batchable || projection != null) meshBatch.__prepareStandaloneDraw();
 	}
 
 	private inline function canUseStandaloneMeshBatchFastPath(meshBatch:MeshBatch, ?projection:Projection3D):Bool
@@ -1687,7 +1688,7 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
-			if (meshBatch != null) prepareMeshBatch(meshBatch);
+			if (meshBatch != null) prepareMeshBatch(meshBatch, projection);
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, projection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);
@@ -1834,7 +1835,7 @@ class Painter
 		if (mesh != null)
 		{
 			var meshBatch:MeshBatch = mesh._meshKind == Mesh.KIND_BATCH ? cast mesh : null;
-			if (meshBatch != null) prepareMeshBatch(meshBatch);
+			if (meshBatch != null) prepareMeshBatch(meshBatch, activeProjection);
 			if (canUseStandaloneMeshBatchFastPath(meshBatch, activeProjection))
 			{
 				if (textureUsageObserver != null) textureUsageObserver.observeTexture(meshBatch.material.texture);

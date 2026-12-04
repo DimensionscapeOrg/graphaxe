@@ -486,7 +486,7 @@ class ParticleBatch extends MeshBatch
 		return _boundsCache.setTo(left, top, right - left, bottom - top);
 	}
 
-	/** A non-batchable batch is drawn from its CPU geometry as is. */
+	/** Instances have none until something else asks for it. */
 	override private function __prepareStandaloneDraw():Void
 	{
 		__ensureCpuGeometry();
