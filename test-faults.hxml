@@ -1,0 +1,20 @@
+# Known faults, each shown by a test that fails until it is mended. Not part of test.hxml. As test-runtime.hxml otherwise.
+-cp src
+-cp tests
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D html5
+# What Lime's tools define for a web build. Without `tools`, Lime's `Assets` finds nothing.
+-D tools
+-D web
+-D lime-webgl
+-D lime-canvas
+-D lime-dom
+-D lime-howlerjs
+# What plays sounds on the web
+--macro support.HowlerScript.include()
+-main FaultTestMain
+-js bin/test/fault-tests.js
+--cmd node tests/run-browser.js bin/test/fault-tests.js
