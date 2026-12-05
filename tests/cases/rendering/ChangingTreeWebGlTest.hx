@@ -2,15 +2,23 @@ package cases.rendering;
 
 import gx.display.BlendMode;
 import gx.display.CacheMode;
+import gx.display.Canvas;
 import gx.display.DisplayObject;
 import gx.display.Image;
+import gx.display.MeshBatch;
 import gx.display.Quad;
 import gx.display.Sprite;
+import gx.display.TileMap;
+import gx.display.TileMapRenderMode;
 import gx.events.Event;
 import gx.filters.ColorMatrixFilter;
 import gx.math.Rectangle;
+import gx.text.BitmapFont;
+import gx.text.TextField;
+import gx.text.TextFormat;
 import gx.textures.Texture;
 import gx.textures.TextureArrayFamily;
+import gx.textures.Tileset;
 import support.GlRig;
 import support.Lot;
 import support.PageAudit;
@@ -34,6 +42,10 @@ class ChangingTreeWebGlTest extends Test {
 	var blends:Array<BlendMode>;
 	/** Colors alone, seldom with a mask, and nothing else: only such a frame is kept whole and shown again. **/
 	var plain:Bool;
+	/** With tile maps, text, mesh batches, canvases and things turned in space as well. **/
+	var rich:Bool;
+	/** A canvas that is changed just before a frame is drawn isn't painted in time: `CanvasFaults`. **/
+	var canvases:Bool;
 	/** The tree that is changed, as it should be. **/
 	var top:Like;
 	var named:Int;
@@ -89,6 +101,7 @@ class ChangingTreeWebGlTest extends Test {
 	}
 
 	function walks(seed:Int, when:(change:Void->Void) -> Void):Void {
+		canvases = seed != 3;
 		for (api in ["webgl2", "webgl"]) {
 			rig = GlRig.open(0, api, SIZE);
 			if (rig == null) {
@@ -98,7 +111,7 @@ class ChangingTreeWebGlTest extends Test {
 			pictures = [for (i in 0...5) PictureFixture.numbered(i < 3 ? 7 + i * 2 : 13, i < 3 ? 12 - i : 9, i == 1 ? new Rectangle(2, 2, 4, 6) : null, i + 1).texture()];
 			var family = new TextureArrayFamily("changing");
 			for (i in 3...5) family.addTexture(pictures[i]);
-			for (round in 0...12) if (!walk(seed * 100 + round, when, '$api, walk ${seed * 100 + round}')) break;
+			for (round in 0...18) if (!walk(seed * 100 + round, when, '$api, walk ${seed * 100 + round}')) break;
 			Assert.equals(0, rig.error());
 			family.dispose();
 			for (picture in pictures) picture.dispose();
@@ -111,6 +124,7 @@ class ChangingTreeWebGlTest extends Test {
 		named = 0;
 		blends = seed % 4 == 0 ? BLENDS : [BlendMode.NORMAL];
 		plain = seed % 2 == 1;
+		rich = !plain && seed % 3 != 0;
 		var stage = rig.runtime.stage, holder = new Sprite(), right = true;
 		stage.addChild(holder);
 		top = {kind: GROUP, name: named++, x: 0.0, kids: []};
@@ -172,24 +186,24 @@ class ChangingTreeWebGlTest extends Test {
 	// -- What is done to it
 
 	/** How many of the changes in `look` there are. **/
-	static inline final LOOKS = 14;
+	static inline final LOOKS = 15;
 
 	function change():Void {
 		var nodes = all(top), groups = groups(), one = lot.pick(nodes);
-		switch (lot.below(24)) {
-			case 14 | 15 | 16: if (nodes.length < 30) add(new_(), lot.pick(groups));
-			case 17:
+		switch (lot.below(LOOKS + 10) - LOOKS) {
+			case 0 | 1 | 2: if (nodes.length < 30) add(new_(), lot.pick(groups));
+			case 3:
 				if (one == top || nodes.length < 6) return;
 				about.push('n${one.name} goes');
 				take(one);
 				if (lot.chance(2)) one.live.dispose() else later(one);
-			case 18 | 19:
+			case 4 | 5:
 				var into = lot.pick(groups);
 				if (one == top || all(one).contains(into)) return;
 				about.push('n${one.name} to n${into.name}');
 				take(one, false);
 				add(one, into);
-			case 20 | 21:
+			case 6 | 7:
 				var kids = one.kids;
 				if (kids == null || kids.length < 2) return;
 				var from = lot.below(kids.length), to = lot.below(kids.length), sprite:Sprite = cast one.live, moved = kids[from];
@@ -203,12 +217,12 @@ class ChangingTreeWebGlTest extends Test {
 					kids[to] = moved;
 					sprite.swapChildrenAt(from, to);
 				}
-			case 22 | 23:
+			case 8 | 9:
 				one = lot.pick(groups);
 				about.push('n${one.name} sorted');
 				one.kids.sort((a, b) -> a.name - b.name);
 				cast(one.live, Sprite).sortChildren((a, b) -> Std.parseInt(a.name.substr(1)) - Std.parseInt(b.name.substr(1)));
-			case what: look(one, what);
+			case what: look(one, what + LOOKS);
 		}
 	}
 
@@ -237,8 +251,23 @@ class ChangingTreeWebGlTest extends Test {
 			case 6: live.blendMode = one.blend = lot.pick(blends);
 			case 7:
 				if (one.kids != null) return;
-				cast(live, Quad).color = one.color = lot.below(0x1000000);
-				if (one.kind == PICTURE) cast(live, Image).texture = pictures[one.picture = lot.below(pictures.length)];
+				inside(one);
+				switch (one.kind) {
+					case COLOR: cast(live, Quad).color = one.color;
+					case PICTURE:
+						cast(live, Image).color = one.color;
+						cast(live, Image).texture = pictures[one.picture];
+					case TILES:
+						var layer = cast(live, TileMap).getLayerAt(0);
+						for (i in 0...one.parts.length) layer.setTile(i % 4, i >> 2, one.parts[i]);
+					case WORDS:
+						cast(live, TextField).text = words(one);
+						cast(live, TextField).format.color = one.color;
+					case BATCH:
+						cast(live, MeshBatch).clear();
+						fill(cast live, one);
+					default: draw(cast live, one);
+				}
 			case 8:
 				one.clip = one.clip == null || lot.chance(2) ? [lot.below(10) - 3, lot.below(10) - 3, 1 + lot.below(30), 1 + lot.below(30)] : null;
 				if (one.clip == null) live.clipRect = null
@@ -267,6 +296,9 @@ class ChangingTreeWebGlTest extends Test {
 					one.rotation = lot.pick([0, 0.4]);
 					live.setTransformState(one.x, one.y, one.rotation, one.alpha);
 				}
+			case 14:
+				if (one.kids == null || !rich) return;
+				sprite.rotationX = one.leaning = lot.pick([0, 0, 0.5, -1]);
 			default:
 				one.x = place();
 				one.y = place();
@@ -307,13 +339,41 @@ class ChangingTreeWebGlTest extends Test {
 	// -- What it should be
 
 	function new_():Like {
-		var kind = plain ? lot.pick([GROUP, COLOR, COLOR]) : lot.pick([GROUP, GROUP, COLOR, COLOR, PICTURE, PICTURE, PICTURE]), made:Like = {kind: kind, name: named++, x: place(), y: place(), blend: lot.pick(blends)};
+		var kind = plain ? lot.pick([GROUP, COLOR, COLOR]) : rich ? lot.pick([GROUP, GROUP, GROUP, COLOR, PICTURE, PICTURE, TILES, WORDS, BATCH, canvases ? CANVAS : COLOR]) : lot.pick([GROUP, GROUP, COLOR, COLOR, PICTURE, PICTURE, PICTURE]), made:Like = {kind: kind, name: named++, x: place(), y: place(), blend: lot.pick(blends)};
 		if (kind == GROUP) made.kids = [];
-		made.color = lot.below(0x1000000);
-		made.picture = lot.below(pictures.length);
+		inside(made);
 		made.width = 1 + lot.below(25);
 		made.height = 1 + lot.below(25);
 		return made;
+	}
+
+	/** What it is made of, by lot. **/
+	function inside(one:Like):Void {
+		one.color = lot.below(0x1000000);
+		one.picture = lot.below(pictures.length);
+		one.parts = [for (_ in 0...12) lot.below(4) - 1];
+	}
+
+	/** Some of a few letters. **/
+	static function words(one:Like):String return [for (part in one.parts.slice(0, 5)) part < 0 ? " " : "AbC".charAt(part)].join("");
+
+	/** Four plain quads at most. **/
+	static function fill(batch:MeshBatch, one:Like):Void {
+		for (i in 0...4) if (one.parts[i] >= 0) {
+			var part = new Quad(5 + one.parts[i], 4 + i, one.color ^ (i * 0x304050));
+			part.x = i * 4;
+			part.y = one.parts[i + 4] * 5;
+			// An empty batch takes the blend of the first that is added
+			part.blendMode = batch.blendMode;
+			batch.addMesh(part);
+			part.dispose();
+		}
+	}
+
+	static function draw(canvas:Canvas, one:Like):Void {
+		canvas.graphics.clear();
+		canvas.graphics.beginFill(one.color).drawRect(one.parts[0] * 3, one.parts[1] * 3, 9, 7).endFill();
+		if (one.parts[2] > 0) canvas.graphics.beginFill(one.color ^ 0x808080).drawRect(5, one.parts[3] * 4, 6, 12).endFill();
 	}
 
 	function place():Int return lot.below(40) - 6;
@@ -333,12 +393,29 @@ class ChangingTreeWebGlTest extends Test {
 			case GROUP:
 				var sprite = new Sprite();
 				for (kid in one.kids) sprite.addChild(make(kid, keep));
+				if (one.leaning != null) sprite.rotationX = one.leaning;
 				if (one.cached == true) sprite.cacheMode = CacheMode.SOURCE;
 				if (one.filtered == true) sprite.filter = filter();
 				if (one.mask != null) sprite.mask = sprite.getChildAt(one.kids.indexOf(one.mask));
 				sprite;
 			case COLOR: new Quad(one.width, one.height, one.color);
 			case PICTURE: new Image(pictures[one.picture], one.color);
+			case TILES:
+				var map = new TileMap(6, 5, 2, 2), set = new Tileset();
+				map.renderMode = one.name % 2 == 0 ? TileMapRenderMode.SHARED : TileMapRenderMode.DIRECT;
+				for (id in 0...3) set.addTile(id, pictures[id + 2]);
+				var layer = map.addLayer("ground", set);
+				for (i in 0...one.parts.length) layer.setTile(i % 4, i >> 2, one.parts[i]);
+				map;
+			case WORDS: new TextField(40, 12, words(one), new TextFormat(BitmapFont.MINI, BitmapFont.NATIVE_SIZE, one.color));
+			case BATCH:
+				var batch = new MeshBatch();
+				fill(batch, one);
+				batch;
+			case CANVAS:
+				var canvas = new Canvas();
+				draw(canvas, one);
+				canvas;
 		}
 		made.name = "n" + one.name;
 		made.x = one.x;
@@ -359,6 +436,10 @@ private enum Kind {
 	GROUP;
 	COLOR;
 	PICTURE;
+	TILES;
+	WORDS;
+	BATCH;
+	CANVAS;
 }
 
 private typedef Like = {
@@ -374,6 +455,9 @@ private typedef Like = {
 	var ?blend:BlendMode;
 	var ?color:Int;
 	var ?picture:Int;
+	/** Tiles, letters or parts, none where it is below 0. **/
+	var ?parts:Array<Int>;
+	var ?leaning:Float;
 	var ?width:Int;
 	var ?height:Int;
 	var ?clip:Array<Int>;
