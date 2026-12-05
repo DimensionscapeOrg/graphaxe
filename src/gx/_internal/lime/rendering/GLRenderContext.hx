@@ -213,6 +213,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 	private var windowFramebuffer:GLFramebuffer;
 	private var windowFramebufferKnown:Bool = false;
 	private var currentMaskDrawMode:Bool = false;
+	/** While a mask's shape is drawn, what becomes of the stencil where it is: `GL.INCR`, `GL.DECR`, or `GL.REPLACE` for a mask by itself. */
+	private var maskShapeOp:Int = GL.INCR;
 	/** What the main program's `u_maskMode` is, which a program keeps while others are in use. */
 	private var mainMaskMode:Bool = false;
 	private var currentRenderTargetHandle:RenderTargetHandle;
@@ -2293,6 +2295,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		setScissorState(previousScissorEnabled, previousScissorX, previousScissorY, previousScissorWidth, previousScissorHeight);
 		restoreStencilState(previousStencilReference);
 		setColorMask(previousColorMaskR, previousColorMaskG, previousColorMaskB, previousColorMaskA);
+		if (currentMaskDrawMode) takeMaskShape(maskShapeOp);
 		if (previousBlendEnabled) GL.enable(GL.BLEND); else GL.disable(GL.BLEND);
 		if (failed)
 		{
@@ -2697,13 +2700,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			clearStencilBuffer();
 		}
 
-		GL.enable(GL.STENCIL_TEST);
-		setMainMaskMode(true);
-		GL.stencilMask(0xFF);
-		setColorMask(false, false, false, false);
-		GL.stencilFunc(GL.EQUAL, stencilReference, 0xFF);
-		GL.stencilOp(GL.KEEP, GL.KEEP, GL.INCR);
-		stencilRestoreStateDirty = true;
+		takeMaskShape(GL.INCR);
 	}
 
 	public function beginIsolatedMask():Void
@@ -2712,13 +2709,21 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		if (captureRetainedFrame) captureRetainedSupported = false;
 
 		clearStencilBufferActiveScissor();
+		stencilReference = 0;
+		takeMaskShape(GL.REPLACE);
+	}
+
+	/** What is drawn from here on is the shape of a mask: it isn't seen, and goes into the stencil. */
+	private function takeMaskShape(op:Int):Void
+	{
+		maskShapeOp = op;
 		GL.enable(GL.STENCIL_TEST);
 		setMainMaskMode(true);
 		GL.stencilMask(0xFF);
 		setColorMask(false, false, false, false);
-		GL.stencilFunc(GL.ALWAYS, 1, 0xFF);
-		GL.stencilOp(GL.KEEP, GL.KEEP, GL.REPLACE);
-		stencilReference = 0;
+		if (op == GL.REPLACE) GL.stencilFunc(GL.ALWAYS, 1, 0xFF);
+		else GL.stencilFunc(GL.EQUAL, stencilReference, 0xFF);
+		GL.stencilOp(GL.KEEP, GL.KEEP, op);
 		stencilRestoreStateDirty = true;
 	}
 
@@ -2751,12 +2756,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		ensureInitialized();
 		if (stencilReference <= 0) return;
 
-		setColorMask(false, false, false, false);
-		setMainMaskMode(true);
-		GL.stencilMask(0xFF);
-		GL.stencilFunc(GL.EQUAL, stencilReference, 0xFF);
-		GL.stencilOp(GL.KEEP, GL.KEEP, GL.DECR);
-		stencilRestoreStateDirty = true;
+		takeMaskShape(GL.DECR);
 	}
 
 	public function canUseIsolatedMaskFastPath():Bool
@@ -2895,7 +2895,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		bindTexture0(cast textureHandle.native, textureHandle.isRenderTarget, textureHandle.glTarget);
 		applySamplerState(textureHandle, activeTexture, samplerState);
 		if (isUniformLocationValid(texturePmaLocation)) GL.uniform1f(texturePmaLocation, activeTexture.data.premultipliedAlpha ? 1.0 : 0.0);
-		setMainMaskMode(false);
+		setMainMaskMode(currentMaskDrawMode);
 		uploadVertexData(vertices, 4, VertexDataFormat.STANDARD.stride);
 		configureAttributes();
 		uploadIndexData(filteredQuadIndices, 6);
@@ -4361,6 +4361,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		setColorMask(true, true, true, true);
 		restoreStencilState(previous.stencilReference);
 		setMainMaskMode(previous.maskDrawMode);
+		// Something in a mask's shape was drawn into a texture first. The rest of the shape is still to come
+		if (previous.maskDrawMode) takeMaskShape(previous.maskShapeOp);
 		collectRetiredRenderTargets();
 	}
 
@@ -4407,6 +4409,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		frameStateStack.push(new FrameState(
 			currentFramebuffer,
 			currentMaskDrawMode,
+			maskShapeOp,
 			currentRenderTargetHandle,
 			currentScissorEnabled,
 			currentScissorHeight,
