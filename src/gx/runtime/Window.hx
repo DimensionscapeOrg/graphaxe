@@ -16,6 +16,7 @@ import lime.ui.Joystick;
 import lime.ui.JoystickHatPosition;
 import lime.ui.MouseButton;
 import lime.ui.MouseWheelMode;
+import lime.ui.TextInputType;
 import lime.ui.Touch;
 import lime.ui.Window as LimeWindow;
 import lime.ui.WindowAttributes;
@@ -648,6 +649,18 @@ class Window extends EventDispatcher
 		if (nativeWindow == null) return;
 		var limeRect = rect != null ? new lime.math.Rectangle(rect.x, rect.y, rect.width, rect.height) : null;
 		nativeWindow.setTextInputRect(limeRect);
+	}
+
+	/**
+	 * Tells the keyboard on the screen what kind of text is typed into the window, so that it offers no words for a
+	 * password, nor learns it. A field that displays as a password asks for it while it takes text input.
+	 *
+	 * @param type Kind of text. Set it before text input begins, as the keyboard then opens for it.
+	 */
+	public function setTextInputType(type:TextInputType):Void
+	{
+		if (nativeWindow == null) return;
+		nativeWindow.textInputType = type;
 	}
 
 	/**

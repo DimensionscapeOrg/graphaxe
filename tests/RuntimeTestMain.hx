@@ -39,6 +39,7 @@ class RuntimeTestMain
 		runner.addCase(new cases.text.TextExtensionValueObjectTest());
 		runner.addCase(new cases.text.TextFieldSizingTest());
 		runner.addCase(new cases.text.TextIncrementalTest());
+		runner.addCase(new cases.text.TextInputTypeTest());
 		runner.addCase(new cases.text.TextModelValueObjectTest());
 		runner.addCase(new cases.text.TextPresentationTest());
 		runner.addCase(new cases.text.TextQuadEmissionTest());

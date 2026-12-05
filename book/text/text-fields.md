@@ -45,6 +45,9 @@ Useful properties include:
 - `maxChars`
 - `restrict`
 
+While a field that displays as a password is typed in, a phone's keyboard is told that it is one, and
+offers no words for it and learns none.
+
 ### Format changes and recomposition
 
 `TextFormat.copyFrom(...)` compares all format fields before applying a change. Assigning an

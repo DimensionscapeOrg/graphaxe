@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           git init -q "$RUNNER_TEMP/lime"
-          git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime 012eaffa623b3230d39776a1ac7bd97bf2664e61
+          git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime 76328ca15c6bf0f59e8272590e8622d4a05b430f
           git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
           haxelib dev lime "$RUNNER_TEMP/lime"
           haxelib --always install native-desktop 1.2.2 --quiet

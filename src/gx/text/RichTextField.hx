@@ -1813,8 +1813,9 @@ class RichTextField extends TextField {
 		}
 
 		__textInputOwner = this;
-		// before input begins: Android shows its keyboard clear of the rectangle it had by then
+		// before input begins: Android shows its keyboard clear of the rectangle it had by then, and for the kind of text
 		__syncTextInputRect();
+		__syncTextInputType();
 		_textEngine.enableInput(stage);
 		__syncTextInputRect();
 	}
@@ -1827,6 +1828,9 @@ class RichTextField extends TextField {
 		__textInputOwner = null;
 		if (stage != null) {
 			_textEngine.disableInput(stage);
+			#if lime
+			if (stage.window != null) stage.window.setTextInputType(TEXT);
+			#end
 		}
 		__setSoftKeyboardActive(false);
 	}
@@ -1904,6 +1908,17 @@ class RichTextField extends TextField {
 		}
 		#end
 		stage.window.setTextInputRect(inputRect);
+		#end
+	}
+
+	/** Tells the keyboard on the screen what is typed here: it offers no words for a password, nor learns it. */
+	private inline function __syncTextInputType():Void {
+		#if lime
+		if (__textInputOwner != this || stage == null || stage.window == null) {
+			return;
+		}
+
+		stage.window.setTextInputType(_displayAsPassword ? PASSWORD : TEXT);
 		#end
 	}
 
@@ -3229,6 +3244,7 @@ class RichTextField extends TextField {
 		if (_displayAsPassword != value) {
 			_displayAsPassword = value;
 			_tilemapTextRenderer.setPasswordMask(_displayAsPassword, _passwordChar);
+			__syncTextInputType();
 			__syncDrawnLineWidth();
 			_textEngine.caretDirty = true;
 			_textVisualDirty = true;
