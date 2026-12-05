@@ -1,0 +1,93 @@
+name: Mutation Tests
+
+# Changes the changed files a little at a time and asks the runtime tests whether they notice. It takes long and tells
+# where tests are missing, so it runs when it is asked for, or when a pull request is given the label "mutation".
+on:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Files or patterns under src, separated by spaces. Left out, those the last commit changed.
+        required: false
+  pull_request:
+    types: [labeled, synchronize]
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation-tests:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mutation')
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Choose the files
+        id: files
+        shell: bash
+        env:
+          ASKED: ${{ inputs.files }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$ASKED"
+          if [ -z "$files" ]; then
+            files=$(git diff --name-only --diff-filter=AM "${BASE:-HEAD~1}...HEAD" -- 'src/gx/**.hx' | tr '\n' ' ')
+          fi
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "Changing: ${files:-nothing}"
+
+      - name: Set up Haxe
+        if: steps.files.outputs.files != ''
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.7
+
+      - name: Set up Node
+        if: steps.files.outputs.files != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # As in unit-tests.yml
+      - name: Install test dependencies
+        if: steps.files.outputs.files != ''
+        shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/lime"
+          git -C "$RUNNER_TEMP/lime" fetch -q --depth 1 https://github.com/openfl/lime 012eaffa623b3230d39776a1ac7bd97bf2664e61
+          git -C "$RUNNER_TEMP/lime" checkout -q FETCH_HEAD
+          haxelib dev lime "$RUNNER_TEMP/lime"
+          haxelib --always install native-desktop 1.2.2 --quiet
+          haxelib --always install native-ipc 1.0.0 --quiet
+          haxelib --always install StageWebView 1.1.2 --quiet
+          haxelib --always install wsproto 1.2.0 --quiet
+          haxelib --always install emitter 2.0.0 --quiet
+          haxelib --always install utest 1.13.2 --quiet
+          haxelib --always install hxmutate 0.9.2 --quiet
+
+      - name: Run mutation tests
+        if: steps.files.outputs.files != ''
+        shell: bash
+        env:
+          FILES: ${{ steps.files.outputs.files }}
+        run: |
+          patterns=()
+          for file in $FILES; do patterns+=(--mutate "$file"); done
+          haxelib run hxmutate "${patterns[@]}" --shard ${{ matrix.part }}/4
+          grep -h "" reports/survivors*.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Keep the report
+        if: always() && steps.files.outputs.files != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-${{ matrix.part }}
+          path: reports/

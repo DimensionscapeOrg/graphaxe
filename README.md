@@ -94,6 +94,9 @@ powershell -ExecutionPolicy Bypass -File .\tools\run-smoke-tests.ps1
 
 The smoke workflow lives in [.github/workflows/smoke-tests.yml](./.github/workflows/smoke-tests.yml).
 
+How the tests of textures, batching and drawing work, native runs with a real graphics driver, comparing two checkouts and
+mutation testing are described in [docs/testing/graphics-tests.md](./docs/testing/graphics-tests.md).
+
 The public API backlog for follow-up test coverage lives in [docs/testing/public-api-test-todo.md](./docs/testing/public-api-test-todo.md).
 
 Scaffold a new project:

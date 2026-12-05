@@ -1,0 +1,11 @@
+{
+  "hxml": "bin/mutation/runtime.hxml",
+  "page": "bin/mutation/index.html",
+  "prepare": ["node", "tests/mutation/prepare.js"],
+  "mutate": ["src/gx/textures/TextureTree.hx"],
+  "mutator": { "includedMutations": ["ArithmeticOperator"] },
+  "testSelection": "method",
+  "dryRunTimeoutMinutes": 20,
+  "concurrency": 4,
+  "reportDir": "reports"
+}
