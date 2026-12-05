@@ -9,10 +9,11 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const { pathToFileURL } = require("url");
 
-const TIMEOUT_MS = 180000;
+// For a busy PC: the tests take about a minute by themselves
+const TIMEOUT_MS = 600000;
 
 function findBrowser() {
 	const candidates = [process.env.CHROME_PATH];
@@ -46,9 +47,10 @@ function consoleText(args) {
 function runPage(webSocketUrl, pageUrl) {
 	return new Promise((resolve) => {
 		const socket = new WebSocket(webSocketUrl);
-		let nextId = 0;
+		let nextId = 0, finished = false, said = false;
 		const send = (method, params = {}) => socket.send(JSON.stringify({ id: ++nextId, method, params }));
 		const finish = (code) => {
+			finished = true;
 			clearTimeout(timer);
 			socket.close();
 			resolve(code);
@@ -67,14 +69,18 @@ function runPage(webSocketUrl, pageUrl) {
 			if (message.method === "Runtime.consoleAPICalled") {
 				const text = consoleText(message.params.args);
 				console.log(text);
+				said = true;
 				const result = /results: .*\(success: (true|false)\)/.exec(text);
 				if (result) finish(result[1] === "true" ? 0 : 1);
 			} else if (message.method === "Runtime.exceptionThrown") {
 				const details = message.params.exceptionDetails;
 				console.error("Uncaught: " + ((details.exception && details.exception.description) || details.text));
+				// Before a word was said the tests never began, and nothing more will come
+				if (!said) finish(1);
 			}
 		});
 		socket.addEventListener("error", () => {
+			if (finished) return;
 			console.error("Lost the DevTools connection.");
 			finish(1);
 		});
@@ -83,7 +89,7 @@ function runPage(webSocketUrl, pageUrl) {
 
 async function main() {
 	const script = path.resolve(process.argv[2] || "bin/test/runtime-tests.js");
-	const page = path.join(path.dirname(script), "runtime-tests.html");
+	const page = script.replace(/\.js$/, "") + ".html";
 	fs.writeFileSync(page, `<!doctype html>\n<meta charset="utf-8">\n<title>Graphaxe runtime tests</title>\n<script src="${path.basename(script)}"></script>\n`);
 
 	const browser = findBrowser();
@@ -96,6 +102,8 @@ async function main() {
 	const child = spawn(browser, [
 		"--headless=new",
 		"--disable-gpu",
+		// Past 16 the browser takes one from another test, which looks like a lost graphics card
+		"--max-active-webgl-contexts=128",
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--remote-debugging-port=0",
@@ -115,15 +123,28 @@ async function main() {
 	} catch (error) {
 		console.error(error.message);
 	} finally {
-		child.kill();
+		await endBrowser(child, profile);
 	}
-	// The browser can hold its profile for a moment after exiting.
-	setTimeout(() => {
-		try {
-			fs.rmSync(profile, { recursive: true, force: true });
-		} catch (_) {}
-		process.exit(code);
-	}, 500);
+	process.exit(code);
 }
 
-main();
+// Ends the browser and deletes its profile, which its other processes hold for some moments longer.
+async function endBrowser(child, profile) {
+	const gone = child.exitCode !== null ? null : new Promise((resolve) => child.once("exit", resolve));
+	// On Windows `kill` ends the first of its processes alone, and the others keep the profile open
+	if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+	else child.kill();
+	await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 5000))]);
+	for (let tries = 0; tries < 40; tries++) {
+		try {
+			fs.rmSync(profile, { recursive: true, force: true });
+			return;
+		} catch (_) {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+		}
+	}
+	console.error("The browser still holds its profile, which stays behind: " + profile);
+}
+
+module.exports = { findBrowser, waitForFile, endBrowser };
+if (require.main === module) main();
