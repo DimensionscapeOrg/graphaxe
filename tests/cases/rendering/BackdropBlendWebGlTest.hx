@@ -33,7 +33,7 @@ class BackdropBlendWebGlTest extends Test {
 			add(group, 8, 8, 8, 8, 0x808080, BlendMode.DIFFERENCE);
 			add(group, 32, 32, 8, 8, 0x808080, BlendMode.DIFFERENCE);
 			group.blendMode = BlendMode.DIFFERENCE;
-			var wrong = PageAudit.unlike(onScreen ? rig.drawScreen() : rig.drawStaged(scene, 48, 48), hand.picture, 2);
+			var wrong = PageAudit.unlike(onScreen && GlRig.READS_SCREEN ? rig.drawScreen() : rig.drawStaged(scene, 48, 48), hand.picture, 2);
 			Assert.isNull(wrong, '$api, ${onScreen ? "on the screen" : "in a texture"}: $wrong');
 			scene.dispose();
 			rig.dispose();

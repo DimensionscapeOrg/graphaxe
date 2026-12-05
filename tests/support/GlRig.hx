@@ -15,12 +15,18 @@ import lime.graphics.opengl.GL;
 @:access(lime.graphics.opengl.GL)
 @:access(gx.runtime.GraphaxeRuntime)
 class GlRig {
+	/** Those that are open, the last of them last. **/
+	static final OPEN:Array<GlRig> = [];
+
 	public final context:RigContext;
 	public final painter:Painter = new Painter();
 	/** For what asks a runtime what the device can do, such as `ADVANCED` trees. **/
 	public final runtime:GraphaxeRuntime;
 	/** Whether what is sent to the card is counted here. Elsewhere those numbers are -1, and 0 in `meter`. **/
 	public static inline final COUNTS = #if (js && html5) true #else false #end;
+
+	/** Whether what is on the screen can be read back, for `drawScreen`: not with Vulkan. **/
+	public static inline final READS_SCREEN = #if vulkan false #else true #end;
 
 	public final meter:GlMeter;
 	#if (js && html5)
@@ -54,7 +60,11 @@ class GlRig {
 		context = new RigContext(slots);
 		runtimeBefore = GraphaxeRuntime.current;
 		runtime = new GraphaxeRuntime(new GraphaxeConfig(size, height), () -> new Sprite(), context);
+		OPEN.push(this);
 	}
+
+	/** Disposes what a test that threw left open: a window can have one Vulkan renderer at a time, and in a browser the next would draw with it. **/
+	public static function closeLeft():Void while (OPEN.length > 0) OPEN[OPEN.length - 1].dispose();
 
 	/** Draws `node` once and gives back what is seen. The counts are of the drawing alone. **/
 	public function draw(node:DisplayObject, width:Int, height:Int, background:Int = 0):PictureFixture {
@@ -89,6 +99,7 @@ class GlRig {
 
 	/** What a person sees: the runtime draws its stage as it does each frame, moved by `host`, and the picture is read from the screen. **/
 	public function drawScreen(?host:Matrix):PictureFixture {
+		if (!READS_SCREEN) throw "What is on the screen can't be read back with Vulkan.";
 		meter.reset();
 		staged = runtime.render(host);
 		var width = runtime.stage.stageWidth, height = runtime.stage.stageHeight, bytes = new lime.utils.UInt8Array(width * height * 4), picture = new PictureFixture(width, height);
@@ -179,6 +190,7 @@ class GlRig {
 	public function error():Int return #if vulkan 0 #else GL.getError() #end;
 
 	public function dispose():Void {
+		if (!OPEN.remove(this)) return;
 		runtime.dispose();
 		context.dispose();
 		GraphaxeRuntime.__setCurrentRuntime(runtimeBefore);

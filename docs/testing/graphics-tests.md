@@ -14,12 +14,15 @@ number, and memory that is given back. Where something lies on a page isn't pinn
 | Faults that are known and not mended yet; it fails while there are any | `haxe test-faults.hxml` |
 | With the PC's own OpenGL driver, as a program | `haxelib run lime test tests/native/graphics hl`, or `windows -Dcheckout=<full path of this checkout>` for C++ |
 | The same with Vulkan | `haxelib run lime test tests/native/graphics hl -Dvulkan` |
+| Every sample, compiled against this checkout | `node tests/samples.js` |
 | Two checkouts compared | `node tests/bench/compare.js <old checkout> <new checkout>` |
 | Mutations of a file | `haxelib run hxmutate --mutate src/gx/textures/TextureBook.hx --incremental` |
 
 The browser tests draw with WebGL 2 and with WebGL 1, in software. The window of the native program is hidden. It needs Lime
 8.4 with its native library built. With `TESTS=TileMap` in the environment it runs only tests with that in their names, and
-with `-Dfaults` those in `tests/faults`. Natively the bytes that are sent aren't counted and a lost graphics card isn't tried.
+with `-Dfaults` those in `tests/faults`. What is known to fail on Vulkan is listed in `tests/support/VulkanKnown.hx`: it is run,
+but only another failure makes the run fail, and one that passes again is named. With Vulkan
+the screen can't be read back, so what needs that is left out, `ChangingTreeWebGlTest` among it. Natively the bytes that are sent aren't counted and a lost graphics card isn't tried.
 
 ## How they are made
 

@@ -48,6 +48,8 @@ class RuntimeTestMain
 		runner.addCases(cases.textures);
 		runner.addCases(cases.ui);
 		runner.addCases(cases.utils);
+		// Else what follows a test that threw would be drawn by its renderer
+		runner.onTestComplete.add(_ -> support.GlRig.closeLeft());
 		// The report goes to the console; run-browser.js prints it and takes the exit code from its "(success: ...)" line.
 		new PrintReport(runner);
 		runner.run();

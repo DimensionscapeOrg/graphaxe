@@ -198,7 +198,7 @@ class PainterWaysWebGlTest extends Test {
 
 	/** What is drawn as finely as the screen, over a stage that isn't, is where it would be and as sharp. */
 	public function testNativeResolution():Void {
-		if (none()) return;
+		if (none(true)) return;
 		stage.addChild(quad(0, 0, SIZE, SIZE, 0x208040));
 		var holder = new Sprite(), first = both(quad(3, 5, 7, 9, 0xFFFFFF), quad(12, 7, 1, 13, 0xFF0000)), second = quad(21, 23, 9, 3, 0x0000FF), third = quad(31, 1, 5, 5, 0xFFFF00);
 		stage.addChild(holder);
@@ -279,7 +279,7 @@ class PainterWaysWebGlTest extends Test {
 
 	/** A frame like the last can be shown again without looking through the stage, but not when it isn't like it. */
 	public function testAFrameLikeTheLast():Void {
-		if (none()) return;
+		if (none(true)) return;
 		var one = quad(5, 7, 11, 13, 0xFF8000);
 		stage.addChild(one);
 		stage.addChild(new Image(red));
@@ -296,7 +296,7 @@ class PainterWaysWebGlTest extends Test {
 
 	/** Who watches textures is asked before every frame, and hears of what is drawn, or that the last is shown again. */
 	public function testAWatcherIsTold():Void {
-		if (none()) return;
+		if (none(true)) return;
 		var ear = new Ear(), painter = @:privateAccess rig.runtime.painter, mesh = new MeshBatch(), into = new RenderTexture(rig.runtime, 16, 12, true, true, 1);
 		Assert.isNull(painter.textureUsageObserver);
 		painter.textureUsageObserver = ear;
@@ -351,9 +351,10 @@ class PainterWaysWebGlTest extends Test {
 
 	// -- What the tests are made with
 
-	function none():Bool {
-		if (rig == null) Assert.pass();
-		return rig == null;
+	function none(screen:Bool = false):Bool {
+		var none = rig == null || screen && !GlRig.READS_SCREEN;
+		if (none) Assert.pass();
+		return none;
 	}
 
 	function see():PictureFixture return rig.drawStaged(stage, SIZE, SIZE, BACK);
