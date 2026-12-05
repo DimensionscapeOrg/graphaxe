@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One side of `compare.js --native`: it gives `checkout`, and `out` to build in. -->
+<project>
+	<meta title="Graphaxe bench" package="graphaxe.tests.bench" version="1.0.0" company="Graphaxe" />
+	<app main="bench.NativeBench" path="${out}" file="bench" />
+	<window width="1280" height="720" hidden="true" vsync="false" fps="0" depth-buffer="true" stencil-buffer="true" allow-high-dpi="false" />
+	<source path="${checkout}/src" />
+	<source path=".." />
+	<haxelib name="lime" />
+	<haxelib name="emitter" />
+	<define name="graphaxe_generated_project_runtime" />
+	<define name="HXCPP_COMPILE_THREADS" value="4" />
+</project>
