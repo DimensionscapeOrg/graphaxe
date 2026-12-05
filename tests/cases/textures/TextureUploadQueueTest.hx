@@ -31,7 +31,8 @@ class TextureUploadQueueTest extends Test
 {
 	#if ((cpp || neko) && !macro)
 	static function pollUntil(done:Void->Bool):Void {
-		var deadline = Sys.time() + 5;
+		// A poll can take 15 ms on Windows, whatever it is asked to sleep, and a test here needs some 360 of them
+		var deadline = Sys.time() + 60;
 		while (!done()) { if (Sys.time() >= deadline) throw "Background upload test timed out"; Sys.sleep(.001); }
 	}
 	public function testBackgroundQueuePixelParityAndOwnerThreadPublication():Void {
