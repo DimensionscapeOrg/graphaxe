@@ -135,7 +135,7 @@ async function endBrowser(child, profile) {
 	if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
 	else child.kill();
 	await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 5000))]);
-	for (let tries = 0; tries < 40; tries++) {
+	for (let tries = 0; tries < 120; tries++) {
 		try {
 			fs.rmSync(profile, { recursive: true, force: true });
 			return;
