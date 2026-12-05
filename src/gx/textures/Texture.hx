@@ -417,13 +417,14 @@ class Texture
 		placements = ++__moves;
 	}
 
-	private inline function get_data():TextureData
+	// Not inlined: a function that reads many textures would be full of it, and Neko takes only so many locals
+	private function get_data():TextureData
 	{
 		if (origin != null) followOrigin();
 		return ownData;
 	}
 
-	private inline function get_region():Rectangle
+	private function get_region():Rectangle
 	{
 		if (origin != null) followOrigin();
 		return ownRegion;
