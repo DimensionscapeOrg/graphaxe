@@ -11,6 +11,8 @@ import gx.display.Sprite;
 import gx.filters.ColorMatrixFilter;
 import gx.math.Rectangle;
 import gx.textures.RenderTexture;
+import gx.textures.Texture;
+import gx.textures.TextureArrayFamily;
 import gx.textures.TextureSmoothing;
 import support.GlRig;
 import support.HandDrawn;
@@ -35,6 +37,8 @@ class PainterPixelsWebGlTest extends Test {
 	/** To be done once all is on the stage. **/
 	var later:Array<Void->Void>;
 	var made:Array<{function dispose():Void;}>;
+	/** Pictures to mask with, clear round their edge: the first twenty by themselves, which are more than a draw can have, and four in two arrays. **/
+	var cuts:Array<{art:PictureFixture, texture:Texture}>;
 
 	public function testMasksAndClips():Void {
 		scenes([() -> 0, () -> 1, () -> 6, () -> 0]);
@@ -75,7 +79,15 @@ class PainterPixelsWebGlTest extends Test {
 				Assert.pass();
 				continue;
 			}
+			var families = [for (i in 0...2) new TextureArrayFamily("cuts " + i)];
+			cuts = [for (i in 0...24) {
+				var art = PictureFixture.numbered(7, 8, new Rectangle(1, 2, 5, 4), i % 6 + 1);
+				{art: art, texture: art.texture()};
+			}];
+			for (i in 20...24) families[i & 1].addTexture(cuts[i].texture);
 			for (round in 0...25) one(kinds, api, round);
+			for (family in families) family.dispose();
+			for (cut in cuts) cut.texture.dispose();
 			rig.dispose();
 		}
 	}
@@ -113,6 +125,27 @@ class PainterPixelsWebGlTest extends Test {
 		about.push('$kind');
 		switch (kind) {
 			case 0: // masked, by all sorts of things
+				if (lot.chance(2)) {
+					var shape = new Sprite(), shown = new Map<Int, Bool>();
+					for (_ in 0...lot.pick([1, 2, 3, 25])) {
+						var cut = lot.pick(lot.chance(2) ? cuts : cuts.slice(20)), left = lot.below(26), top = lot.below(26), image = new Image(cut.texture);
+						image.textureSmoothing = TextureSmoothing.NONE;
+						image.x = left;
+						image.y = top;
+						shape.addChild(image);
+						for (py in 0...8) for (px in 0...7) if (cut.art.get(px, py) & 0xFF000000 != 0) shown.set((top + py) * 64 + left + px, true);
+					}
+					// A quad among them is drawn by another shader
+					if (lot.chance(3)) {
+						shape.addChildAt(new Quad(9, 4), lot.below(shape.numChildren + 1));
+						for (py in 0...4) for (px in 0...9) shown.set(py * 64 + px, true);
+					}
+					holder.addChild(shape);
+					holder.mask = shape;
+					about.push('pictures ${shape.numChildren}');
+					hand.within((px, py) -> px >= x && py >= y && px < x + 64 && shown.exists((py - y) * 64 + px - x), () -> fill(holder, hand, x, y, depth, false));
+					return holder;
+				}
 				var shape = lot.below(5), at = [lot.below(12), lot.below(12), 2 * (1 + lot.below(10)), 1 + lot.below(20)], mask:DisplayObject, more:Array<Int> = null;
 				switch (shape) {
 					case 0: mask = new Quad(at[2], at[3]);
