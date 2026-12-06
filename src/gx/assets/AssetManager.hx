@@ -1266,44 +1266,14 @@ class AssetManager
 	public function loadTextureAtlas(name:String, texturePath:String, xmlPath:String, onComplete:TextureAtlas->Void, ?onError:Dynamic->Void, ?arrayFamilyName:String,
 			arrayLayer:Int = -1):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-
-		var pendingTexture:Texture = null;
-		var pendingXml:String = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-
-			var atlas = TextureAtlas.fromXml(pendingTexture, pendingXml);
-			atlases.set(name, atlas);
-			if (onComplete != null) onComplete(atlas);
-		};
-
-		#if (js && html5)
-		loadTexture(name + "@texture", texturePath, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail, arrayFamilyName, arrayLayer);
-
-		loadText(name + "@xml", xmlPath, function(text)
-		{
-			pendingXml = text;
-			maybeComplete();
-		}, fail);
-		#else
-		loadText(name + "@xml", xmlPath, function(text)
-		{
-			pendingXml = text;
-			loadTexture(name + "@texture", texturePath, function(texture)
+		loadPictureWithList(name + "@texture", (complete, fail) -> loadTexture(name + "@texture", texturePath, complete, fail, arrayFamilyName, arrayLayer),
+			(complete, fail) -> loadText(name + "@xml", xmlPath, complete, fail),
+			(picture, list) ->
 			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, fail, arrayFamilyName, arrayLayer);
-		}, fail);
-		#end
+				var made = TextureAtlas.fromXml(picture, list);
+				atlases.set(name, made);
+				return made;
+			}, onComplete, onError);
 	}
 
 	/** Queues a text asset on the default load operation. */
@@ -1567,257 +1537,122 @@ class AssetManager
 
 	private function loadBitmapFontCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:BitmapFont->Void, onError:Dynamic->Void):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:String = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-			try
+		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
+			(complete, fail) -> loadText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(picture, list) ->
 			{
-				var bitmapFont = new BitmapFont(pendingTexture, pendingXml);
-				bitmapFonts.set(entry.logicalPath, bitmapFont);
-				if (onComplete != null) onComplete(bitmapFont);
-			}
-			catch (error:Dynamic)
-			{
-				fail(error);
-			}
-		};
-
-		#if (js && html5)
-		loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail);
-
-		loadText(entry.logicalPath + "@xml", entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			maybeComplete();
-		}, fail);
-		#else
-		loadText(entry.logicalPath + "@xml", entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
-			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, fail);
-		}, fail);
-		#end
+				var made = new BitmapFont(picture, list);
+				bitmapFonts.set(entry.logicalPath, made);
+				return made;
+			}, onComplete, onError);
 	}
 
 	private function loadBitmapFontBypass(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:BitmapFont->Void, onError:Dynamic->Void):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:String = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-			try
-			{
-				if (onComplete != null) onComplete(new BitmapFont(pendingTexture, pendingXml));
-			}
-			catch (error:Dynamic)
-			{
-				fail(error);
-			}
-		};
-
-		#if (js && html5)
-		loadTextureCandidatesBypass(candidates, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail);
-
-		backend.loadText(entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			maybeComplete();
-		}, fail);
-		#else
-		backend.loadText(entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			loadTextureCandidatesBypass(candidates, function(texture)
-			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, fail);
-		}, fail);
-		#end
+		loadPictureWithList(null, (complete, fail) -> loadTextureCandidatesBypass(candidates, complete, fail),
+			(complete, fail) -> backend.loadText(entry.xmlPath, complete, fail), (picture, list) -> new BitmapFont(picture, list), onComplete, onError);
 	}
 
 	private function loadParticleEffectCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:ParticleEffectAsset->Void, onError:Dynamic->Void):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:Xml = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-			var effect = new ParticleEffectAsset(pendingXml, pendingTexture);
-			particleEffects.set(entry.logicalPath, effect);
-			if (onComplete != null) onComplete(effect);
-		};
-
-		#if (js && html5)
-		loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail);
-
-		loadXml(entry.logicalPath + "@xml", entry.xmlPath, function(xml)
-		{
-			pendingXml = xml;
-			maybeComplete();
-		}, fail);
-		#else
-		loadXml(entry.logicalPath + "@xml", entry.xmlPath, function(xml)
-		{
-			pendingXml = xml;
-			loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
+		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
+			(complete, fail) -> loadXml(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(picture, list) ->
 			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, fail);
-		}, fail);
-		#end
+				var made = new ParticleEffectAsset(list, picture);
+				particleEffects.set(entry.logicalPath, made);
+				return made;
+			}, onComplete, onError);
 	}
 
 	private function loadParticleEffectBypass(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:ParticleEffectAsset->Void, onError:Dynamic->Void):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:Xml = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-			if (onComplete != null) onComplete(new ParticleEffectAsset(pendingXml, pendingTexture));
-		};
-
-		#if (js && html5)
-		loadTextureCandidatesBypass(candidates, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail);
-
-		backend.loadText(entry.xmlPath, function(text)
-		{
-			try
-			{
-				pendingXml = Xml.parse(text);
-				maybeComplete();
-			}
-			catch (error:Dynamic)
-			{
-				fail(error);
-			}
-		}, fail);
-		#else
-		backend.loadText(entry.xmlPath, function(text)
-		{
-			try
-			{
-				pendingXml = Xml.parse(text);
-				loadTextureCandidatesBypass(candidates, function(texture)
-				{
-					pendingTexture = texture;
-					maybeComplete();
-				}, fail);
-			}
-			catch (error:Dynamic)
-			{
-				fail(error);
-			}
-		}, fail);
-		#end
+		loadPictureWithList(null, (complete, fail) -> loadTextureCandidatesBypass(candidates, complete, fail),
+			(complete, fail) -> backend.loadText(entry.xmlPath, complete, fail), (picture, list) -> new ParticleEffectAsset(Xml.parse(list), picture), onComplete, onError);
 	}
 
 	private function loadTextureAtlasCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:TextureAtlas->Void, onError:Dynamic->Void):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:String = null;
-		var fail = onError != null ? onError : function(_:Dynamic) {};
-		var maybeComplete = function()
-		{
-			if (pendingTexture == null || pendingXml == null) return;
-			var atlas = TextureAtlas.fromXml(pendingTexture, pendingXml);
-			atlases.set(entry.logicalPath, atlas);
-			if (onComplete != null) onComplete(atlas);
-		};
-
-		#if (js && html5)
-		loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
-		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, fail);
-
-		loadText(entry.logicalPath + "@xml", entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			maybeComplete();
-		}, fail);
-		#else
-		loadText(entry.logicalPath + "@xml", entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, function(texture)
+		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
+			(complete, fail) -> loadText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(picture, list) ->
 			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, fail);
-		}, fail);
-		#end
+				var made = TextureAtlas.fromXml(picture, list);
+				atlases.set(entry.logicalPath, made);
+				return made;
+			}, onComplete, onError);
 	}
 
 	private function loadTextureAtlasBypass(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:TextureAtlas->Void, onError:Dynamic->Void):Void
 	{
+		loadPictureWithList(null, (complete, fail) -> loadTextureCandidatesBypass(candidates, complete, fail),
+			(complete, fail) -> backend.loadText(entry.xmlPath, complete, fail), (picture, list) -> TextureAtlas.fromXml(picture, list), onComplete, onError);
+	}
+
+	/**
+		Loads a picture and the list of what is on it, and makes of them what they are together. When one of them can't be loaded,
+		or the list can't be read, the picture is let go of, whichever comes first, and that is told once.
+
+		@param pictureName The name the picture is kept by meanwhile, or `null` if it isn't.
+	**/
+	private function loadPictureWithList<L, T>(pictureName:Null<String>, loadPicture:(Texture->Void, Dynamic->Void) -> Void,
+			loadList:(L->Void, Dynamic->Void) -> Void, make:(Texture, L) -> T, onComplete:T->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var pendingTexture:Texture = null;
-		var pendingXml:String = null;
-		var maybeComplete = function()
+		var picture:Texture = null;
+		var list:Null<L> = null;
+		var failed = false;
+		var letGo = function()
 		{
-			if (pendingTexture == null || pendingXml == null) return;
-			onComplete(TextureAtlas.fromXml(pendingTexture, pendingXml));
+			if (picture == null) return;
+			// By now another may have its name
+			if (pictureName != null && textures.get(pictureName) == picture) textures.remove(pictureName);
+			picture.dispose();
+			picture = null;
 		};
-
-		#if (js && html5)
-		loadTextureCandidatesBypass(candidates, function(texture)
+		var fail = function(error:Dynamic)
 		{
-			pendingTexture = texture;
-			maybeComplete();
-		}, onError);
-
-		backend.loadText(entry.xmlPath, function(text)
+			letGo();
+			if (failed) return;
+			failed = true;
+			if (onError != null) onError(error);
+		};
+		var arrived = function()
 		{
-			pendingXml = text;
-			maybeComplete();
-		}, onError);
-		#else
-		backend.loadText(entry.xmlPath, function(text)
-		{
-			pendingXml = text;
-			loadTextureCandidatesBypass(candidates, function(texture)
+			if (failed) letGo();
+			if (picture == null || list == null) return;
+			var made:T;
+			try
 			{
-				pendingTexture = texture;
-				maybeComplete();
-			}, onError);
-		}, onError);
+				made = make(picture, list);
+			}
+			catch (error:Dynamic)
+			{
+				fail(error);
+				return;
+			}
+			// It belongs to what was made of it
+			picture = null;
+			if (onComplete != null) onComplete(made);
+		};
+		var startPicture = function() loadPicture(function(texture)
+		{
+			picture = texture;
+			arrived();
+		}, fail);
+		var haveList = function(value:L)
+		{
+			list = value;
+			#if (js && html5)
+			arrived();
+			#else
+			startPicture();
+			#end
+		};
+		#if (js && html5)
+		startPicture();
 		#end
+		loadList(haveList, fail);
 	}
 
 	private function loadTextureCandidatesCached(name:String, candidates:Array<PackedTextureVariant>, onComplete:Texture->Void, onError:Dynamic->Void):Void
