@@ -68,6 +68,53 @@ class TextureDataTest extends Test {
 		Assert.raises(() -> data.__updatePixelRegion(0, 0, 3, 2, bytes), StateError);
 	}
 
+	/** A picture is put on a page with its outermost pixels repeated around it, and nothing further out is touched. */
+	public function testAPartWithItsEdge():Void {
+		var part = PictureFixture.numbered(3, 2, null, 4);
+		for (edge in 0...4) for (at in [[edge, edge], [12 - 3 - edge, 10 - 2 - edge], [4, 5]]) {
+			if (at[0] < edge || at[0] + 3 + edge > 12 || at[1] < edge || at[1] + 2 + edge > 10) continue;
+			var page = PictureFixture.numbered(12, 10), data = page.texture().data, revision = data.contentRevision;
+			data.__writeWithEdge(at[0], at[1], 3, 2, part.pixels, edge);
+			for (y in 0...10) for (x in 0...12) {
+				var inX = x - at[0], inY = y - at[1], there = inX >= -edge && inX < 3 + edge && inY >= -edge && inY < 2 + edge;
+				var should = there ? part.pixels.getInt32(((inY < 0 ? 0 : inY > 1 ? 1 : inY) * 3 + (inX < 0 ? 0 : inX > 2 ? 2 : inX)) * 4) : page.pixels.getInt32((y * 12 + x) * 4);
+				if (data.pixels.getInt32((y * 12 + x) * 4) != should) Assert.fail('edge $edge at $at: pixel $x, $y');
+			}
+			Assert.isTrue(data.__dirtyPixelsSince(revision).equals(new Rectangle(at[0] - edge, at[1] - edge, 3 + edge * 2, 2 + edge * 2)));
+		}
+		var page = PictureFixture.numbered(12, 10), data = page.texture().data, revision = data.contentRevision;
+		for (bad in [[1, 2, 3, 2, 2], [2, 1, 3, 2, 2], [8, 2, 3, 2, 2], [2, 7, 3, 2, 2], [-1, 0, 3, 2, 0], [10, 0, 3, 2, 0], [0, 9, 3, 2, 0], [2, 2, 2, 2, 1], [2, 2, 3, 3, 1]])
+			Assert.raises(() -> data.__writeWithEdge(bad[0], bad[1], bad[2], bad[3], part.pixels, bad[4]), ArgumentError, '$bad');
+		for (none in [[0, 2], [3, 0], [0, 0]]) Assert.raises(() -> data.__writeWithEdge(4, 4, none[0], none[1], Bytes.alloc(0), 0), ArgumentError, 'none, $none');
+		Assert.raises(() -> data.__writeWithEdge(4, 4, 3, 2, null, 1), ArgumentError);
+		Assert.equals(revision, data.contentRevision);
+		Assert.equals(0, page.pixels.compare(data.pixels));
+		for (none in [new TextureData(4, 4), blocks()]) Assert.raises(() -> none.__writeWithEdge(1, 1, 1, 1, Bytes.alloc(4), 0), StateError);
+		data.__dispose();
+		Assert.raises(() -> data.__writeWithEdge(2, 2, 3, 2, part.pixels, 1), StateError);
+	}
+
+	/** Part of one texture is copied to another, up to the last column and row of both. */
+	public function testAPartIsCopied():Void {
+		var from = PictureFixture.numbered(7, 6, null, 2), source = from.texture().data;
+		for (one in [[0, 0, 0, 0, 7, 6], [4, 4, 6, 5, 3, 2], [0, 4, 6, 0, 3, 2], [2, 1, 1, 3, 1, 1]]) {
+			var picture = PictureFixture.numbered(9, 7), data = picture.texture().data, revision = data.contentRevision;
+			data.__copyPixelRegion(source, one[0], one[1], one[2], one[3], one[4], one[5]);
+			picture.paste(from.cut(one[0], one[1], one[4], one[5]), one[2], one[3]);
+			Assert.equals(0, picture.pixels.compare(data.pixels), '$one');
+			Assert.isTrue(data.__dirtyPixelsSince(revision).equals(new Rectangle(one[2], one[3], one[4], one[5])));
+		}
+		var picture = PictureFixture.numbered(9, 7), data = picture.texture().data, revision = data.contentRevision;
+		for (bad in [[-1, 0, 0, 0, 2, 2], [0, -1, 0, 0, 2, 2], [0, 0, -1, 0, 2, 2], [0, 0, 0, -1, 2, 2], [0, 0, 0, 0, 0, 2], [0, 0, 0, 0, 2, 0], [6, 0, 0, 0, 2, 2], [0, 5, 0, 0, 2, 2], [0, 0, 8, 0, 2, 2], [0, 0, 0, 6, 2, 2]])
+			Assert.raises(() -> data.__copyPixelRegion(source, bad[0], bad[1], bad[2], bad[3], bad[4], bad[5]), ArgumentError, '$bad');
+		Assert.raises(() -> data.__copyPixelRegion(new TextureData(4, 4), 0, 0, 0, 0, 2, 2), StateError);
+		Assert.raises(() -> new TextureData(4, 4).__copyPixelRegion(source, 0, 0, 0, 0, 2, 2), StateError);
+		Assert.equals(revision, data.contentRevision);
+		Assert.equals(0, picture.pixels.compare(data.pixels));
+		data.__dispose();
+		Assert.raises(() -> data.__copyPixelRegion(source, 0, 0, 0, 0, 2, 2), StateError);
+	}
+
 	/**
 	 * Whoever was up to date at some revision is told what to fetch, which takes in all that changed since, or that it
 	 * must fetch everything. That holds after any number of changes.
