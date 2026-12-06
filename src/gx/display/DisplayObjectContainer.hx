@@ -438,7 +438,8 @@ class DisplayObjectContainer extends DisplayObject
 		while (i >= 0)
 		{
 			var child = children[i];
-			if (!child.visible || !child.interactive)
+			// A mask isn't seen itself
+			if (!child.visible || !child.interactive || child.__isAssignedMask())
 			{
 				i--;
 				continue;

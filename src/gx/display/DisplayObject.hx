@@ -1401,12 +1401,11 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		return _mask == null || __maskCoversLocal(localX, localY);
 	}
 
-	/** Whether this object's mask covers a point in its local space. */
+	/** Whether this object's mask, which is placed in it as a child would be, covers a point in its local space. */
 	private function __maskCoversLocal(localX:Float, localY:Float):Bool
 	{
-		transformationMatrix.transformPoint(localX, localY, _hitTestMaskPointHelper);
-		_mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y, _hitTestMaskPointAltHelper);
-		return _mask.__hitTestMaskLocal(_hitTestMaskPointAltHelper.x, _hitTestMaskPointAltHelper.y) != null;
+		_mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(localX, localY, _hitTestMaskPointHelper);
+		return _mask.__hitTestMaskLocal(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y) != null;
 	}
 
 	@:dox(hide)
