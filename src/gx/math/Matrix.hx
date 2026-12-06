@@ -134,9 +134,10 @@ class Matrix
 	}
 
 	/**
-	 * Concatenates this matrix with another matrix on the right.
+	 * Concatenates this matrix with another matrix on the right: a point goes through `right` first, and then through what
+	 * this matrix was.
 	 *
-	 * @param right The right-hand transform to apply after this matrix.
+	 * @param right The right-hand transform, applied before this matrix.
 	 * @return This matrix for chaining.
 	 */
 	public function concat(right:Matrix):Matrix

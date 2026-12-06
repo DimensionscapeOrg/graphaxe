@@ -202,7 +202,8 @@ class PainterWaysWebGlTest extends Test {
 		stage.addChild(quad(0, 0, SIZE, SIZE, 0x208040));
 		var holder = new Sprite(), first = both(quad(3, 5, 7, 9, 0xFFFFFF), quad(12, 7, 1, 13, 0xFF0000)), second = quad(21, 23, 9, 3, 0x0000FF), third = quad(31, 1, 5, 5, 0xFFFF00);
 		stage.addChild(holder);
-		// Moved, it would be in the wrong place: see `faults.NativeResolutionFaults`
+		holder.x = 2;
+		holder.y = 4;
 		holder.alpha = 0.5;
 		for (part in ([first, second, third] : Array<DisplayObject>)) {
 			holder.addChild(part);

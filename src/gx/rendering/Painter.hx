@@ -238,6 +238,8 @@ class Painter
 	private final deferredNativeMatrices:Array<Matrix> = [];
 	private final deferredNativeAlphas:Array<Float> = [];
 	private final deferredSceneInverse = new Matrix();
+	private final deferredSceneToHost = new Matrix();
+	private final deferredNativeMatrix = new Matrix();
 
 	private function deferNative(object:DisplayObject, parentTransform:Matrix, parentAlpha:Float):Void
 	{
@@ -258,18 +260,21 @@ class Painter
 	{
 		if (deferredNative.length == 0) return;
 		setView(viewport.width, viewport.height);
+		copyViewport(activeViewport, viewport);
 		deferredSceneInverse.copyFrom(sceneTransform);
 		deferredSceneInverse.invert();
+		// `concat` applies what it is given first
+		deferredSceneToHost.copyFrom(hostTransform);
+		deferredSceneToHost.concat(deferredSceneInverse);
 		var was = deferNativeResolution;
 		deferNativeResolution = false;
 		batchProcessor.beginFrameMetrics();
 		batchProcessor.reset();
 		for (i in 0...deferredNative.length)
 		{
-			var matrix = deferredNativeMatrices[i];
-			matrix.concat(deferredSceneInverse);
-			matrix.concat(hostTransform);
-			drawObject(deferredNative[i], context, matrix, deferredNativeAlphas[i], 0);
+			deferredNativeMatrix.copyFrom(deferredSceneToHost);
+			deferredNativeMatrix.concat(deferredNativeMatrices[i]);
+			drawObject(deferredNative[i], context, deferredNativeMatrix, deferredNativeAlphas[i], 0);
 		}
 		finishFrameBatch(context);
 		stats.batchEnds.addFrom(batchProcessor.ends);
