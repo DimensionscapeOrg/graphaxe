@@ -2695,6 +2695,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		ensureInitialized();
 		if (captureRetainedFrame) captureRetainedSupported = false;
 
+		ensureStencil();
 		if (stencilReference == 0)
 		{
 			clearStencilBuffer();
@@ -2708,9 +2709,41 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		ensureInitialized();
 		if (captureRetainedFrame) captureRetainedSupported = false;
 
+		ensureStencil();
 		clearStencilBufferActiveScissor();
 		stencilReference = 0;
 		takeMaskShape(GL.REPLACE);
+	}
+
+	/**
+		What a filter or a blend is drawn into comes without a stencil, which would take as much again, and without one a mask cuts
+		nothing. The first mask that is drawn into it gives it one, which it keeps.
+	**/
+	private function ensureStencil():Void
+	{
+		var handle = currentRenderTargetHandle;
+		if (handle == null || handle.depthStencilBuffer != null) return;
+
+		var width = handle.textureHandle.width, height = handle.textureHandle.height;
+		var previous:GLRenderbuffer = GLBindings.renderbuffer();
+		var buffer = resources.createRenderbuffer();
+		if (buffer == null) throw new RenderError("Failed to allocate a stencil for a mask.");
+		applyFramebuffer(handle.framebuffer);
+		GL.bindRenderbuffer(GL.RENDERBUFFER, buffer);
+		if (handle.sampleCount > 1) GL.renderbufferStorageMultisample(GL.RENDERBUFFER, handle.sampleCount, GL.DEPTH24_STENCIL8, width, height);
+		else GL.renderbufferStorage(GL.RENDERBUFFER, depthStencilRenderbufferFormat(), width, height);
+		GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, buffer);
+		var status = GL.checkFramebufferStatus(GL.FRAMEBUFFER);
+		if (status != GL.FRAMEBUFFER_COMPLETE) GL.framebufferRenderbuffer(GL.FRAMEBUFFER, GL.DEPTH_STENCIL_ATTACHMENT, GL.RENDERBUFFER, null);
+		GL.bindRenderbuffer(GL.RENDERBUFFER, previous);
+		if (status != GL.FRAMEBUFFER_COMPLETE)
+		{
+			resources.deleteRenderbuffer(buffer);
+			throw new RenderError("Failed to give a render target a stencil for a mask: status=" + status + " width=" + width + " height=" + height + " samples="
+				+ handle.sampleCount);
+		}
+		handle.depthStencilBuffer = buffer;
+		textureMemory.set(handle, 2, estimateRenderTargetBytes(width, height, handle.sampleCount, true));
 	}
 
 	/** What is drawn from here on is the shape of a mask: it isn't seen, and goes into the stencil. */
@@ -6056,9 +6089,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 			resolveFramebuffer,
 			resolvedSamples
 		);
-		var colorBytes=estimateTextureBytes(target.width,target.height,false);
-		var depthBytes=target.useDepthStencil ? estimateDepthStencilBytes(target.width,target.height) : 0;
-		textureMemory.set(handle,2,colorBytes+(resolvedSamples>1 ? (colorBytes+depthBytes)*resolvedSamples : depthBytes));
+		textureMemory.set(handle, 2, estimateRenderTargetBytes(target.width, target.height, resolvedSamples, target.useDepthStencil));
 		target.__nativeHandle = handle;
 		if (target.texture != null && target.texture.data != null)
 		{
@@ -6067,6 +6098,13 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		renderTargetHandles.set(target, handle);
 		textureUploadCount++;
 		return handle;
+	}
+
+	private function estimateRenderTargetBytes(width:Int, height:Int, samples:Int, depthStencil:Bool):Float
+	{
+		var colorBytes = estimateTextureBytes(width, height, false);
+		var depthBytes = depthStencil ? estimateDepthStencilBytes(width, height) : 0;
+		return colorBytes + (samples > 1 ? (colorBytes + depthBytes) * samples : depthBytes);
 	}
 
 	private inline function resolveRequestedRenderTargetSamples(requested:Int):Int

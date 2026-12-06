@@ -7,6 +7,8 @@ import gx.rendering.TextureHandle;
 class RenderTargetHandle
 {
 	public var colorBuffer(default, null):GLRenderbuffer;
+	/** `null` for one that has none. What is drawn into can be given one later. */
+	@:allow(gx._internal.lime.rendering.GLRenderContext)
 	public var depthStencilBuffer(default, null):GLRenderbuffer;
 	public var framebuffer(default, null):GLFramebuffer;
 	public var resolveDirty:Bool;

@@ -12,6 +12,7 @@ import gx.display.TileMap;
 import gx.display.TileMapRenderMode;
 import gx.filters.ColorMatrixFilter;
 import gx.math.Rectangle;
+import gx.textures.RenderTexture;
 import gx.textures.Texture;
 import gx.textures.TextureSmoothing;
 import gx.textures.Tileset;
@@ -153,6 +154,57 @@ class WithinTextureWebGlTest extends Test {
 		}
 	}
 	#end
+
+	/** A mask cuts there too. What is drawn into has nothing for that until there is a mask in it, and takes no more than its colors. */
+	public function testAMaskInIt():Void {
+		if (rig == null) {
+			Assert.pass();
+			return;
+		}
+		for (way in ["filtered", "blended", "kept drawn", "a texture", "a smooth texture"]) for (masked in [false, true]) {
+			var group = new Sprite(), content = new Sprite(), mask = new Sprite(), wrong = 0, into:RenderTexture = null, shown:Sprite = group;
+			content.addChild(quad(0, 0, SIZE, SIZE, 0x3080F0));
+			mask.addChild(quad(2, 3, 10, 8, 0));
+			mask.addChild(quad(20, 20, 5, 5, 0));
+			if (masked) content.mask = mask;
+			group.addChild(content);
+			#if !vulkan
+			var before = rig.context.getTextureMemoryStats().totalBytes;
+			#end
+			switch (way) {
+				case "filtered": group.filter = same();
+				case "blended": group.blendMode = BlendMode.DIFFERENCE;
+				case "kept drawn": group.cacheMode = CacheMode.SOURCE;
+				case _:
+					into = new RenderTexture(rig.runtime, SIZE, SIZE, true, false, 1, way == "a texture" ? 1 : 4);
+					stage.addChild(group);
+					into.draw(group);
+					stage.removeChild(group);
+					shown = new Sprite();
+					shown.addChild(new Image(into));
+			}
+			#if !vulkan
+			if (into != null && way == "a texture") {
+				var took = rig.context.getTextureMemoryStats().totalBytes - before, colors = SIZE * SIZE * 4.0;
+				Assert.isTrue(masked ? took > colors : took == colors, 'masked $masked: $took bytes');
+			}
+			#end
+			stage.addChild(shown);
+			for (_ in 0...2) {
+				var seen = rig.drawStaged(stage, SIZE, SIZE);
+				for (y in 0...SIZE) for (x in 0...SIZE) {
+					var has = !masked || x >= 2 && x < 12 && y >= 3 && y < 11 || x >= 20 && x < 25 && y >= 20 && y < 25;
+					if ((seen.get(x, y) & 0xFFFFFF) != (has ? 0x3080F0 : 0)) wrong++;
+				}
+			}
+			Assert.equals(0, wrong, '$way, masked $masked: $wrong wrong');
+			shown.dispose();
+			if (into != null) {
+				into.dispose();
+				group.dispose();
+			}
+		}
+	}
 
 	/** However deep in it something is clipped, a blend knows where on the screen it is. */
 	public function testDeepInABlend():Void {
