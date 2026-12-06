@@ -13,6 +13,7 @@ import gx.particles.ParticleBatch;
 import gx.rendering.BatchProcessor;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.IndexData;
+import gx.rendering.ITextureBatchCapabilityObserver;
 import gx.rendering.ITextureBatchPressureObserver;
 import gx.rendering.ITextureBindingObserver;
 import gx.rendering.ITextureUsageObserver;
@@ -21,6 +22,7 @@ import gx.rendering.Projection3D;
 import gx.rendering.RenderContext;
 import gx.rendering.SDFMaterial;
 import gx.rendering.SamplerState;
+import gx.rendering.TextureBatchCapabilities;
 import gx.rendering.TextureBatchMode;
 import gx.rendering.VertexData;
 import gx.textures.Texture;
@@ -239,10 +241,11 @@ class BatchContentsTest extends Test {
 		var ledger = new DrawLedger(4, false), batch = new BatchProcessor();
 		var add = (selectors:Array<Float>, indices:Array<Int>, corners:Int, ?textures:Array<Texture>) -> batch.addRawBatch(new Float32Array(corners * 8), corners, new UInt16Array(indices), indices.length, NORMAL,
 			BatchTextureInfo.sourceLocal(textures != null ? textures : [pages[0], pages[1]], selectors == null ? null : new Float32Array(selectors), selectors == null ? corners : selectors.length), 0, false, ledger);
-		for (bad in [{s: [0.0, 0, 2], i: [0, 1, 2]}, {s: [0.0, 0, -1], i: [0, 1, 2]}, {s: [0.0, 0.5, 0], i: [0, 1, 2]}, {s: [0.0, 0], i: [0, 1, 2]}, {s: null, i: [0, 1, 2]}, {s: [0.0, 0, 1], i: [0, 1, 2]},
+		for (bad in [{s: [2.0, 2, 2], i: [0, 1, 2]}, {s: [-1.0, -1, -1], i: [0, 1, 2]}, {s: [0.5, 0.5, 0.5], i: [0, 1, 2]}, {s: [0.0, 0, 2], i: [0, 1, 2]}, {s: [0.0, 0, -1], i: [0, 1, 2]}, {s: [0.0, 0.5, 0], i: [0, 1, 2]}, {s: [0.0, 0], i: [0, 1, 2]}, {s: null, i: [0, 1, 2]}, {s: [0.0, 0, 1], i: [0, 1, 2]},
 			{s: [0.0, 1, 0], i: [0, 1, 2]}, {s: [0.0, 0, 0], i: [0, 1]}, {s: [0.0, 0, 0], i: [0, 1, 3]}, {s: [0.0, 0, 0], i: [3, 1, 0]}, {s: [0.0, 0, 0], i: [0, 3, 1]}])
 			Assert.raises(() -> add(bad.s, bad.i, 3), RenderError, '$bad');
-		Assert.raises(() -> add([0.0, 0, 1], [0, 1, 2], 3, [pages[0], null]), RenderError);
+		for (all in [[0.0, 0, 1], [1.0, 1, 1]]) Assert.raises(() -> add(all, [0, 1, 2], 3, [pages[0], null]), RenderError);
+		Assert.raises(() -> add([for (_ in 0...65536) 0.0], [0, 1, 2], 65536), RenderError);
 		batch.finish(ledger);
 		Assert.same([], ledger.draws);
 		add([0.0, 0, 0], [0, 1, 2], 3);
@@ -290,7 +293,198 @@ class BatchContentsTest extends Test {
 		Assert.equals(3, [for (page in ear.numbers(ear.seen, pages)) if (page >= 0) page].length);
 	}
 
+	/** Who wants to know is also told what the card could have taken: textures and arrays in a draw, and whether parts of a page would do. */
+	public function testAWatcherIsToldOfTheCard():Void {
+		var repeated = (page:Int) -> mesh(new Image(pages[page]), new Matrix(), 1, NORMAL, new SamplerState(TextureSmoothing.BILINEAR, true), null);
+		var distances = (page:Int, shadow:Bool) -> {
+			var one = new Image(pages[page]), material = new SDFMaterial(0.2, 0.5);
+			if (shadow) material.setupDropShadow(0.2, 2, 1, 0x102030, 0.5);
+			material.texture = pages[page];
+			one.material = material;
+			return mesh(one, new Matrix(), 1, NORMAL, new SamplerState(), null);
+		};
+		var beyond = (page:Int) -> {
+			var one = new Image(pages[page]);
+			one.vertexData.setTexCoords(3, 2, 2);
+			return mesh(one, new Matrix(), 1, NORMAL, new SamplerState(), null);
+		};
+		var plain = mesh(new Quad(4, 4), new Matrix(), 1, NORMAL, new SamplerState(), null), three = [0, 1, 2];
+		var both = raw([0, 1], NORMAL, true, new SamplerState());
+		var wait = {textures: 2, arrays: 0, regions: true, standard: true, capacity: 2};
+		var third = new TextureArrayFamily("three"), more = [for (_ in 0...2) PictureFixture.numbered(8, 8).texture()];
+		for (page in more) third.addTexture(page);
+		for (one in [
+			{name: "pictures", arrays: false, sampling: false, of: three.map(picture), told: wait, old: true},
+			{name: "where there are arrays", arrays: true, sampling: false, of: three.map(picture), told: {textures: 2, arrays: 2, regions: true, standard: true, capacity: 2}, old: true},
+			{name: "repeated", arrays: false, sampling: false, of: three.map(repeated), told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
+			{name: "distances", arrays: true, sampling: false, of: [for (page in three) distances(page, false)], told: {textures: 2, arrays: 1, regions: true, standard: false, capacity: 2}, old: true},
+			// Its shadow is cut off at the picture's edge only where the card is told where that is
+			{name: "shadows", arrays: true, sampling: true, of: [for (page in three) distances(page, true)], told: {textures: 2, arrays: 1, regions: true, standard: false, capacity: 2}, old: true},
+			{name: "shadows without", arrays: true, sampling: false, of: [for (page in three) distances(page, true)], told: {textures: 2, arrays: 1, regions: false, standard: false, capacity: 2}, old: false},
+			{name: "distances in two arrays", arrays: true, sampling: false, of: [for (page in [4, 7]) distances(page, false)], told: {textures: 2, arrays: 1, regions: true, standard: false, capacity: 1}, old: true},
+			{name: "three arrays", arrays: true, sampling: false, of: [picture(4), picture(7), mesh(new Image(more[0]), new Matrix(), 1, NORMAL, new SamplerState(), null)], told: {textures: 2, arrays: 2, regions: true, standard: true, capacity: 2}, old: true},
+			{name: "beyond the edge", arrays: false, sampling: false, of: [picture(0), picture(1), beyond(2)], told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
+			{name: "distances in one array", arrays: true, sampling: false, of: [for (page in [4, 5]) distances(page, false)], told: null, old: true},
+			{name: "of a priority", arrays: false, sampling: false, of: three.map(picture), told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
+			// Not all of what was used is known then
+			{name: "with a plain color", arrays: false, sampling: false, of: [picture(0), picture(1), plain, picture(2)], told: null, old: true},
+			{name: "with corners that name theirs", arrays: false, sampling: false, of: [both, picture(2)], told: null, old: true}
+		]) for (judges in [true, false]) {
+			for (page in three) pages[page].data.multiBatchPriority = one.name == "of a priority" ? 2 : 0;
+			var judge = new Judge(), ear = new Watcher(), batch = new BatchProcessor(), ledger = new DrawLedger(2, one.arrays, false, false, one.sampling);
+			batch.textureUsageObserver = judges ? judge : ear;
+			for (again in 0...2) {
+				for (thing in one.of) thing(batch, ledger);
+				batch.finish(ledger);
+			}
+			if (!judges) {
+				Assert.equals(one.told != null && one.old ? 2 : 0, ear.told.length, one.name);
+				continue;
+			}
+			Assert.equals(one.told == null ? 0 : 2, judge.told.length, one.name);
+			for (is in judge.told) Assert.same(one.told, {textures: is.card.textureSlots, arrays: is.card.arraySlots, regions: is.card.allowsRegions, standard: is.card.standardBatchShaders, capacity: is.capacity}, one.name);
+			Assert.equals(0, judge.plainly, one.name);
+		}
+		for (page in more) page.dispose();
+		third.dispose();
+	}
+
+	/** Corners that are said to be plain quads and aren't are drawn as they are all the same. */
+	public function testQuadsThatAreNot():Void {
+		for (at in -1...12) {
+			var corners = corners(2), order = [for (i in 0...12) (i < 6 ? 0 : 4) + QUAD[i % 6]], ledger = new DrawLedger(4, false), batch = new BatchProcessor();
+			if (at >= 0) order[at] = (at < 6 ? 0 : 4) + (QUAD[at % 6] + 1) % 4;
+			batch.addRawBatch(corners, 8, new UInt16Array(order), 12, NORMAL, BatchTextureInfo.sourceLocal([pages[0], pages[1]], new Float32Array([0, 0, 0, 0, 1, 1, 1, 1]), 8), 2, true, ledger);
+			batch.finish(ledger);
+			Assert.same([for (i in order) corners[i * 8]], [for (corner in ledger.corners) corner.numbers[0]], 'index $at');
+			Assert.same([for (i in 0...12) i < 6 ? 0 : 1], [for (corner in ledger.corners) corner.picture == pages[0].data ? 0 : 1]);
+		}
+	}
+
+	/** A picture that is named twice takes one place, and so does an array. */
+	public function testNamedTwice():Void {
+		var again = Texture.fromTexture(pages[1], new Rectangle(0, 0, 4, 4)), selectors = new Float32Array([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
+		for (one in [{names: [pages[1], again, pages[2]], slots: 3, draws: 1}, {names: [pages[1], pages[2], again], slots: 3, draws: 1}, {names: [again, pages[1], pages[0]], slots: 2, draws: 1}, {names: [pages[1], pages[2], pages[3]], slots: 3, draws: 2}])
+			for (alone in [true, false]) {
+				var ledger = new DrawLedger(one.slots, false), batch = new BatchProcessor();
+				(alone ? picture(0) : raw([0], NORMAL, true, new SamplerState()))(batch, ledger);
+				batch.addRawBatch(corners(3), 12, indices(3, true), 18, NORMAL, BatchTextureInfo.multiSampler(one.names, selectors, 12), 3, true, ledger);
+				batch.finish(ledger);
+				// A picture that waits for others isn't joined by corners that name several
+				if (!alone) Assert.equals(one.draws, ledger.draws.length);
+				Assert.same([0].concat([for (name in one.names) [for (i in 0...10) pages[i].data].indexOf(name.data)]), [for (i in 0...4) [for (k in 0...10) pages[k].data].indexOf(ledger.corners[i * 6].picture)]);
+			}
+		// The one array under two names, and another
+		var layers = new Float32Array([for (i in 0...12) i < 8 ? 0 : 1]), ledger = new DrawLedger(2, true), batch = new BatchProcessor();
+		picture(4)(batch, ledger);
+		picture(7)(batch, ledger);
+		batch.addRawBatch(corners(3), 12, indices(3, true), 18, NORMAL, BatchTextureInfo.multiArraySampler([pages[7], pages[7], pages[4]], [families[1], families[1], families[0]], selectors, 12, layers, 12), 3, true, ledger);
+		batch.finish(ledger);
+		Assert.equals(1, ledger.draws.length);
+		Assert.same([4, 7, 7, 7, 5], [for (i in 0...5) [for (page in pages) page.data].indexOf(ledger.corners[i * 6].picture)]);
+	}
+
+	/** Pictures made of distances are drawn for the size they have on the screen, so only those of one size go together. */
+	public function testDistancesOfTwoSizes():Void {
+		var ledger = null, sizes = (list:Array<Float>, ?space:Projection3D) -> {
+			ledger = new DrawLedger(4, false);
+			var batch = new BatchProcessor();
+			for (size in list) {
+				var one = new Image(pages[0]), material = new SDFMaterial(0.2, 0.5);
+				material.texture = pages[0];
+				one.material = material;
+				mesh(one, new Matrix(size, 0, 0, size), 1, NORMAL, new SamplerState(), space)(batch, ledger);
+			}
+			batch.finish(ledger);
+			return [for (draw in ledger.draws) Std.int(draw / 6)];
+		};
+		for (one in [{of: [1.0, 1], draws: [2]}, {of: [1.0, 2], draws: [1, 1]}, {of: [2.0, 2, 2], draws: [3]}, {of: [2.0, 2, 1], draws: [2, 1]}, {of: [1.0, 2, 2, 1], draws: [1, 2, 1]}]) {
+			Assert.same(one.draws, sizes(one.of), '${one.of}');
+			Assert.same(one.of, [for (i in 0...one.of.length) ledger.corners[i * 6].scale]);
+		}
+		Assert.same([2], sizes([1, 2], projection()));
+	}
+
+	/** Where light that is added can be drawn along with the rest, it is by having no alpha, whatever it is made of. */
+	public function testLightWithTheRest():Void {
+		var corners = new VertexData(3);
+		for (i in 0...3) {
+			corners.setColor(i, 0xffffff);
+			corners.setAlpha(i, 1);
+		}
+		for (space in [null, projection()]) for (kind in 0...4) {
+			var light = (blend:BlendMode) -> return (switch (kind) {
+				case 0: mesh(new Image(pages[0]), new Matrix(), 0.5, blend, new SamplerState(), space);
+				case 1: mesh(new Mesh(corners, triangle(), new Material(pages[0])), new Matrix(), 0.5, blend, new SamplerState(), space);
+				case 2: mesh(new Quad(4, 4), new Matrix(), 0.5, blend, new SamplerState(), space);
+				default: (batch:BatchProcessor, ledger:DrawLedger) -> batch.addTexturedQuadProjected(pages[0], new Matrix(), space, 4, 4, 0.5, blend, ledger);
+			} : BatchThing);
+			for (additive in [true, false]) {
+				var ledger = put([light(NORMAL), light(ADD), light(NORMAL)], {slots: 4, arrays: false, additive: additive, fast: false, sampling: false}), each = Std.int(ledger.corners.length / 3);
+				Assert.equals(additive ? 1 : 3, ledger.draws.length, 'kind $kind');
+				for (i in 0...3) {
+					var corner = ledger.corners[i * each];
+					Assert.equals(additive && i == 1, corner.numbers[7] == 0 && corner.numbers[4] > 0, 'kind $kind, $i');
+					Assert.equals((additive || i != 1 ? NORMAL : ADD : String), corner.blend);
+				}
+			}
+		}
+	}
+
+	/** A picture that lies on a page is drawn from there, but by itself where it is drawn beyond its edge, as the page goes on there. */
+	public function testBeyondItsEdge():Void {
+		for (one in [{u: 0.0, v: 0.0, within: true}, {u: 1.0, v: 1.0, within: true}, {u: 1.5, v: 0.5, within: false}, {u: 0.5, v: 1.5, within: false}, {u: -0.5, v: 0.5, within: false}, {u: 0.5, v: -0.5, within: false}])
+			for (way in 0...4) {
+				var ledger = new DrawLedger(4, false, false, false, true), batch = new BatchProcessor(), said = '$one, way $way', shown = new Image(pages[9]);
+				shown.vertexData.setTexCoords(2, one.u, one.v);
+				if (way == 3) {
+					var material = new SDFMaterial(0.2, 0.5);
+					material.setupDropShadow(0.2, 2, 1, 0x102030, 0.5);
+					material.texture = pages[9];
+					shown.material = material;
+				}
+				if (way == 1) {
+					var raw = corners(1);
+					for (i in 0...4) raw[i * 8 + 2] = raw[i * 8 + 3] = 0.5;
+					raw[2 * 8 + 2] = one.u;
+					raw[2 * 8 + 3] = one.v;
+					batch.addRawBatch(raw, 4, indices(1, true), 6, NORMAL, BatchTextureInfo.single(pages[9]), 1, true, ledger);
+				} else mesh(shown, new Matrix(), 1, NORMAL, new SamplerState(), way == 2 ? new Projection3D() : null)(batch, ledger);
+				batch.finish(ledger);
+				var corner = [for (corner in ledger.corners) if (corner.picture != null) corner][way == 1 ? 2 : 0];
+				Assert.equals((one.within ? pages[10] : pages[9]).data, corner.picture, said);
+				// Its place on the page is 8, 16 of 32, and it is 8 wide
+				var there = [for (corner in ledger.corners) if (Math.abs(corner.numbers[2] - (one.within ? 0.25 + one.u / 4 : one.u)) < 0.0001 && Math.abs(corner.numbers[3] - (one.within ? 0.5 + one.v / 4 : one.v)) < 0.0001) corner];
+				Assert.isTrue(there.length > 0, said);
+				if (way == 3) near(one.within ? [0.265625, 0.515625, 0.484375, 0.734375, 0.03125, 0.03125] : [0.0625, 0.0625, 0.9375, 0.9375, 0.125, 0.125], corner.numbers.slice(corner.numbers.length - 6), said);
+			}
+	}
+
+	/** Why a draw ended is told: with a picture that is sampled in two ways it is that, however it comes. */
+	public function testWhyTheyEnd():Void {
+		var sharp = new SamplerState(TextureSmoothing.NONE), smooth = new SamplerState(TextureSmoothing.BILINEAR);
+		var ways:Array<(page:Int, sampler:SamplerState, blend:BlendMode) -> BatchThing> = [
+			(page, sampler, blend) -> mesh(new Image(pages[page]), new Matrix(), 1, blend, sampler, null),
+			(page, sampler, blend) -> (batch:BatchProcessor, ledger:DrawLedger) -> batch.addTexturedQuad(pages[page], new Matrix(), 4, 4, 1, blend, ledger, sampler),
+			(page, sampler, blend) -> raw([page], blend, true, sampler)
+		];
+		for (first in 0...3) for (second in 0...3) {
+			var ends = (one:BatchThing, two:BatchThing, arrays:Bool, slots:Int) -> {
+				var ledger = new DrawLedger(slots, arrays), batch = new BatchProcessor();
+				one(batch, ledger);
+				two(batch, ledger);
+				batch.finish(ledger);
+				return batch.ends.toString();
+			}, said = '$first then $second';
+			Assert.equals("frame_end 1", ends(ways[first](0, smooth, NORMAL), ways[second](0, smooth, NORMAL), false, 1), said);
+			Assert.equals("frame_end 1, sampling 1", ends(ways[first](0, smooth, NORMAL), ways[second](0, sharp, NORMAL), false, 1), said);
+			Assert.equals("blend_mode 1, frame_end 1", ends(ways[first](0, smooth, NORMAL), ways[second](0, smooth, MULTIPLY), false, 1), said);
+		}
+	}
+
 	// -- What the tests are made with
+
+	function picture(page:Int):BatchThing return mesh(new Image(pages[page]), new Matrix(), 1, NORMAL, new SamplerState(), null);
 
 	static function ways():Array<BatchWay> {
 		var all:Array<BatchWay> = [];
@@ -483,4 +677,24 @@ private class Watcher implements ITextureBatchPressureObserver implements ITextu
 
 	/** Which of `pages` they are. **/
 	public function numbers(textures:Array<Texture>, pages:Array<Texture>):Array<Int> return [for (texture in textures) pages.indexOf(texture)];
+}
+
+/** One that wants to know what the card can do as well, and isn't told without that. */
+private class Judge implements ITextureBatchCapabilityObserver implements ITextureUsageObserver {
+	public final told:Array<{capacity:Int, card:TextureBatchCapabilities}> = [];
+	public var plainly:Int = 0;
+
+	public function new() {}
+
+	public function getTextureEvidenceLimit():Int return 8;
+
+	public function textureCapacityReached(textures:Array<Texture>, capacity:Int, breaks:Int):Void plainly++;
+
+	public function textureCapacityReachedWithCapabilities(textures:Array<Texture>, capacity:Int, breaks:Int, card:TextureBatchCapabilities):Void told.push({capacity: capacity, card: card});
+
+	public function beforeRender(context:RenderContext):Void {}
+
+	public function observeTexture(texture:Texture):Void {}
+
+	public function replayRetainedFrame():Void {}
 }
