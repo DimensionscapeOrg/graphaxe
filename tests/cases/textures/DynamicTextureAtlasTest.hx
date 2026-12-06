@@ -283,6 +283,27 @@ class DynamicTextureAtlasTest extends Test {
 		Assert.raises(() -> late.advance(1000), StateError);
 	}
 
+	/** A picture that goes before it is written leaves its room to others, and the page can be packed anew. */
+	public function testAPictureGoesHalfWritten():Void {
+		var atlas = page(32, 32, 1), one = PictureFixture.numbered(6, 5), two = PictureFixture.numbered(6, 5, null, 4), kept = ["first" => two, "last" => two];
+		atlas.addPixels("first", 6, 5, two.pixels, false);
+		var writing = [for (name in ["a", "b"]) atlas.beginPixels(name, 6, 5, one.pixels, false)];
+		atlas.addPixels("last", 6, 5, two.pixels, false);
+		for (begun in writing) begun.advance(8 * 4 * 2);
+		// Not while another is being written
+		atlas.evict("a");
+		Assert.isFalse(atlas.compact());
+		atlas.evict("b");
+		ok(audit(atlas, kept, 1));
+		var room = page(32, 32, 1);
+		for (name in ["first", "last"]) room.addPixels(name, 6, 5, two.pixels, false);
+		Assert.isTrue(atlas.compact());
+		Assert.equals(room.occupancy, atlas.occupancy);
+		ok(audit(atlas, kept, 1));
+		room.dispose();
+		atlas.dispose();
+	}
+
 	/** The page's place in an array is kept when it is begun again. */
 	public function testAPageInAnArrayStaysInItsLayer():Void {
 		var atlas = page(32, 32, 1), family = new TextureArrayFamily("page"), one = PictureFixture.numbered(8, 8);
