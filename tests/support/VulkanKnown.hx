@@ -7,6 +7,7 @@ class VulkanKnown {
 		"cases.rendering.BatchPixelsWebGlTest.testAnyMixtureInAnyNumberOfTextures",
 		"cases.rendering.DrawnOntoWebGlTest.testItLandsWhereItIsPut",
 		"cases.rendering.DrawnOntoWebGlTest.testTheEdgesOfASmoothPicture",
+		"cases.rendering.MaskedMaskWebGlTest.testAnyShapeInABlend",
 		"cases.rendering.PainterPixelsWebGlTest.testAllOfThem",
 		"cases.rendering.PainterPixelsWebGlTest.testBackdropBlends",
 		"cases.rendering.PainterPixelsWebGlTest.testCaches",

@@ -18,6 +18,7 @@ import gx.math.Matrix;
 import gx.math.Point;
 import gx.math.Rectangle;
 import gx.rendering.Projection3D;
+import gx.runtime.GraphaxeRuntime;
 import gx.runtime.Viewport;
 import gx.textures.RenderTexture;
 import gx.textures.Texture;
@@ -110,6 +111,15 @@ class Painter
 	private var ignoredCompositeRoot:DisplayObject = null;
 	private var tempBounds:Rectangle;
 	private var tempMaskBounds:Rectangle;
+	/** How each mask that is open cuts, and the mask it has itself, which is open under it. The last one is on top. */
+	private var maskWays:Array<MaskWay> = [];
+	private var masksOfMasks:Array<DisplayObject> = [];
+	/** The masks whose shape is being drawn: one of them isn't a mask of what is in it, so that those that mask each other come to an end. */
+	private var masksInHand:Array<DisplayObject> = [];
+	/** Where a part of a mask that has a mask of its own is drawn first; made for the first of them. */
+	private var maskTextures:FragmentFilter;
+	/** Of what is masked. A mask need not be on the stage. */
+	private var maskRuntime:GraphaxeRuntime;
 	private var filterBoundsScratch:Rectangle;
 	private var filterReachScratch:Rectangle;
 	private var filterTargetScratch:Rectangle;
@@ -428,6 +438,7 @@ class Painter
 		var previousProjectionStack = projectionStack;
 		var previousPointStack = pointStack;
 		var previousViews = views, previousViewDepth = viewDepth;
+		var previousMaskWays = maskWays, previousMasksOfMasks = masksOfMasks, previousMasksInHand = masksInHand, previousMaskRuntime = maskRuntime;
 		var caughtError:Dynamic = null;
 		var targetOpened:Bool = false;
 		matrixStack = [];
@@ -435,6 +446,9 @@ class Painter
 		projectionStack = [];
 		pointStack = [];
 		views = [new DrawView()];
+		maskWays = [];
+		masksOfMasks = [];
+		masksInHand = [];
 		beginTargetBundle(context, target, width, height, clearColor, clearAlpha, clear);
 		targetOpened = true;
 		try
@@ -467,6 +481,10 @@ class Painter
 		views = previousViews;
 		viewDepth = previousViewDepth;
 		view = views[viewDepth];
+		maskWays = previousMaskWays;
+		masksOfMasks = previousMasksOfMasks;
+		masksInHand = previousMasksInHand;
+		maskRuntime = previousMaskRuntime;
 		inlineTargetActive = previousInlineActive;
 		inlineTargetInterop = previousInlineInterop;
 		inlineTargetFinalizeInterop = previousFinalizeInterop;
@@ -683,6 +701,11 @@ class Painter
 		viewDepth = 0;
 		view = views[0];
 		view.setTo(0.0, 0.0, width, height);
+		// What was open when a draw before this one failed
+		maskWays.resize(0);
+		masksOfMasks.resize(0);
+		masksInHand.resize(0);
+		maskRuntime = null;
 	}
 
 	/**
@@ -999,58 +1022,22 @@ class Painter
 		}
 
 		var mask = !flattened ? object.mask : null;
-		var rectangularMaskBounds = mask != null ? getRectangularMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds) : null;
-		if (rectangularMaskBounds != null && cutsNothing(rectangularMaskBounds, object, parentTransform, skipOwnTransform, activeProjection)) mask = null;
-		var useRectangularMask = rectangularMaskBounds != null;
-		var isolatedMaskBounds = !useRectangularMask && mask != null && context.canUseIsolatedMaskFastPath()
-			? getIsolatedMaskBounds(mask, world, depth + 1, activeProjection, tempMaskBounds)
-			: null;
-		var useIsolatedMask = isolatedMaskBounds != null;
 		if (mask != null)
 		{
-			finishMaskBarrier(context);
-			if (useRectangularMask)
-			{
-				context.pushClipRect(rectangularMaskBounds);
-			}
-			else if (useIsolatedMask)
-			{
-				context.pushClipRect(isolatedMaskBounds);
-				context.beginIsolatedMask();
-				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
-				finishMaskBarrier(context);
-				context.activateIsolatedMask();
-			}
-			else
-			{
-				context.beginMask();
-				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
-				finishMaskBarrier(context);
-				context.activateMask();
-			}
+			var outerRuntime = maskRuntime;
+			maskRuntime = object.runtime;
+			openMask(mask, context, world, depth + 1, activeProjection, object, parentTransform, skipOwnTransform);
+			maskRuntime = outerRuntime;
 		}
 
 		renderObjectContents(object, context, world, worldAlpha, depth, ignoreCurrentFilter, activeProjection);
 
 		if (mask != null)
 		{
-			finishMaskBarrier(context);
-			if (useRectangularMask)
-			{
-				context.popClipRect();
-			}
-			else if (useIsolatedMask)
-			{
-				context.endIsolatedMask();
-				context.popClipRect();
-			}
-			else
-			{
-				context.deactivateMask();
-				drawMaskTree(mask, context, world, 1.0, depth + 1, activeProjection);
-				finishMaskBarrier(context);
-				context.endMask();
-			}
+			var outerRuntime = maskRuntime;
+			maskRuntime = object.runtime;
+			closeMask(mask, context, world, depth + 1, activeProjection);
+			maskRuntime = outerRuntime;
 		}
 
 		if (clipRect != null)
@@ -1747,18 +1734,173 @@ class Painter
 		drawChildren(container.__getChildrenUnsafe(), context, world, worldAlpha, depth + 1, projection);
 	}
 
+	/**
+		What is drawn from here on is seen only where `mask` has something, until {@link closeMask}. If the mask has a mask itself,
+		that cuts too.
+
+		@param parentTransform Where the mask is placed: as a child of what it masks.
+		@param object What is masked, placed in `objectTransform`: a rectangle that cuts nothing of it is left out. If `null`, none is.
+	**/
+	private function openMask(mask:DisplayObject, context:RenderContext, parentTransform:Matrix, depth:Int, projection:Projection3D, object:DisplayObject,
+			?objectTransform:Matrix, skipOwnTransform:Bool = false):Void
+	{
+		masksInHand.push(mask);
+		var own = getOwnMask(mask);
+		if (own != null)
+		{
+			var ownProjection = placeInMask(mask, parentTransform, depth, projection);
+			openMask(own, context, getMatrixAtDepth(depth), depth + 1, ownProjection, object, objectTransform, skipOwnTransform);
+		}
+
+		var way = MaskWay.NOTHING;
+		var bounds = getRectangularMaskBounds(mask, parentTransform, depth, projection, tempMaskBounds);
+		if (bounds != null)
+		{
+			if (object == null || !cutsNothing(bounds, object, objectTransform, skipOwnTransform, projection))
+			{
+				way = MaskWay.CLIP;
+				finishMaskBarrier(context);
+				context.pushClipRect(bounds);
+			}
+		}
+		else
+		{
+			finishMaskBarrier(context);
+			if (context.canUseIsolatedMaskFastPath()) bounds = getIsolatedMaskBounds(mask, parentTransform, depth, projection, tempMaskBounds);
+			if (bounds != null)
+			{
+				way = MaskWay.ISOLATED;
+				context.pushClipRect(bounds);
+				context.beginIsolatedMask();
+				drawMaskTree(mask, context, parentTransform, 1.0, depth, projection, true);
+				finishMaskBarrier(context);
+				context.activateIsolatedMask();
+			}
+			else
+			{
+				way = MaskWay.NESTED;
+				context.beginMask();
+				drawMaskTree(mask, context, parentTransform, 1.0, depth, projection, true);
+				finishMaskBarrier(context);
+				context.activateMask();
+			}
+		}
+		maskWays.push(way);
+		masksOfMasks.push(own);
+		masksInHand.pop();
+	}
+
+	/** Takes back what {@link openMask} did with the same. */
+	private function closeMask(mask:DisplayObject, context:RenderContext, parentTransform:Matrix, depth:Int, projection:Projection3D):Void
+	{
+		masksInHand.push(mask);
+		var own = masksOfMasks.pop();
+		switch (maskWays.pop())
+		{
+			case MaskWay.CLIP:
+				finishMaskBarrier(context);
+				context.popClipRect();
+			case MaskWay.ISOLATED:
+				finishMaskBarrier(context);
+				context.endIsolatedMask();
+				context.popClipRect();
+			case MaskWay.NESTED:
+				finishMaskBarrier(context);
+				context.deactivateMask();
+				drawMaskTree(mask, context, parentTransform, 1.0, depth, projection, true);
+				finishMaskBarrier(context);
+				context.endMask();
+			case _:
+		}
+		if (own != null)
+		{
+			var ownProjection = placeInMask(mask, parentTransform, depth, projection);
+			closeMask(own, context, getMatrixAtDepth(depth), depth + 1, ownProjection);
+		}
+		masksInHand.pop();
+	}
+
+	/** The mask of something that is, or is in, a mask. What is flattened was masked when it was. */
+	private inline function getOwnMask(object:DisplayObject):DisplayObject
+	{
+		var own = object._flattenTexture == null ? object.mask : null;
+		return own == null || masksInHand.indexOf(own) >= 0 ? null : own;
+	}
+
+	/** Puts where the mask's own content is in the matrix for `depth`. @return How that is projected, if it is. */
+	private function placeInMask(object:DisplayObject, parentTransform:Matrix, depth:Int, projection:Projection3D):Projection3D
+	{
+		var world = getMatrixAtDepth(depth);
+		var projectedSprite:Sprite = object._renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
+		if (projectedSprite == null || projectedSprite.isFlat)
+		{
+			object.__copyConcatenatedMatrix(parentTransform, world);
+			return projection;
+		}
+		world.identity();
+		return projection == null
+			? getProjectionAtDepth(depth).configureRoot(projectedSprite, parentTransform)
+			: getProjectionAtDepth(depth).configureNested(projectedSprite, projection, parentTransform);
+	}
+
+	/**
+		A part of a mask that has a mask of its own. Only what that shows of it counts, but that can't be told in the shape that the
+		other parts are drawn into: it is drawn into a texture first, which then is that part.
+	**/
+	private function drawMaskedPart(object:DisplayObject, context:RenderContext, parentTransform:Matrix, depth:Int, projection:Projection3D):Void
+	{
+		var x = 0.0, y = 0.0, right = currentViewRect.width, bottom = currentViewRect.height;
+		var into = getMatrixAtDepth(depth);
+		// In space, it is drawn where it is on the target
+		if (projection == null && object._renderKind != DisplayObject.KIND_PROJECTED_SPRITE)
+		{
+			object.__copyConcatenatedMatrix(parentTransform, into);
+			var bounds = transformRectangle(into, object.getLocalBounds(getRectAtDepth(depth)), getRectAtDepth(depth));
+			x = Math.max(x, Math.ffloor(bounds.x));
+			y = Math.max(y, Math.ffloor(bounds.y));
+			right = Math.min(right, Math.fceil(bounds.right));
+			bottom = Math.min(bottom, Math.fceil(bounds.bottom));
+		}
+		var width = Math.ceil(right - x), height = Math.ceil(bottom - y);
+		if (width <= 0 || height <= 0) return;
+
+		into.copyFrom(parentTransform);
+		into.tx -= x;
+		into.ty -= y;
+		finishMaskBarrier(context);
+		if (maskTextures == null) maskTextures = new FragmentFilter();
+		var texture = maskTextures.getCacheTexture(maskRuntime, width, height);
+		texture.data.topRowFirst = false;
+		context.pushRenderTarget(texture.renderTarget, offscreenViewport.setTo(0, 0, width, height, 1.0), 0x000000, 0.0, true);
+		var outerView = enterTarget(offscreenViewport);
+		openMask(object, context, into, depth + 1, projection, null);
+		var all = getMatrixAtDepth(depth + 1);
+		all.identity();
+		context.drawTexturedQuad(all, width, height, 1.0, BlendMode.NORMAL, Texture.sharedWhitePixel());
+		closeMask(object, context, into, depth + 1, projection);
+		leaveTarget(outerView);
+		context.popRenderTarget();
+		into.setTo(1.0, 0.0, 0.0, 1.0, x, y);
+		context.drawTexturedQuad(into, width, height, 1.0, BlendMode.NORMAL, texture);
+		maskTextures.releaseCacheTexture(texture);
+		#if telemetry
+		recordDirectDrawGroup("masked_part", BlendMode.NORMAL, 1, 4, 6, false, null, texture, null, "part of a mask with a mask of its own");
+		#end
+	}
+
 	#if telemetry
-	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void
+	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D,
+			ownMaskOpen:Bool = false):Void
 	{
 		if (!telemetryDetailCaptureEnabled)
 		{
-			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection);
+			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection, ownMaskOpen);
 			return;
 		}
 		telemetryCapture.pushObject(object, depth);
 		try
 		{
-			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection);
+			drawMaskTreeUnrecorded(object, context, parentTransform, parentAlpha, depth, projection, ownMaskOpen);
 		}
 		catch (error:Dynamic)
 		{
@@ -1768,28 +1910,29 @@ class Painter
 		telemetryCapture.popObject();
 	}
 
-	private function drawMaskTreeUnrecorded(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, projection:Projection3D):Void
+	private function drawMaskTreeUnrecorded(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, projection:Projection3D,
+			ownMaskOpen:Bool):Void
 	#else
-	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D):Void
+	private function drawMaskTree(object:DisplayObject, context:RenderContext, parentTransform:Matrix, parentAlpha:Float, depth:Int, ?projection:Projection3D,
+			ownMaskOpen:Bool = false):Void
 	#end
 	{
 		if (!object.visible || object.alpha <= 0.0) return;
+		// Without a runtime there is nothing to draw it into, as for a filter
+		if (!ownMaskOpen && maskRuntime != null && getOwnMask(object) != null)
+		{
+			drawMaskedPart(object, context, parentTransform, depth, projection);
+			return;
+		}
 		var flattened = object._flattenTexture != null;
 
 		var world = getMatrixAtDepth(depth);
 		var renderKind = object._renderKind;
-		var projectedSprite:Sprite = renderKind == DisplayObject.KIND_PROJECTED_SPRITE ? cast object : null;
-		var activeProjection = projection;
-		if (projectedSprite != null && !projectedSprite.isFlat)
+		var activeProjection = placeInMask(object, parentTransform, depth, projection);
+		if (renderKind == DisplayObject.KIND_PROJECTED_SPRITE)
 		{
-			world.identity();
-			if (activeProjection == null) activeProjection = getProjectionAtDepth(depth).configureRoot(projectedSprite, parentTransform);
-			else activeProjection = getProjectionAtDepth(depth).configureNested(projectedSprite, activeProjection, parentTransform);
-			if (activeProjection.shouldCull(projectedSprite.cullMode)) return;
-		}
-		else
-		{
-			object.__copyConcatenatedMatrix(parentTransform, world);
+			var projectedSprite:Sprite = cast object;
+			if (!projectedSprite.isFlat && activeProjection.shouldCull(projectedSprite.cullMode)) return;
 		}
 
 		var worldAlpha = parentAlpha * object.alpha;
@@ -1897,7 +2040,8 @@ class Painter
 			while (childIndex < childCount)
 			{
 				var child = children[childIndex];
-				drawMaskTree(child, context, world, worldAlpha, depth + 1, activeProjection);
+				// What masks something else isn't seen itself, in a mask as anywhere
+				if (!child.__isAssignedMask()) drawMaskTree(child, context, world, worldAlpha, depth + 1, activeProjection);
 				childIndex++;
 			}
 		}
@@ -2264,4 +2408,17 @@ class Painter
 		target.advancedBlendCompositeUs = advancedBlendCompositeUs;
 	}
 	#end
+}
+
+/** How an open mask cuts. */
+private enum abstract MaskWay(Int)
+{
+	/** It doesn't: all that is masked is in it. */
+	var NOTHING = 0;
+	/** It is a rectangle, and clips. */
+	var CLIP = 1;
+	/** It is the only one in the stencil, which is cleared after it. */
+	var ISOLATED = 2;
+	/** It is in the stencil with others, and is drawn once more to take it out. */
+	var NESTED = 3;
 }

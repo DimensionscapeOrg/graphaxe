@@ -206,6 +206,8 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	@:allow(gx.rendering.Painter)
 	private var _renderKind:Int = KIND_DISPLAY_OBJECT;
 	private var _maskOwner:DisplayObject = null;
+	/** The masks that are being asked whether they cover a point. */
+	private static final masksInHand:Array<DisplayObject> = [];
 	@:allow(gx.display.DisplayObjectContainer)
 	@:allow(gx.display.MovieClip)
 	private var _movieClipSubtreeCount:Int = 0;
@@ -1363,7 +1365,11 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		}
 		else if (_maskOwner != null)
 		{
-			_maskOwner.invalidateAppearance();
+			// Those that mask each other would go round for ever
+			var owner = _maskOwner;
+			_maskOwner = null;
+			owner.invalidateAppearance();
+			_maskOwner = owner;
 		}
 	}
 
@@ -1404,8 +1410,13 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	/** Whether this object's mask, which is placed in it as a child would be, covers a point in its local space. */
 	private function __maskCoversLocal(localX:Float, localY:Float):Bool
 	{
+		// Those that mask each other come to an end, as they do when they are drawn
+		if (masksInHand.indexOf(_mask) >= 0) return true;
 		_mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(localX, localY, _hitTestMaskPointHelper);
-		return _mask.__hitTestMaskLocal(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y) != null;
+		masksInHand.push(_mask);
+		var covers = _mask.__hitTestMaskLocal(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y) != null;
+		masksInHand.pop();
+		return covers;
 	}
 
 	@:dox(hide)
@@ -1414,6 +1425,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	{
 		if (!visible) return null;
 		if (_clipRect != null && !_clipRect.contains(localX, localY)) return null;
+		if (_mask != null && !__maskCoversLocal(localX, localY)) return null;
 		return getLocalBounds(_boundsHelper).contains(localX, localY) ? this : null;
 	}
 

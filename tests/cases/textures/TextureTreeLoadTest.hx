@@ -124,7 +124,7 @@ class TextureTreeLoadTest extends Test {
 		tree.getPage("c").atlas.dispose();
 	}
 
-	/** Nobody has to listen: what goes wrong then leaves things as they were, and no texture behind. For a sheet without its list see `faults.SheetFaults`. */
+	/** Nobody has to listen: what goes wrong then leaves things as they were, and no texture behind. For a sheet without its list see `PictureWithoutItsListTest`. */
 	public function testNobodyListens():Void {
 		var loads:Array<Void->Void> = [
 			() -> tree.loadTexture("c", "none.png", null), () -> tree.loadTexture("c", "none.dds", null), () -> tree.loadTexture("c", "wide.png", null),

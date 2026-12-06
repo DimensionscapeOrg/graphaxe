@@ -473,12 +473,13 @@ class DisplayObjectContainer extends DisplayObject
 	{
 		if (!visible) return null;
 		if (clipRect != null && !clipRect.contains(localX, localY)) return null;
+		if (_mask != null && !__maskCoversLocal(localX, localY)) return null;
 
 		var i = children.length - 1;
 		while (i >= 0)
 		{
 			var child = children[i];
-			if (!child.visible)
+			if (!child.visible || child.__isAssignedMask())
 			{
 				i--;
 				continue;
