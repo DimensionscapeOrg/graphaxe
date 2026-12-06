@@ -685,12 +685,29 @@ class Painter
 		view.setTo(0.0, 0.0, width, height);
 	}
 
-	/** Another target, this large, is drawn into until {@link popView}. @return What to give it. */
-	private inline function pushView(width:Float, height:Float):Int
+	/**
+		What is drawn from here on goes into a target of its own, until {@link leaveTarget}: that is what it is cut to, and where a
+		filter, a blend or a view in it finds what is on the target, not the screen.
+
+		@return What to give `leaveTarget`.
+	**/
+	private function enterTarget(viewport:Viewport):Int
 	{
 		var outerDepth = viewDepth;
-		nextView().setTo(0.0, 0.0, width, height);
+		nextView().setTo(0.0, 0.0, viewport.width, viewport.height);
+		copyViewport(view.outerViewport, activeViewport);
+		view.outerRect.copyFrom(currentViewRect);
+		copyViewport(activeViewport, viewport);
+		currentViewRect.setTo(0.0, 0.0, viewport.width, viewport.height);
 		return outerDepth;
+	}
+
+	private function leaveTarget(outerDepth:Int):Void
+	{
+		var left = views[outerDepth + 1];
+		copyViewport(activeViewport, left.outerViewport);
+		currentViewRect.copyFrom(left.outerRect);
+		popView(outerDepth);
 	}
 
 	/** Nothing is drawn outside `clip`, in pixels of the target, until {@link popView}. @return What to give it. */
@@ -1123,17 +1140,12 @@ class Painter
 		offscreenViewport.height = renderHeight;
 		offscreenViewport.pixelRatio = 1.0;
 
-		// The capture is the target while the object draws into it: a filtered descendant clips to the capture, not the screen
-		var outerX = activeViewport.x, outerY = activeViewport.y, outerWidth = activeViewport.width, outerHeight = activeViewport.height,
-			outerRatio = activeViewport.pixelRatio;
 		context.pushRenderTarget(filterTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
-		copyViewport(activeViewport, offscreenViewport);
-		var outerView = pushView(renderWidth, renderHeight);
+		var outerView = enterTarget(offscreenViewport);
 		drawObject(object, context, translation, 1.0, depth, true, true);
-		popView(outerView);
+		leaveTarget(outerView);
 		finishFilterCaptureBarrier(context);
 		context.popRenderTarget();
-		activeViewport.setTo(outerX, outerY, outerWidth, outerHeight, outerRatio);
 
 		var directFilter = filter.getDirectPass(object.runtime, renderWidth, renderHeight);
 		var filteredTransform = getMatrixAtDepth(depth + 1);
@@ -1264,9 +1276,9 @@ class Painter
 			offscreenViewport.pixelRatio = 1.0;
 
 			context.pushRenderTarget(sourceTexture.renderTarget, offscreenViewport, 0x000000, 0.0, true);
-			var outerView = pushView(sourceWidth, sourceHeight);
+			var outerView = enterTarget(offscreenViewport);
 			drawChildren(container.__getChildrenUnsafe(), context, sourceTranslation, 1.0, depth + 1, null);
-			popView(outerView);
+			leaveTarget(outerView);
 			finishSourceCacheBarrier(context);
 			context.popRenderTarget();
 			container.__markSourceCacheClean(bounds);
@@ -1447,6 +1459,8 @@ class Painter
 
 		extendRectangleToWholePixels(bounds, filterScale);
 		if (bounds.width <= 0.0 || bounds.height <= 0.0) return;
+		// tempBounds is shared: something filtered or blended that is drawn into the source below reuses it
+		var boundsX = bounds.x, boundsY = bounds.y, boundsWidth = bounds.width, boundsHeight = bounds.height;
 
 		var sourceWidth = snappedPixelLength(bounds.width, filterScale);
 		var sourceHeight = snappedPixelLength(bounds.height, filterScale);
@@ -1491,6 +1505,8 @@ class Painter
 			// A copy of the target, in its own row order; the composite reads it by fragment position
 			backdropTexture.data.topRowFirst = false;
 			context.copyCurrentRenderTargetToTexture(backdropTexture, backdropBounds, backdropRect);
+			// As are the rectangles by depth, by what is deep enough in it
+			var backdropX = backdropRect.x, backdropY = backdropRect.y, copiedWidth = backdropRect.width, copiedHeight = backdropRect.height;
 
 			if (!useSourceCache || filter != null)
 			{
@@ -1501,7 +1517,7 @@ class Painter
 
 				// Upside down, top row first, as any filter capture: `filter` below gets a top-left origin
 				rawSourceTexture.data.topRowFirst = true;
-				sourceTranslation.setTo(filterScale, 0.0, 0.0, -filterScale, -bounds.x * filterScale, sourceHeight + bounds.y * filterScale);
+				sourceTranslation.setTo(filterScale, 0.0, 0.0, -filterScale, -boundsX * filterScale, sourceHeight + boundsY * filterScale);
 				context.pushRenderTarget(rawSourceTexture.renderTarget, offscreenViewport.setTo(0, 0, sourceWidth, sourceHeight, 1.0), 0x000000, 0.0, true);
 				sourceRenderTargetPushed = true;
 
@@ -1513,8 +1529,8 @@ class Painter
 						0.0,
 						0.0,
 						-filterScale,
-						(cachedSourceBounds.x - bounds.x) * filterScale,
-						sourceHeight - (cachedSourceBounds.y - bounds.y) * filterScale
+						(cachedSourceBounds.x - boundsX) * filterScale,
+						sourceHeight - (cachedSourceBounds.y - boundsY) * filterScale
 					);
 					context.drawTexturedQuad(sourceTransform, cachedSourceBounds.width, cachedSourceBounds.height, 1.0, BlendMode.NORMAL, sourceTexture);
 					#if telemetry
@@ -1527,15 +1543,15 @@ class Painter
 					var previousRenderBlendOverride = object.__renderBlendOverride;
 					ignoredCompositeRoot = object;
 					object.__renderBlendOverride = BlendMode.NORMAL;
-					var outerView = pushView(sourceWidth, sourceHeight);
+					var outerView = enterTarget(offscreenViewport);
 					try
 					{
 						drawObject(object, context, sourceTranslation, 1.0, depth, true, true);
-						popView(outerView);
+						leaveTarget(outerView);
 					}
 					catch (error:Dynamic)
 					{
-						popView(outerView);
+						leaveTarget(outerView);
 						ignoredCompositeRoot = previousIgnoredCompositeRoot;
 						object.__renderBlendOverride = previousRenderBlendOverride;
 						throw error;
@@ -1557,11 +1573,11 @@ class Painter
 				rawSourceTexture = null;
 			}
 
-			compositor.configure(mode, backdropTexture, backdropRect);
+			compositor.configure(mode, backdropTexture, backdropRect.setTo(backdropX, backdropY, copiedWidth, copiedHeight));
 			finalTransform.copyFrom(worldTransform);
-			appendTranslation(finalTransform, bounds.x, bounds.y);
+			appendTranslation(finalTransform, boundsX, boundsY);
 			var finalAlpha = object.alpha > 0.0 ? worldAlpha / object.alpha : worldAlpha;
-			context.drawFilteredQuad(finalTransform, bounds.width, bounds.height, finalAlpha, BlendMode.NONE, sourceTexture, compositor);
+			context.drawFilteredQuad(finalTransform, boundsWidth, boundsHeight, finalAlpha, BlendMode.NONE, sourceTexture, compositor);
 			#if telemetry
 			recordDirectDrawGroup("composite_quad", BlendMode.NONE, 1, 4, 6, false, null, sourceTexture, null, "backdrop composite");
 			#end

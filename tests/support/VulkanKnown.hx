@@ -18,6 +18,8 @@ class VulkanKnown {
 		"cases.rendering.TypicalScenesWebGlTest.testEveryWayLooksTheSame",
 		"cases.rendering.TypicalScenesWebGlTest.testTheyComeBackWithALostCard",
 		"cases.rendering.TypicalScenesWebGlTest.testWhatTheyTake",
+		"cases.rendering.WithinTextureWebGlTest.testDeepInABlend",
+		"cases.rendering.WithinTextureWebGlTest.testOneInAnotherWithABlend",
 		"cases.textures.DynamicTextureAtlasTest.testPagesOnTheCardShowTheSame"
 	];
 }

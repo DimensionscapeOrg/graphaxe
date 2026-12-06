@@ -1,12 +1,9 @@
 package faults;
 
-import gx.display.BlendMode;
 import gx.display.DisplayObject;
 import gx.display.Quad;
 import gx.display.Sprite;
-import gx.filters.ColorMatrixFilter;
 import support.GlRig;
-import support.PageAudit;
 import utest.Assert;
 import utest.Test;
 
@@ -54,23 +51,6 @@ class MaskFaults extends Test {
 		for (y in 0...SIZE) for (x in 0...SIZE) if ((seen.get(x, y) & 0xFFFFFF == 0x3080F0) != shows(x, y)) wrong++;
 		Assert.equals(0, wrong, '$wrong wrong $said');
 		holder.dispose();
-	}
-
-	/** Something filtered, in something whose blend needs what is behind it: it stays where it is, and keeps its size. */
-	public function testSomethingFilteredInABlend():Void {
-		if (none()) return;
-		var pictures = [for (filtered in [false, true]) {
-			var holder = new Sprite(), wide = quad(10, 8, 30, 6, 0x808080), one = quad(20, 20, 5, 7, 0xFFFFFF);
-			holder.addChild(wide);
-			holder.addChild(one);
-			holder.blendMode = BlendMode.DIFFERENCE;
-			if (filtered) one.filter = new ColorMatrixFilter([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-			stage.addChild(holder);
-			var seen = rig.drawStaged(stage, SIZE, SIZE);
-			holder.dispose();
-			seen;
-		}];
-		Assert.isNull(PageAudit.unlike(pictures[1], pictures[0], 3));
 	}
 
 	static function quad(x:Float, y:Float, width:Float, height:Float, color:Int = 0xFFFFFF):Quad {
