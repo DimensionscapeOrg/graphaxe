@@ -118,6 +118,13 @@ class PainterWaysWebGlTest extends Test {
 				one.pivotY = 6;
 				one.rotation = 0.5;
 			})}, {name: "skewed", make: () -> with(quad(0, 0, 16, 12), one -> one.skewX = 0.3)}, {name: "skewed the other way", make: () -> with(quad(0, 0, 16, 12), one -> one.skewY = 0.3)},
+			{name: "slanted, as high as it", make: () -> with(quad(0, 0, 16, 12), one -> {
+				one.skewX = 0.5;
+				one.scaleY = 1 / Math.cos(0.5);
+			})}, {name: "slanted, as wide as it", make: () -> with(quad(0, 0, 16, 12), one -> {
+				one.skewY = 0.5;
+				one.scaleX = 1 / Math.cos(0.5);
+			})},
 			{name: "a picture", make: () -> new Image(PictureFixture.numbered(16, 12, new Rectangle(2, 2, 5, 5)).texture())}, {name: "clipped", make: () -> with(quad(0, 0, 16, 12), one -> one.clipRect = new Rectangle(0, 0, 4, 4))},
 			{name: "masked", make: () -> with(quad(0, 0, 16, 12), one -> one.mask = quad(0, 0, 5, 5))}, {name: "filtered", make: () -> with(quad(0, 0, 16, 12), one -> one.filter = fade())},
 			{name: "unseen", make: () -> with(quad(0, 0, 16, 12), one -> one.visible = false)}, {name: "clear", make: () -> with(quad(0, 0, 16, 12), one -> one.alpha = 0)}, {name: "of no size", make: () -> with(quad(0, 0, 16, 12), one -> one.scaleX = 0)},
@@ -350,7 +357,154 @@ class PainterWaysWebGlTest extends Test {
 		}
 	}
 
+	/** A clip that starts further in leaves out what is before it. */
+	public function testLeftOutBeforeAClip():Void {
+		if (none()) return;
+		for (across in [true, false]) {
+			var outer = new Sprite(), holder = new Sprite();
+			outer.addChild(holder);
+			outer.addChild(quad(0, 0, 3, 3));
+			for (at in [-30, 1, 10, 30, 80]) holder.addChild(across ? quad(at, 20, 4, 4) : quad(20, at, 4, 4));
+			outer.clipRect = across ? new Rectangle(24, 0, 100, 100) : new Rectangle(0, 24, 100, 100);
+			stage.addChild(outer);
+			see();
+			Assert.equals(5, rig.staged.skippedObjects, 'across $across');
+			outer.dispose();
+		}
+	}
+
+	/** A clip that cuts nothing off isn't needed. Whichever way its holder lies, one that cuts something off one side is. */
+	public function testAClipCutsEverySide():Void {
+		if (none()) return;
+		for (turns in 0...4) for (mirrored in [false, true]) for (side in 0...5) {
+			var pictures = [for (clipped in [true, false]) {
+				var holder = new Sprite(), one = new Sprite(), left = side == 0 ? -9 : -3, right = side == 1 ? 9 : 4, top = side == 2 ? -9 : -2, bottom = side == 3 ? 9 : 3;
+				if (!clipped) {
+					// Just what is within
+					left = left < -5 ? -5 : left;
+					right = right > 5 ? 5 : right;
+					top = top < -5 ? -5 : top;
+					bottom = bottom > 5 ? 5 : bottom;
+				}
+				one.addChild(quad(left, top, right - left, bottom - top));
+				one.x = 2;
+				one.y = -3;
+				if (clipped) one.clipRect = new Rectangle(-5, -5, 10, 10);
+				holder.addChild(one);
+				// More than one, or it isn't looked at where they are
+				holder.addChild(quad(-12, -12, 2, 1, 0xFF0000));
+				holder.x = holder.y = SIZE >> 1;
+				holder.rotation = turns * Math.PI / 2;
+				if (mirrored) holder.scaleX = -1;
+				stage.addChild(holder);
+				var seen = see();
+				holder.dispose();
+				seen;
+			}];
+			var wrong = PageAudit.unlike(pictures[0], pictures[1]);
+			Assert.isNull(wrong, '$turns quarter turns, mirrored $mirrored, side $side: $wrong');
+		}
+	}
+
+	/** A filter that changes nothing changes nothing: neither how clear a thing is, nor what it does to what is behind it. */
+	public function testAFilterKeepsAlpha():Void {
+		if (none()) return;
+		stage.addChild(quad(0, 10, SIZE, 12, 0x30C0A0));
+		for (blend in [BlendMode.NORMAL, BlendMode.ADD, BlendMode.OVERLAY, BlendMode.DIFFERENCE]) for (alpha in [1, 0.5]) for (round in [1, 0.5]) {
+			var pictures = [for (filtered in [false, true]) {
+				var holder = new Sprite(), one = quad(6, 4, 20, 15, 0xC06020);
+				holder.addChild(one);
+				holder.alpha = round;
+				one.alpha = alpha;
+				one.blendMode = blend;
+				if (filtered) one.filter = new ColorMatrixFilter([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+				stage.addChild(holder);
+				var seen = see();
+				holder.dispose();
+				seen;
+			}];
+			var wrong = PageAudit.unlike(pictures[1], pictures[0], 3);
+			Assert.isNull(wrong, '$blend, $alpha in $round: $wrong');
+		}
+	}
+
+	/** Drawn into a texture by itself, a thing has its filter all the same. */
+	public function testAFilterIntoATexture():Void {
+		if (none()) return;
+		var into = new RenderTexture(rig.runtime, 16, 12, true, true, 1), one = quad(0, 0, 16, 12, 0xFF8000);
+		stage.addChild(one);
+		for (bundled in [false, true]) for (filtered in [true, false]) {
+			one.filter = filtered ? fade() : null;
+			if (bundled) into.drawBundled(() -> into.draw(one)) else into.draw(one);
+			var alpha = captured(into).get(8, 6) >>> 24;
+			Assert.isTrue(Math.abs(alpha - (filtered ? 128 : 255)) <= 1, 'bundled $bundled, filtered $filtered: $alpha');
+		}
+		into.dispose();
+	}
+
+	/** What is larger than any texture can have a filter, drawn small. */
+	public function testAFilterOnSomethingHuge():Void {
+		if (none()) return;
+		var one = quad(4, 6, 40000, 30000, 0x20A060);
+		one.scaleX = one.scaleY = 0.001;
+		one.filter = new ColorMatrixFilter([0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+		stage.addChild(one);
+		var seen = see();
+		for (at in [[6, 8], [42, 34], [20, 20]]) Assert.isTrue(PageAudit.unlike(seen.cut(at[0], at[1], 1, 1), quadOf(0xA02060), 2) == null, '$at is ${StringTools.hex(seen.get(at[0], at[1]))}');
+		for (at in [[2, 8], [46, 20], [20, 38]]) Assert.equals(BACK, seen.get(at[0], at[1]) & 0xFFFFFF);
+	}
+
+	/** Kept drawn or not, a holder looks the same, whatever is in it, also once that has changed. */
+	public function testKeptDrawnWithAnythingInIt():Void {
+		if (none()) return;
+		var kinds:Array<{name:String, change:Quad->Void}> = [
+			{name: "plain", change: one -> {}}, {name: "half clear", change: one -> one.alpha = 0.5}, {name: "added", change: one -> one.blendMode = BlendMode.ADD},
+			{name: "multiplied", change: one -> one.blendMode = BlendMode.MULTIPLY}, {name: "masked", change: one -> one.mask = with(quad(9, 2, 8, 8), mask -> mask.rotation = 0.6)},
+			{name: "filtered", change: one -> one.filter = fade()}, {name: "clipped", change: one -> one.clipRect = new Rectangle(2, 2, 5, 5)}, {name: "gone", change: one -> one.removeFromParent()}
+		];
+		for (first in kinds) for (second in kinds) {
+			var pictures = [for (kept in [false, true]) {
+				var holder = both(quad(3, 4, 20, 14, 0x4060C0), quad(8, 7, 20, 14, 0xC04020)), one:Quad = cast holder.getChildAt(1), seen = [];
+				holder.x = 5;
+				if (kept) holder.cacheMode = CacheMode.SOURCE;
+				stage.addChild(holder);
+				first.change(one);
+				seen.push(see());
+				if (first.name != "gone") second.change(one);
+				seen.push(see());
+				one.dispose();
+				holder.dispose();
+				seen;
+			}];
+			for (i in 0...2) {
+				var wrong = PageAudit.unlike(pictures[1][i], pictures[0][i], 3);
+				Assert.isNull(wrong, '${first.name}, then ${second.name}, picture $i: $wrong');
+			}
+		}
+	}
+
+	/** Frame after frame, what is behind a blend is copied to the same textures. */
+	public function testNothingIsKeptOfEachFrame():Void {
+		if (none()) return;
+		var one = quad(6, 4, 20, 15, 0xC06020);
+		one.blendMode = BlendMode.OVERLAY;
+		stage.addChild(one);
+		for (filtered in [false, true]) {
+			one.filter = filtered ? new GlowFilter(0xFFFFFF, 1, 3, 3, 2) : null;
+			for (_ in 0...3) see();
+			var before = rig.textureMemory();
+			for (_ in 0...8) see();
+			Assert.equals(before, rig.textureMemory(), 'filtered $filtered');
+		}
+	}
+
 	// -- What the tests are made with
+
+	static function quadOf(color:Int):PictureFixture {
+		var one = new PictureFixture(1, 1);
+		one.set(0, 0, 0xFF000000 | color);
+		return one;
+	}
 
 	function none(screen:Bool = false):Bool {
 		var none = rig == null || screen && !GlRig.READS_SCREEN;
