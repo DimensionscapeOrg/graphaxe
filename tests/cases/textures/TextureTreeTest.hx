@@ -447,6 +447,19 @@ class TextureTreeTest extends Test {
 		Assert.equals(1, tree.pageCount);
 	}
 
+	/** A page's name is its own among all books. */
+	public function testAPageOfThatNameInAnotherBook():Void {
+		var tree = tree(32, 1, 1, HYBRID);
+		tree.addBook("small", new TextureBookOptions(16, 16));
+		tree.addTexturePage("x", picture(32, 32));
+		refused(() -> tree.addTexturePageToBook("small", "x", picture(16, 16)));
+		refused(() -> tree.addAtlasToBook("small", "x", new TextureAtlas(picture(16, 16))));
+		tree.addTexturePageToBook("small", "y", picture(16, 16));
+		refused(() -> tree.addTexturePage("y", picture(32, 32)));
+		Assert.same(["x", "y"], tree.getPageIds());
+		Assert.equals(32.0, tree.getTexture("x").width);
+	}
+
 	/** A tree takes only the kind of pages it was made for. */
 	public function testAPolicyDecidesWhatIsTaken():Void {
 		var managed = tree(32), fixed = tree(32, 1, 1, FIXED), bytes = PictureFixture.numbered(4, 4).pixels;

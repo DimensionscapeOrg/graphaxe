@@ -10,6 +10,7 @@ import support.ArtBackend;
 import support.PageAudit;
 import support.PictureFixture;
 import utest.Assert;
+import utest.Async;
 import utest.Test;
 
 /** Pictures a tree fetches by itself: each comes once, whenever it does, and what goes wrong is told and leaves nothing behind. */
@@ -151,6 +152,36 @@ class TextureTreeLoadTest extends Test {
 		}
 		alone.dispose();
 	}
+
+	#if js
+	/** Without a store of its own a tree fetches pictures all the same, and tells once of those it can't keep. */
+	public function testFetchedWithoutAStore(async:Async):Void {
+		var alone = new TextureTree(null, new TextureTreeOptions(32, 32, 1, 1, null, CPU, STANDARD, HYBRID)), told = 0, steps:Array<Void->Void> = [];
+		function next():Void steps.shift()();
+		function refused(error:Dynamic):Void {
+			faults.push(error);
+			next();
+		}
+		steps = [
+			() -> alone.loadTexture("a", DOT, _ -> next(), refused),
+			() -> alone.loadTexture("a", DOT, _ -> told++, refused),
+			() -> alone.loadTexturePage("b", DOT, _ -> told++, refused),
+			() -> {
+				Assert.equals(2, faults.length);
+				Assert.equals(0, told);
+				Assert.same(["a"], alone.getEntryIds());
+				Assert.equals(1, alone.pageCount);
+				Assert.isTrue(alone.getTexture("a").width == 1 && !alone.getTexture("a").data.disposed);
+				alone.dispose();
+				async.done();
+			}
+		];
+		next();
+	}
+
+	/** One pixel. **/
+	static final DOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+	#end
 
 	/** Told once, with the tree as it was. **/
 	function failed(load:Void->Void, ?pos:haxe.PosInfos):Void {

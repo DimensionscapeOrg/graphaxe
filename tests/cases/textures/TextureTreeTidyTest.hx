@@ -252,6 +252,8 @@ class TextureTreeTidyTest extends Test {
 		tree.evict("again");
 		Assert.equals(0, copied(tree, () -> tree.tidy(1000, 0)));
 		Assert.raises(() -> tree.tidy(-1));
+		// No time at all is little, but nothing wrong
+		tree.tidy(0);
 		Assert.raises(() -> tree.tidy(1, -1));
 		Assert.raises(() -> tree.tidy(Math.NaN));
 	}
