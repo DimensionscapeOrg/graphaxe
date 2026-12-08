@@ -2,6 +2,7 @@ package cases.rendering;
 
 import gx.display.BlendMode;
 import gx.display.CacheMode;
+import gx.display.Canvas;
 import gx.display.DisplayObject;
 import gx.display.Image;
 import gx.display.MeshBatch;
@@ -15,9 +16,12 @@ import gx.math.Matrix;
 import gx.math.Rectangle;
 import gx.rendering.RenderContext;
 import gx.rendering.ITextureUsageObserver;
+import gx.rendering.RenderStats;
 import gx.textures.RenderTexture;
 import gx.textures.Texture;
 import gx.textures.TextureSmoothing;
+import gx.textures.TextureTree;
+import gx.textures.TextureTreeOptions;
 import lime.graphics.opengl.GL;
 import support.GlRig;
 import support.PageAudit;
@@ -66,7 +70,15 @@ class PainterWaysWebGlTest extends Test {
 			{name: "a picture", make: () -> with(new Image(red), one -> one.x = one.y = 9)}, {name: "two", make: () -> both(quad(2, 3, 10, 10), quad(20, 14, 13, 9))},
 			{name: "two, clipped", make: () -> with(both(quad(2, 3, 10, 10), quad(20, 14, 13, 9)), one -> one.clipRect = new Rectangle(5, 0, 20, 20))},
 			{name: "one kept drawn", make: () -> with(both(quad(2, 3, 10, 10), quad(20, 14, 13, 9)), one -> one.cacheMode = CacheMode.SOURCE)},
-			{name: "one nearer", make: () -> with(both(quad(18, 20, 10, 5), quad(25, 24, 3, 9)), one -> {
+			{name: "one kept drawn, clipped", make: () -> with(both(quad(2, 3, 10, 10), quad(20, 14, 13, 9)), one -> {
+				one.cacheMode = CacheMode.SOURCE;
+				one.clipRect = new Rectangle(5, 0, 20, 20);
+			})}, {name: "one drawn on", make: () -> with(new Canvas(), one -> one.graphics.beginFill(0xFFFFFF).drawRect(4, 6, 17, 9).endFill())},
+			{name: "one nearer, clipped", make: () -> with(both(quad(18, 20, 10, 5), quad(25, 24, 3, 9)), one -> {
+				one.focalLength = 100;
+				one.z = 50;
+				one.clipRect = new Rectangle(20, 20, 6, 9);
+			})}, {name: "one nearer", make: () -> with(both(quad(18, 20, 10, 5), quad(25, 24, 3, 9)), one -> {
 				one.focalLength = 100;
 				one.z = 50;
 			})}, {name: "nothing", make: () -> new Sprite()}, {name: "a mesh by itself", make: () -> {
@@ -460,7 +472,11 @@ class PainterWaysWebGlTest extends Test {
 		var kinds:Array<{name:String, change:Quad->Void}> = [
 			{name: "plain", change: one -> {}}, {name: "half clear", change: one -> one.alpha = 0.5}, {name: "added", change: one -> one.blendMode = BlendMode.ADD},
 			{name: "multiplied", change: one -> one.blendMode = BlendMode.MULTIPLY}, {name: "masked", change: one -> one.mask = with(quad(9, 2, 8, 8), mask -> mask.rotation = 0.6)},
-			{name: "filtered", change: one -> one.filter = fade()}, {name: "clipped", change: one -> one.clipRect = new Rectangle(2, 2, 5, 5)}, {name: "gone", change: one -> one.removeFromParent()}
+			{name: "filtered", change: one -> one.filter = fade()}, {name: "glowing", change: one -> one.filter = new GlowFilter(0xFFFFFF, 1, 3, 3, 2)},
+			{name: "glowing further in", change: one -> {
+				one.filter = new GlowFilter(0xFFFFFF, 1, 3, 3, 2);
+				one.parent.addChild(with(new Sprite(), holder -> holder.addChild(one)));
+			}}, {name: "clipped", change: one -> one.clipRect = new Rectangle(2, 2, 5, 5)}, {name: "gone", change: one -> one.removeFromParent()}
 		];
 		for (first in kinds) for (second in kinds) {
 			var pictures = [for (kept in [false, true]) {
@@ -481,6 +497,81 @@ class PainterWaysWebGlTest extends Test {
 				Assert.isNull(wrong, '${first.name}, then ${second.name}, picture $i: $wrong');
 			}
 		}
+	}
+
+	/** Of a long list only what is on the screen is kept, and it looks the same wherever it is moved to, also once it has changed. */
+	public function testALongListKeptDrawn():Void {
+		if (none()) return;
+		var lists = [for (kept in [false, true]) {
+			var list = new Sprite();
+			for (i in 0...200) list.addChild(quad(3 + i % 7, i * 20, 25, 13, 0x102030 * (i % 5 + 1)));
+			if (kept) {
+				list.cacheMode = CacheMode.SOURCE;
+				list.cacheClipsToTarget = true;
+			}
+			list;
+		}], before = rig.textureMemory();
+		function same(name:String):RenderStats {
+			var pictures = [for (list in lists) {
+				stage.addChild(list);
+				var seen = see();
+				stage.removeChild(list);
+				seen;
+			}];
+			var wrong = PageAudit.unlike(pictures[1], pictures[0], 2);
+			Assert.isNull(wrong, '$name: $wrong');
+			return rig.staged;
+		}
+		for (at in [0, -5, -30, -31, -400, -2000, 30, 60, 500, 0, -3990, -5000]) {
+			for (list in lists) list.y = at;
+			same('at $at');
+		}
+		if (GlRig.COUNTS) Assert.isTrue(rig.textureMemory() - before < 600000, '${rig.textureMemory() - before} bytes');
+		// Moved past what was kept it is drawn once, with some room to go on, so then it isn't again: one picture and nothing else
+		for (list in lists) list.y = -1000;
+		same("somewhere");
+		for (step in 1...5) {
+			for (list in lists) list.y = -1000 - step * 2;
+			var quads = same('$step on').quads;
+			if (step > 1) Assert.equals(1, quads, '$step on');
+		}
+		for (list in lists) list.getChildAt(51).visible = false;
+		same("one gone");
+		for (list in lists) list.scaleX = -1;
+		for (list in lists) list.x = 40;
+		same("mirrored");
+		for (list in lists) list.blendMode = BlendMode.DIFFERENCE;
+		same("with a blend");
+		for (list in lists) list.blendMode = BlendMode.NORMAL;
+		for (list in lists) while (list.numChildren > 0) list.removeChildAt(0).dispose();
+		same("none left");
+		for (list in lists) list.dispose();
+	}
+
+	/** Of a frame like the last nothing is looked through again, wherever the host has put it. After a picture was moved to another page, it is. */
+	public function testAFrameIsShownAgain():Void {
+		if (none(true)) return;
+		var ear = new Ear(), painter = @:privateAccess rig.runtime.painter, tree = new TextureTree(null, new TextureTreeOptions(16, 16, 0));
+		// Four to a page, and one on the next
+		for (i in 0...5) tree.addTexture('part$i', PictureFixture.numbered(8, 8, i + 1).texture());
+		stage.addChild(new Image(tree.getTexture("part4")));
+		painter.textureUsageObserver = ear;
+		for (host in [new Matrix(), new Matrix(2), new Matrix(2, 0.25), new Matrix(2, 0.25, 0.5), new Matrix(2, 0.25, 0.5, 1.5), new Matrix(2, 0.25, 0.5, 1.5, 3), new Matrix(2, 0.25, 0.5, 1.5, 3, 4)]) {
+			ear.again = 0;
+			for (_ in 0...5) rig.drawScreen(host);
+			Assert.isTrue(ear.again > 0, '$host');
+		}
+		var was = rig.drawScreen(), texture = tree.getTexture("part4"), revision = texture.placementRevision;
+		for (_ in 0...3) rig.drawScreen();
+		tree.options.tidyRestSeconds = 0;
+		tree.options.tidySpareRoom = 0;
+		for (i in 0...2) tree.evict('part$i');
+		while (tree.tidy(1000, 1 << 20)) {}
+		Assert.isTrue(texture.placementRevision > revision);
+		for (_ in 0...3) Assert.isNull(PageAudit.unlike(rig.drawScreen(), was), 'moved ${texture.placementRevision - revision} times');
+		painter.textureUsageObserver = null;
+		stage.removeChildAt(0).dispose();
+		tree.dispose();
 	}
 
 	/** Frame after frame, what is behind a blend is copied to the same textures. */
@@ -553,6 +644,7 @@ class PainterWaysWebGlTest extends Test {
 
 private class Ear implements ITextureUsageObserver {
 	public var before:Int = 0;
+	public var again:Int = 0;
 	public var seen:Array<Texture> = [];
 
 	public function new() {}
@@ -561,5 +653,5 @@ private class Ear implements ITextureUsageObserver {
 
 	public function observeTexture(texture:Texture):Void seen.push(texture);
 
-	public function replayRetainedFrame():Void {}
+	public function replayRetainedFrame():Void again++;
 }
