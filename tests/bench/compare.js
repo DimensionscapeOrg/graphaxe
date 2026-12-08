@@ -8,12 +8,11 @@
 "use strict";
 
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { spawn, spawnSync } = require("child_process");
 const { pathToFileURL } = require("url");
-const { findBrowser, waitForFile, endBrowser } = require("../run-browser.js");
+const { findBrowser, makeProfile, waitForFile, endBrowser } = require("../run-browser.js");
 
 // No scene is timed for longer than this in milliseconds, but for a least number of frames: some take a second a frame when slowed.
 const WIDTH = 1280, HEIGHT = 720, WARM = 12, LONGEST = 800, LEAST = 3;
@@ -119,7 +118,7 @@ async function web() {
 		...defines.flatMap((name) => ["-D", name]), "-main", "bench.WebBench", "-js", path.join(out, "bench.js")]));
 	const page = path.join(root, "bench.html");
 	fs.writeFileSync(page, `<!doctype html><meta charset="utf-8"><title>Graphaxe bench</title>${outs.map((out) => `<script src="${path.basename(out)}/bench.js"></script>`).join("")}`);
-	const profile = fs.mkdtempSync(path.join(os.tmpdir(), "graphaxe-bench-"));
+	const profile = makeProfile("bench");
 	const browser = spawn(findBrowser(), ["--headless=new", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
 	try {
 		const portFile = path.join(profile, "DevToolsActivePort");

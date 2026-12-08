@@ -31,6 +31,30 @@ function findBrowser() {
 	return candidates.find((candidate) => candidate && fs.existsSync(candidate));
 }
 
+// Makes the folder a browser keeps its profile in, `graphaxe-<kind>-<process id>-<six letters>`, and deletes those of
+// runs that were stopped before they could.
+function makeProfile(kind) {
+	for (const name of fs.readdirSync(os.tmpdir())) {
+		const owner = /^graphaxe-(?:tests|bench)-(\d+)-\w{6}$/.exec(name);
+		if (!owner || isRunning(Number(owner[1]))) continue;
+		try {
+			fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+		} catch (_) {
+			// Something still holds it: the next run tries again
+		}
+	}
+	return fs.mkdtempSync(path.join(os.tmpdir(), `graphaxe-${kind}-${process.pid}-`));
+}
+
+function isRunning(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return error.code !== "ESRCH";
+	}
+}
+
 async function waitForFile(file, timeoutMs) {
 	const end = Date.now() + timeoutMs;
 	while (!fs.existsSync(file) || fs.readFileSync(file, "utf8").trim().length === 0) {
@@ -98,7 +122,7 @@ async function main() {
 		process.exit(2);
 	}
 
-	const profile = fs.mkdtempSync(path.join(os.tmpdir(), "graphaxe-tests-"));
+	const profile = makeProfile("tests");
 	const child = spawn(browser, [
 		"--headless=new",
 		"--disable-gpu",
@@ -146,5 +170,5 @@ async function endBrowser(child, profile) {
 	console.error("The browser still holds its profile, which stays behind: " + profile);
 }
 
-module.exports = { findBrowser, waitForFile, endBrowser };
+module.exports = { findBrowser, makeProfile, waitForFile, endBrowser };
 if (require.main === module) main();
