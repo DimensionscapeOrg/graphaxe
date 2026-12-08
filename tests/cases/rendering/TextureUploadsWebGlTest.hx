@@ -2,6 +2,7 @@ package cases.rendering;
 
 import gx.display.Image;
 import gx.display.Sprite;
+import gx.errors.ArgumentError;
 import gx.math.Rectangle;
 import gx.textures.Bc7Encoder;
 import gx.textures.Texture;
@@ -178,6 +179,54 @@ class TextureUploadsWebGlTest extends Test {
 			family.dispose();
 		}
 		finish([]);
+	}
+
+	/** An array that is ready takes nothing more, and one of which something changed is made ready anew, halfway through as well. */
+	public function testAnArrayAskedForAgain():Void {
+		if (!open()) return;
+		var row = WIDTH * 4, whole = row * HEIGHT, arts = [for (i in 0...3) picture(30 + i)], textures = [for (one in arts) texture(one)], family = new TextureArrayFamily("again"), lonely = texture(picture(40));
+		// The second place stays empty
+		for (i in 0...3) family.addTextureData(textures[i].data, i == 0 ? 0 : i + 1);
+		var ready = () -> inSteps(() -> rig.context.prepareTextureArray(family, whole), whole);
+		for (layer in [-1, 1, 4]) Assert.raises(() -> rig.context.prepareTextureArrayBinding(family, layer), ArgumentError);
+		Assert.raises(() -> rig.context.prepareTextureArrayBinding(null, 0), ArgumentError);
+		Assert.raises(() -> rig.context.prepareTextureArray(family, -1), ArgumentError);
+		Assert.raises(() -> rig.context.prepareTextureArray(family, whole, Math.NaN), ArgumentError);
+		// Nothing is there yet to be refreshed, and one in no array never has anything
+		for (one in [textures[0], lonely]) Assert.raises(() -> rig.context.refreshTextureArrayLayer(one.data, whole));
+		Assert.isFalse(rig.context.prepareTextureArray(family, whole, 0).complete, "its time was over before it began");
+		Assert.equals(whole * 3, ready());
+		for (layer in [0, 2, 3]) Assert.notNull(rig.context.prepareTextureArrayBinding(family, layer));
+		Assert.raises(() -> rig.context.refreshTextureArrayLayer(textures[0].data, -1), ArgumentError);
+		rig.meter.reset();
+		Assert.isTrue(rig.context.prepareTextureArray(family, 0).complete);
+		for (one in textures) Assert.isTrue(rig.context.refreshTextureArrayLayer(one.data, 0).complete);
+		shows(textures, arts, "ready");
+		if (GlRig.COUNTS) Assert.equals(0, rig.meter.textureBytes);
+		for (i in 0...3) {
+			var part = PictureFixture.numbered(4, 3, null, 50 + i);
+			arts[i].paste(part, 2 * i, i);
+			textures[i].data.__updatePixelRegion(2 * i, i, 4, 3, part.pixels);
+			// By itself only what changed is sent, and the array is ready with that
+			if (i == 1) Assert.equals(4 * 3 * 4, inSteps(() -> rig.context.refreshTextureArrayLayer(textures[i].data, 16), 16));
+			Assert.equals(i == 1 ? 0 : whole * 3, ready(), 'layer $i');
+			shows(textures, arts, 'layer $i changed');
+			if (GlRig.COUNTS) Assert.equals(0, rig.last.textureBytes);
+		}
+		// Halfway through, one changes: all of it is sent again, and nothing of what it was is left
+		rig.context.cancelTextureArrayPreparation(family);
+		for (_ in 0...3) Assert.isFalse(rig.context.prepareTextureArray(family, row).complete);
+		arts[2] = picture(44);
+		textures[2].data.__replacePixels(WIDTH, HEIGHT, arts[2].pixels.sub(0, whole), false);
+		Assert.equals(whole * 3, ready());
+		shows(textures, arts, "begun again");
+		// One more in the array
+		family.addTexture(lonely);
+		Assert.equals(1, lonely.data.arrayFamilyLayer);
+		Assert.equals(whole * 4, ready());
+		shows(textures.concat([lonely]), arts.concat([picture(40)]), "one more");
+		Assert.equals(1, rig.last.draws);
+		finish(textures.concat([lonely]), [family]);
 	}
 
 	/** Pictures in blocks look the same by themselves, in an array, and in an array made ready in steps. */
