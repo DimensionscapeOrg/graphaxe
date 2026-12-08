@@ -15,7 +15,7 @@ const { pathToFileURL } = require("url");
 const { findBrowser, makeProfile, waitForFile, endBrowser } = require("../run-browser.js");
 
 // No scene is timed for longer than this in milliseconds, but for a least number of frames: some take a second a frame when slowed.
-const WIDTH = 1280, HEIGHT = 720, WARM = 12, LONGEST = 800, LEAST = 3;
+const WIDTH = 1280, HEIGHT = 720, WARM = 12, LONGEST = 500, LEAST = 3;
 // Turned, added particles come out a little differently from one time to the next with the same source too: 2 to 4 pixels a frame.
 const SAME = 16;
 const args = process.argv.slice(2), options = { frames: "60", out: "bin/bench/result.json", scenes: "ground,crowd,lights,interface,particles,walk" }, checkouts = [];
@@ -82,15 +82,23 @@ function counted(all) {
 
 // --- In a browser
 
-/** Runs in the page. */
-async function play(scenes, modes, frames, warm, width, height, counting, longest, least) {
+/** Runs in the page. `rate` is how much slower the CPU is made, for the frames that are timed alone: scenes are made at full speed. */
+async function play(scenes, modes, frames, warm, width, height, counting, longest, least, rate) {
 	const results = {}, players = window.sides.map((make) => make(width, height));
+	const pace = (slower) => rate === 1 ? null : new Promise((resolve) => {
+		window.paced = resolve;
+		window.setPace(String(slower));
+	});
 	for (const scene of scenes) for (const mode of modes) {
 		const result = (results[scene + " " + mode] = { sides: players.map(() => ({ times: [], counts: [] })), differing: 0 });
 		players.forEach((player) => player.begin(scene, mode === "ADVANCED"));
 		if (!counting) players.forEach((player) => player.stopCounting());
-		const from = performance.now();
+		let from = performance.now();
 		for (let n = 0; n < warm + frames; n++) {
+			if (n === warm) {
+				await pace(rate);
+				from = performance.now();
+			}
 			if (!counting && n >= warm + least && performance.now() - from > longest) break;
 			for (const i of n % 2 ? [1, 0] : [0, 1]) {
 				const took = players[i].frame();
@@ -107,6 +115,7 @@ async function play(scenes, modes, frames, warm, width, height, counting, longes
 				break;
 			}
 		}
+		await pace(1);
 		players.forEach((player) => player.end());
 	}
 	return results;
@@ -134,6 +143,7 @@ async function web() {
 		socket.addEventListener("message", (event) => {
 			const message = JSON.parse(event.data);
 			if (message.method === "Page.loadEventFired") loaded.resolve();
+			if (message.method === "Runtime.bindingCalled") send("Emulation.setCPUThrottlingRate", { rate: +message.params.payload }).then(() => send("Runtime.evaluate", { expression: "window.paced()" }));
 			if (message.method === "Runtime.exceptionThrown") console.error("In the page: " + (message.params.exceptionDetails.exception || {}).description);
 			if (waiting.has(message.id)) waiting.get(message.id)(message);
 		});
@@ -141,18 +151,18 @@ async function web() {
 			waiting.set(++id, (message) => (message.error ? reject(new Error(message.error.message)) : resolve(message.result)));
 			socket.send(JSON.stringify({ id, method, params }));
 		});
-		const run = async (count, counting, warm) => {
-			const said = await send("Runtime.evaluate", { expression: `(${play})(${JSON.stringify(scenes)}, ${JSON.stringify(MODES)}, ${count}, ${warm}, ${WIDTH}, ${HEIGHT}, ${counting}, ${LONGEST}, ${LEAST})`, awaitPromise: true, returnByValue: true });
+		const run = async (count, counting, warm, rate = 1) => {
+			const said = await send("Runtime.evaluate", { expression: `(${play})(${JSON.stringify(scenes)}, ${JSON.stringify(MODES)}, ${count}, ${warm}, ${WIDTH}, ${HEIGHT}, ${counting}, ${LONGEST}, ${LEAST}, ${rate})`, awaitPromise: true, returnByValue: true });
 			if (said.exceptionDetails) throw new Error((said.exceptionDetails.exception || {}).description || said.exceptionDetails.text);
 			return said.result.value;
 		};
 		await send("Runtime.enable");
 		await send("Page.enable");
+		await send("Runtime.addBinding", { name: "setPace" });
 		await send("Page.navigate", { url: pathToFileURL(page).href });
 		await loaded.done;
-		const began = Date.now(), counts = await run(frames, true, 0), counting = Date.now(), times = await run(frames, false, WARM), timed = Date.now();
-		await send("Emulation.setCPUThrottlingRate", { rate: 6 });
-		const slow = await run(Math.ceil(frames / 6), false, 1), result = {};
+		const began = Date.now(), counts = await run(Math.ceil(frames / 2), true, 0), counting = Date.now(), times = await run(frames, false, WARM), timed = Date.now();
+		const slow = await run(Math.ceil(frames / 6), false, 2, 6), result = {};
 		socket.close();
 		console.log(`Counting took ${Math.round((counting - began) / 1000)} s, timing ${Math.round((timed - counting) / 1000)} s, timing slowed ${Math.round((Date.now() - timed) / 1000)} s`);
 		for (const name in counts) result[name] = {

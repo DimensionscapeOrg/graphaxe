@@ -77,5 +77,6 @@ frame by frame, so that whatever else the PC does falls on both. It says for eac
 tree: draws, quads, pages, bytes sent, texture held, and the best, middle and worst time of the CPU for a frame, in a browser as
 it is and with its CPU slowed 6 times. It also says when the two pictures differ. `--native hl` or `--native windows`
 does the same with two programs. HashLink's clock counts whole milliseconds, so there look at the average. Everything is written to `bin/bench/result.json`.
+Once both sides are built, a browser takes about a minute and two HashLink programs half of one. `--scenes ground,walk` is quicker.
 
 Counts are exact. Times on a busy PC are not: compare the best and the middle, and run it again before believing 10%.
