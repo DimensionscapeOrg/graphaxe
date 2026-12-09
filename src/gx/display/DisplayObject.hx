@@ -170,8 +170,9 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	 * or through antialiasing ({@link gx.runtime.GraphaxeRuntime.renderScale}, `antialiasMode`): for text and interface,
 	 * whose sharpness matters more than their fill. In those modes the subtree is left out of the scene's render and
 	 * drawn over the presented result, so it draws above everything else in the stage; set it on a whole layer (a HUD,
-	 * a lobby's names and chat), not on one field in the middle of a scene. Inside a filtered, cached or composited
-	 * ancestor it draws with that ancestor instead. At full scale with no antialiasing it changes nothing.
+	 * a lobby's names and chat), not on one field in the middle of a scene. The clip rectangles and masks above it cut it
+	 * all the same, as finely as it is drawn. Inside a filtered, cached or composited ancestor it draws with that
+	 * ancestor instead. At full scale with no antialiasing it changes nothing.
 	 */
 	public var nativeResolution(get, set):Bool;
 	/** Width in the parent's coordinate space. */

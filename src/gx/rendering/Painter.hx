@@ -26,6 +26,7 @@ import gx.utils.TimeTools;
 import gx.video.Video;
 import gx.rendering.Material;
 import gx.rendering._internal.DrawView;
+import gx.rendering._internal.NativeCut;
 
 @:dox(hide)
 class Painter
@@ -250,6 +251,12 @@ class Painter
 	private final deferredNative:Array<DisplayObject> = [];
 	private final deferredNativeMatrices:Array<Matrix> = [];
 	private final deferredNativeAlphas:Array<Float> = [];
+	private final deferredNativeCuts:Array<NativeCut> = [];
+	/** The clip rectangles and masks that something left out is under. The first `nativeCutCount` are of this frame. */
+	private final nativeCuts:Array<NativeCut> = [];
+	private var nativeCutCount:Int = 0;
+	/** The one that is open where the scene is being drawn, or null. */
+	private var nativeCut:NativeCut;
 	private final deferredSceneInverse = new Matrix();
 	private final deferredSceneToHost = new Matrix();
 	private final deferredNativeMatrix = new Matrix();
@@ -262,12 +269,95 @@ class Painter
 		var matrix = deferredNativeMatrices[at];
 		if (parentTransform != null) matrix.copyFrom(parentTransform) else matrix.identity();
 		deferredNativeAlphas[at] = parentAlpha;
+		deferredNativeCuts[at] = nativeCut;
+	}
+
+	/** What is left out from here on is under `object`'s clip rectangle, or under `mask` if that isn't null, until `nativeCut` is what it was. */
+	private function noteNativeCut(object:DisplayObject, mask:DisplayObject, world:Matrix, parentTransform:Matrix, skipOwnTransform:Bool):Void
+	{
+		if (nativeCutCount == nativeCuts.length) nativeCuts.push(new NativeCut());
+		var cut = nativeCuts[nativeCutCount++];
+		cut.under = nativeCut;
+		cut.depth = nativeCut != null ? nativeCut.depth + 1 : 1;
+		cut.object = object;
+		cut.mask = mask;
+		cut.world.copyFrom(world);
+		if (parentTransform != null) cut.parent.copyFrom(parentTransform) else cut.parent.identity();
+		cut.skipOwnTransform = skipOwnTransform;
+		nativeCut = cut;
+	}
+
+	/** Has `cut`, and what it is under, cut what is drawn from here on, and nothing else. Those that are open already stay so. */
+	private function openNativeCuts(cut:NativeCut, context:RenderContext):Void
+	{
+		// Down to where both are under the same
+		var shared = cut;
+		while (nativeCut != shared)
+		{
+			if (shared == null || nativeCut != null && nativeCut.depth >= shared.depth) closeNativeCut(context);
+			else shared = shared.under;
+		}
+		openNativeCutsFrom(cut, shared, context);
+	}
+
+	private function openNativeCutsFrom(cut:NativeCut, open:NativeCut, context:RenderContext):Void
+	{
+		if (cut == open) return;
+		openNativeCutsFrom(cut.under, open, context);
+		nativeCut = cut;
+		cut.hostWorld.copyFrom(deferredSceneToHost);
+		cut.hostWorld.concat(cut.world);
+		cut.hostParent.copyFrom(deferredSceneToHost);
+		cut.hostParent.concat(cut.parent);
+		if (cut.mask != null)
+		{
+			var outerRuntime = maskRuntime;
+			maskRuntime = runtime != null ? runtime : cut.object.runtime;
+			openMask(cut.mask, context, cut.hostWorld, 1, null, cut.object, cut.hostParent, cut.skipOwnTransform);
+			maskRuntime = outerRuntime;
+			return;
+		}
+		var clip = transformRectangle(cut.hostWorld, cut.object._clipRect, getRectAtDepth(0));
+		cut.cuts = !cutsNothing(clip, cut.object, cut.hostParent, cut.skipOwnTransform, null);
+		if (!cut.cuts) return;
+		finishClipRectBarrier(context);
+		context.pushClipRect(clip);
+		cut.outerView = pushClippedView(clip);
+	}
+
+	private function closeNativeCut(context:RenderContext):Void
+	{
+		var cut = nativeCut;
+		nativeCut = cut.under;
+		if (cut.mask != null)
+		{
+			var outerRuntime = maskRuntime;
+			maskRuntime = runtime != null ? runtime : cut.object.runtime;
+			closeMask(cut.mask, context, cut.hostWorld, 1, null);
+			maskRuntime = outerRuntime;
+		}
+		else if (cut.cuts)
+		{
+			finishClipRectBarrier(context);
+			context.popClipRect();
+			popView(cut.outerView);
+		}
+	}
+
+	/** Forgets what was left out, and what held it. */
+	private function forgetDeferredNative():Void
+	{
+		deferredNative.resize(0);
+		deferredNativeCuts.resize(0);
+		for (index in 0...nativeCutCount) nativeCuts[index].release();
+		nativeCutCount = 0;
+		nativeCut = null;
 	}
 
 	/**
 		Draws the subtrees the scene render left out, in the order met, into the frame `context` has open: each from its
-		parent's world transform in the scene's target (`sceneTransform` there), moved onto `hostTransform`. The caller
-		has begun the frame, in `viewport`, and finishes it.
+		parent's world transform in the scene's target (`sceneTransform` there), moved onto `hostTransform`, and under the
+		clip rectangles and masks that it is under there. The caller has begun the frame, in `viewport`, and finishes it.
 	**/
 	public function drawDeferredNative(context:RenderContext, sceneTransform:Matrix, hostTransform:Matrix, viewport:Viewport):Void
 	{
@@ -285,14 +375,16 @@ class Painter
 		batchProcessor.reset();
 		for (i in 0...deferredNative.length)
 		{
+			openNativeCuts(deferredNativeCuts[i], context);
 			deferredNativeMatrix.copyFrom(deferredSceneToHost);
 			deferredNativeMatrix.concat(deferredNativeMatrices[i]);
 			drawObject(deferredNative[i], context, deferredNativeMatrix, deferredNativeAlphas[i], 0);
 		}
+		openNativeCuts(null, context);
 		finishFrameBatch(context);
 		stats.batchEnds.addFrom(batchProcessor.ends);
 		deferNativeResolution = was;
-		deferredNative.resize(0);
+		forgetDeferredNative();
 	}
 
 	public function renderToTarget(root:DisplayObject, context:RenderContext, target:RenderTarget, width:Int, height:Int, hostTransform:Matrix, alpha:Float, clearColor:Int,
@@ -370,6 +462,8 @@ class Painter
 		#if advanced_stats
 		resetAdvancedBlendMetrics();
 		#end
+		// Of a frame that failed halfway
+		if (deferNativeResolution) forgetDeferredNative();
 		offscreenViewport.x = 0;
 		offscreenViewport.y = 0;
 		offscreenViewport.width = width;
@@ -1007,6 +1101,8 @@ class Painter
 
 		var clipRect = !flattened ? object._clipRect : null;
 		var outerView = viewDepth;
+		var outerNativeCut = nativeCut;
+		var notesCuts = deferNativeResolution && nestedTargetDepth == 0 && activeProjection == null;
 		if (clipRect != null)
 		{
 			var clip = activeProjection != null ? activeProjection.transformRectangle(world, clipRect, getRectAtDepth(depth)) : transformRectangle(world, clipRect, getRectAtDepth(depth));
@@ -1016,6 +1112,7 @@ class Painter
 				stats.skippedObjects++;
 				return;
 			}
+			if (notesCuts) noteNativeCut(object, null, world, parentTransform, skipOwnTransform);
 			if (cutsNothing(clip, object, parentTransform, skipOwnTransform, activeProjection)) clipRect = null;
 			else
 			{
@@ -1032,9 +1129,11 @@ class Painter
 			maskRuntime = runtime != null ? runtime : object.runtime;
 			openMask(mask, context, world, depth + 1, activeProjection, object, parentTransform, skipOwnTransform);
 			maskRuntime = outerRuntime;
+			if (notesCuts) noteNativeCut(object, mask, world, parentTransform, skipOwnTransform);
 		}
 
 		renderObjectContents(object, context, world, worldAlpha, depth, ignoreCurrentFilter, activeProjection);
+		nativeCut = outerNativeCut;
 
 		if (mask != null)
 		{
