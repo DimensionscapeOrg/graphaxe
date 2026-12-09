@@ -1,4 +1,4 @@
-package faults;
+package cases.textures;
 
 import gx.errors.StateError;
 import gx.textures.DynamicTextureAtlas;
@@ -9,10 +9,10 @@ import utest.Assert;
 import utest.Test;
 
 /**
- * A picture that is put on a page bit by bit (`beginPixels`) can be taken away before it is all there. Whoever writes it on
- * then writes over what has its place now: it should be refused, or do nothing.
+ * A picture that is put on a page bit by bit (`beginPixels`) can be taken away before it is all there. Whoever goes on is
+ * refused, as something else may have its place now.
  */
-class AtlasFaults extends Test {
+class PictureTakenAwayTest extends Test {
 	public function testWrittenOnAfterItWasEvicted():Void check(atlas -> atlas.evict("a"));
 
 	public function testWrittenOnAfterThePageWasCleared():Void check(atlas -> atlas.clear());
@@ -24,7 +24,8 @@ class AtlasFaults extends Test {
 		begun.advance(8 * 4);
 		goes(atlas);
 		atlas.addPixels("b", 6, 5, two.pixels, false);
-		try begun.advance(1000) catch (refused:StateError) {}
+		Assert.isFalse(begun.complete);
+		for (bytes in [1, 1000]) Assert.raises(() -> begun.advance(bytes), StateError);
 		var fault = PageAudit.wrong(atlas.getTexture("b"), two, 1);
 		Assert.isNull(fault, fault);
 		atlas.dispose();

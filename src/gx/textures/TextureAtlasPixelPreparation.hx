@@ -22,11 +22,17 @@ class TextureAtlasPixelPreparation {
 		width=Std.int(region.width);height=Std.int(region.height);padding=atlas.options.padding;
 	}
 	private function get_complete():Bool return row==height+2*padding;
-	/** Returns copied destination bytes (including extrusion). A sub-row budget makes no progress. */
+	/**
+	 * Returns copied destination bytes (including extrusion). A sub-row budget makes no progress.
+	 *
+	 * @throws StateError If the entry was taken off the page before it was complete: something else may have its place now.
+	 */
 	public function advance(maxCopyBytes:Int):Int {
 		if(maxCopyBytes<0)throw new gx.errors.ArgumentError("Atlas copy budget must be non-negative.");
 		var stride=(width+2*padding)*4;
-		if(complete || maxCopyBytes<stride)return 0;
+		if(complete)return 0;
+		if(!@:privateAccess atlas.isPreparing(region))throw new gx.errors.StateError("The atlas entry was taken away before all of it was written.");
+		if(maxCopyBytes<stride)return 0;
 		var count=Std.int(Math.min(height+2*padding-row,Math.floor(maxCopyBytes/stride)));
 		var upload=haxe.io.Bytes.alloc(count*stride);
 		for(y in 0...count) {

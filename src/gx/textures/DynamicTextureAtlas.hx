@@ -85,6 +85,8 @@ class DynamicTextureAtlas extends TextureAtlas
 	}
 	private function endPreparation(region:Rectangle):Void preparing.remove(region);
 	private function isBeingWritten():Bool return preparing.length > 0;
+	/** Whether the entry that `beginPixels` gave `region` is still on the page, and not all written. */
+	private function isPreparing(region:Rectangle):Bool return preparing.indexOf(region) >= 0;
 	private function writePreparedRows(x:Int,y:Int,width:Int,height:Int,bytes:haxe.io.Bytes):Void {
 		ensureActive();
 		texture.data.__updatePixelRegion(x,y,width,height,bytes);
