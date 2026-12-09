@@ -140,6 +140,17 @@ class TextureTreeLoadTest extends Test {
 		}
 	}
 
+	/** Whoever is told of a page may throw: that is told as well, once, and the page stays whole. */
+	public function testAListenerThatThrows():Void {
+		for (path in ["page.png", "page.dds"]) {
+			tree.loadTexturePage(path, path, _ -> throw "whole", faults.push);
+			tree.loadAtlas(path + "!", path, "sheet.xml", _ -> throw "sheet", faults.push);
+			Assert.same(["whole", "sheet"], faults);
+			faults = [];
+			for (id in [path, path + "!"]) Assert.isFalse(tree.getPage(id).texture.data.disposed, id);
+		}
+	}
+
 	/** With nothing to fetch by, compressed pictures are told to have failed, once. */
 	public function testNothingToFetchBy():Void {
 		var alone = new TextureTree(null, new TextureTreeOptions(32, 32, 1, 1, null, CPU, STANDARD, HYBRID));

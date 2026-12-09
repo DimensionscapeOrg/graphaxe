@@ -1,4 +1,4 @@
-package faults;
+package cases.textures;
 
 import gx.assets.AssetManager;
 import gx.math.Rectangle;
@@ -10,8 +10,8 @@ import support.PictureFixture;
 import utest.Assert;
 import utest.Test;
 
-/** A page that is refused because the name of something on it is taken should leave the tree as it was, and stays in it instead. */
-class TreeFaults extends Test {
+/** A page that is refused because the name of something on it is taken leaves the tree as it was. */
+class PageRefusedTest extends Test {
 	public function testAPictureOfThatNameIsThere():Void check(tree -> tree.addTexturePage("page", PictureFixture.numbered(32, 32).texture(), "taken"));
 
 	public function testASheetWithThatName():Void check(tree -> {
@@ -20,7 +20,7 @@ class TreeFaults extends Test {
 		tree.addAtlas("page", sheet, "");
 	});
 
-	/** One that was fetched is let go of, so the page that stays has no picture. */
+	/** One that was fetched is let go of, so a page that stayed would have no picture. */
 	public function testAFetchedOne():Void {
 		var files = new ArtBackend(), assets = new AssetManager(files);
 		files.pictures.set("page.png", PictureFixture.numbered(32, 32));

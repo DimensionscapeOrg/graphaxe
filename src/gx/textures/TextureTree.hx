@@ -117,6 +117,9 @@ class TextureTree extends EventDispatcher
 		validateUniquePageId(pageId);
 		var book = requireBook(bookId, "addAtlasToBook");
 		validateCompatiblePageTextureForBook(atlas.texture, pageId, book);
+		// Before anything is in the tree
+		var prefix = resolveEntryPrefix(pageId, entryPrefix);
+		for (name in atlas.getNames()) validateUniqueEntryId(prefix + name);
 
 		var bookPage = book.addTexturePage(pageId, atlas.texture, pageId, false);
 		var page = new TextureTreePage(this, pageId, bookPage.texture, atlas, bookPage.layer, false, ownsAsset);
@@ -296,11 +299,12 @@ class TextureTree extends EventDispatcher
 		validateUniquePageId(pageId);
 		var book = requireBook(bookId, "addTexturePageToBook");
 		validateCompatiblePageTextureForBook(texture, pageId, book);
+		var resolvedEntryId = entryId != null ? entryId : pageId;
+		validateUniqueEntryId(resolvedEntryId);
 
 		var bookPage = book.addTexturePage(pageId, texture, pageId, false);
 		var page = new TextureTreePage(this, pageId, bookPage.texture, null, bookPage.layer, false, ownsAsset);
 		registerPage(page, bookPage, bookId);
-		var resolvedEntryId = entryId != null ? entryId : pageId;
 		registerEntry(new TextureTreeEntry(this, resolvedEntryId, texture, page, null, false));
 		contentRevision++;
 		layoutRevision++;
@@ -771,15 +775,16 @@ class TextureTree extends EventDispatcher
 			var tempName = buildTempTextureName(pageId + "@atlas");
 			loadCompressedTexturePath(texturePath, tempName, book.options.scale, function(texture)
 			{
+				var page:TextureTreePage = null;
 				try
 				{
 					var atlas = TextureAtlas.fromXml(texture, sys.io.File.getContent(xmlPath));
-					var page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
+					page = addAtlasToBook(bookId, pageId, atlas, entryPrefix, ownsAsset);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
-					if (texture != null) texture.dispose();
+					if (page == null) texture.dispose();
 					fail(error);
 				}
 			}, fail);
@@ -901,14 +906,15 @@ class TextureTree extends EventDispatcher
 			var tempName = buildTempTextureName(pageId);
 			loadCompressedTexturePath(path, tempName, book.options.scale, function(texture)
 			{
+				var page:TextureTreePage = null;
 				try
 				{
-					var page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
+					page = addTexturePageToBook(bookId, pageId, texture, entryId, ownsAsset);
 					if (onComplete != null) onComplete(page);
 				}
 				catch (error:Dynamic)
 				{
-					if (texture != null) texture.dispose();
+					if (page == null) texture.dispose();
 					fail(error);
 				}
 			}, fail);
@@ -1408,10 +1414,15 @@ class TextureTree extends EventDispatcher
 			&& Math.abs(texture.region.height - fullHeight) <= 0.00001;
 	}
 
+	private static function resolveEntryPrefix(pageId:String, entryPrefix:String):String
+	{
+		return entryPrefix != null ? entryPrefix : pageId + "/";
+	}
+
 	private function registerAtlasEntries(page:TextureTreePage, entryPrefix:String):Void
 	{
 		if (page == null || page.atlas == null) return;
-		var prefix = entryPrefix != null ? entryPrefix : page.id + "/";
+		var prefix = resolveEntryPrefix(page.id, entryPrefix);
 		for (name in page.atlas.getNames())
 		{
 			var entryId = prefix + name;
