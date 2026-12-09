@@ -558,6 +558,8 @@ class TileMap extends DisplayObject
 		var resolved = value > 0.0 ? value : 0.0;
 		if (_subTextureInset == resolved) return resolved;
 		_subTextureInset = resolved;
+		// It is in the corners the tiles were given
+		for (layer in layers) layer.__remakeChunks();
 		invalidateRenderState();
 		notifyViewsChanged(false);
 		return resolved;
@@ -712,6 +714,7 @@ class TileMap extends DisplayObject
 		var timeSeconds = haxe.Timer.stamp();
 		var visibleAnimatedChunks = false;
 		var preferArrayFamilies = context.supportsTextureArrays();
+		var samplerState = getActiveSamplerState();
 
 		for (layerIndex in resolvedFirst...resolvedLast + 1)
 		{
@@ -757,14 +760,14 @@ class TileMap extends DisplayObject
 						if (shared)
 						{
 							processor.addRawBatch(packet.transformedVertices, packet.vertexCount, packet.indices, packet.indexCount, renderBlendMode, packet.textureInfo,
-								packet.quadCount, true, context, packet.samplerState, layer.shaderMaterial);
+								packet.quadCount, true, context, samplerState, layer.shaderMaterial);
 						}
 						else
 						{
 							if (!drewItself && processor != null) processor.finish(context, BatchEndReason.TILE_MAP);
 							drewItself = true;
 							context.drawMeshBatch(packet.transformedVertices, packet.vertexCount, packet.indices, packet.indexCount, renderBlendMode, packet.textureInfo,
-								packet.quadCount, true, packet.samplerState, layer.shaderMaterial);
+								packet.quadCount, true, samplerState, layer.shaderMaterial);
 							if (processor != null) processor.noteDirectDraw(BatchEndReason.TILE_MAP, renderBlendMode, packet.quadCount, packet.vertexCount,
 								packet.indexCount, packet.textureInfo);
 						}
@@ -985,7 +988,7 @@ class TileMap extends DisplayObject
 		for (groupIndex in 0...groupCount)
 		{
 			var group = groups[groupIndex];
-			group.packet = obtainPacket(chunk, groupIndex, group.textureInfo, group.samplerState, group.quadCount);
+			group.packet = obtainPacket(chunk, groupIndex, group.textureInfo, group.quadCount);
 			fillCanonicalIndices(group.packet.indices, group.quadCount);
 			group.writeQuadIndex = 0;
 		}
@@ -1292,19 +1295,18 @@ class TileMap extends DisplayObject
 	/** The first group of these textures that has room: to count one more tile in, or, when `writing`, to write one of those that were counted. */
 	private function findGroup(groups:Array<TilePacketBuildGroup>, groupCount:Int, textureData:TextureData, arrayFamily:TextureArrayFamily, writing:Bool):TilePacketBuildGroup
 	{
-		var activeSamplerState = getActiveSamplerState();
 		for (groupIndex in 0...groupCount)
 		{
 			var group = groups[groupIndex];
 			if (writing ? group.writeQuadIndex >= group.quadCount : group.quadCount >= IndexData.MAX_QUADS) continue;
 			if (group.arrayFamily != null)
 			{
-				if (group.arrayFamily == arrayFamily && group.samplerState.equals(activeSamplerState))
+				if (group.arrayFamily == arrayFamily)
 				{
 					return group;
 				}
 			}
-			else if (group.textureData == textureData && group.samplerState.equals(activeSamplerState))
+			else if (group.textureData == textureData)
 			{
 				return group;
 			}
@@ -1315,7 +1317,6 @@ class TileMap extends DisplayObject
 
 	private function obtainBuildGroup(groups:Array<TilePacketBuildGroup>, groupIndex:Int, texture:Texture, textureData:TextureData, arrayFamily:TextureArrayFamily):TilePacketBuildGroup
 	{
-		var activeSamplerState = getActiveSamplerState();
 		var group = groupIndex < groups.length ? groups[groupIndex] : null;
 		if (group == null)
 		{
@@ -1323,21 +1324,21 @@ class TileMap extends DisplayObject
 			groups.push(group);
 		}
 
-		group.configure(texture, textureData, activeSamplerState, arrayFamily);
+		group.configure(texture, textureData, arrayFamily);
 		return group;
 	}
 
-	private inline function obtainPacket(chunk:TileMapChunk, packetIndex:Int, textureInfo:BatchTextureInfo, samplerState:SamplerState, quadCount:Int):TileRenderPacket
+	private inline function obtainPacket(chunk:TileMapChunk, packetIndex:Int, textureInfo:BatchTextureInfo, quadCount:Int):TileRenderPacket
 	{
 		var packet = packetIndex < chunk.packets.length ? chunk.packets[packetIndex] : null;
 		if (packet == null)
 		{
-			packet = new TileRenderPacket(textureInfo, samplerState, quadCount);
+			packet = new TileRenderPacket(textureInfo, quadCount);
 			chunk.packets.push(packet);
 		}
 		else
 		{
-			packet.reset(textureInfo, samplerState, quadCount);
+			packet.reset(textureInfo, quadCount);
 		}
 
 		return packet;
@@ -1498,7 +1499,6 @@ private class TilePacketBuildGroup
 	public var arrayFamily:TextureArrayFamily;
 	public var packet:TileRenderPacket;
 	public var quadCount:Int = 0;
-	public var samplerState:SamplerState;
 	public var texture:Texture;
 	public var textureInfo:BatchTextureInfo;
 	public var textureData:TextureData;
@@ -1506,11 +1506,10 @@ private class TilePacketBuildGroup
 
 	public function new()
 	{
-		samplerState = new SamplerState();
 		textureInfo = new BatchTextureInfo(TextureBatchMode.SINGLE);
 	}
 
-	public function configure(texture:Texture, textureData:TextureData, samplerState:SamplerState, arrayFamily:TextureArrayFamily):Void
+	public function configure(texture:Texture, textureData:TextureData, arrayFamily:TextureArrayFamily):Void
 	{
 		this.texture = texture;
 		this.textureData = textureData;
@@ -1518,7 +1517,6 @@ private class TilePacketBuildGroup
 		this.packet = null;
 		this.quadCount = 0;
 		this.writeQuadIndex = 0;
-		this.samplerState.copyFrom(samplerState);
 		textureInfo.selectorCount = 0;
 		textureInfo.textures = null;
 

@@ -50,7 +50,7 @@ class TileViewsWebGlTest extends Test {
 		rig.dispose();
 	}
 
-	/** Whatever is changed about the map, a holder that is kept drawn shows it, whether the map is in it or a view. Its smoothing and inset are a known fault: `faults.TileMapFaults`. */
+	/** Whatever is changed about the map, a holder that is kept drawn shows it, whether the map is in it or a view. For the inset of its tiles see `TileMapSamplingWebGlTest`. */
 	public function testAChangeReachesWhatIsKeptDrawn():Void {
 		if (none()) return;
 		var made = map.createView(), own = new TileMapView(map), upper = new TileMapView(map, 1), nodes:Array<DisplayObject> = [map, made, own, upper];
@@ -70,7 +70,8 @@ class TileViewsWebGlTest extends Test {
 			{name: "how clear it is", how: () -> second.alpha = 0.5, upper: true}, {name: "its color", how: () -> second.tint = 0x40FF80, upper: true},
 			{name: "its tiles", how: () -> second.tileset = other, upper: true}, {name: "a tile of its", how: () -> other.addTile(3, pictures[2]), upper: true},
 			{name: "how far it is scrolled", how: () -> map.scrollX = 2.5, upper: true}, {name: "and up", how: () -> map.scrollY = -3.25, upper: true}, {name: "how fast that goes", how: () -> second.parallaxX = 2, upper: true},
-			{name: "and up", how: () -> second.parallaxY = 3, upper: true}, {name: "whole pixels", how: () -> map.pixelSnapping = true, upper: true},
+			{name: "and up", how: () -> second.parallaxY = 3, upper: true}, {name: "how it is smoothed", how: () -> map.textureSmoothing = TextureSmoothing.NONE, upper: true},
+			{name: "whole pixels", how: () -> map.pixelSnapping = true, upper: true},
 			{name: "whether it is seen", how: () -> second.visible = false, upper: true}, {name: "seen again", how: () -> second.visible = true, upper: true},
 			{name: "a layer less", how: () -> map.removeLayer(second), upper: true}
 		];
@@ -102,6 +103,7 @@ class TileViewsWebGlTest extends Test {
 			// As it was
 			map.scrollX = map.scrollY = 0;
 			map.pixelSnapping = false;
+			map.textureSmoothing = TextureSmoothing.BILINEAR;
 			ground.clearRect(0, 0, 9, 9);
 			ground.fillRect(0, 0, 6, 6, 0);
 			other.addTile(3, pictures[0]);

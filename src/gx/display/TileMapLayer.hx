@@ -10,7 +10,6 @@ import gx.events.Event;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.IndexData;
 import gx.rendering.Material;
-import gx.rendering.SamplerState;
 import gx.rendering.ShaderEffect;
 import gx.rendering.ShaderMaterial;
 import gx.rendering.VertexData;
@@ -820,6 +819,13 @@ class TileMapLayer
 		if (owner != null) owner.__onLayerVisualChanged(false);
 	}
 
+	/** Has every chunk made again before it is drawn. */
+	@:allow(gx.display.TileMap)
+	private function __remakeChunks():Void
+	{
+		for (chunk in chunks) if (chunk != null) chunk.dirty = true;
+	}
+
 	/** Has the chunks that hold a tile whose texture was moved (`Texture.placementRevision`) made again. */
 	@:allow(gx.display.TileMap)
 	private function __followTextures():Void
@@ -952,26 +958,23 @@ class TileRenderPacket
 	public var localVertices:Float32Array;
 	public var quadCount:Int;
 	public var quadCapacity:Int;
-	public var samplerState:SamplerState;
 	public var textureInfo:BatchTextureInfo;
 	public var transformedVertices:Float32Array;
 	public var vertexCount:Int;
 
-	public function new(textureInfo:BatchTextureInfo, samplerState:SamplerState, quadCount:Int)
+	public function new(textureInfo:BatchTextureInfo, quadCount:Int)
 	{
-		this.samplerState = new SamplerState();
 		this.textureInfo = new BatchTextureInfo(textureInfo.mode);
 		quadCapacity = 0;
-		reset(textureInfo, samplerState, quadCount);
+		reset(textureInfo, quadCount);
 	}
 
-	public function reset(textureInfo:BatchTextureInfo, samplerState:SamplerState, quadCount:Int):Void
+	public function reset(textureInfo:BatchTextureInfo, quadCount:Int):Void
 	{
 		// Build groups are scratch objects reused across chunks. A cached packet must own its descriptor and selectors.
 		this.textureInfo.mode = textureInfo.mode;
 		this.textureInfo.texture = textureInfo.texture;
 		this.textureInfo.arrayFamily = textureInfo.arrayFamily;
-		this.samplerState.copyFrom(samplerState);
 		this.quadCount = quadCount;
 		vertexCount = quadCount * 4;
 		indexCount = quadCount * 6;

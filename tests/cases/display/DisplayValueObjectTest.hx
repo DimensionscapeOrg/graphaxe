@@ -24,9 +24,9 @@ class DisplayValueObjectTest extends Test
 	public function testCachedTilePacketsDoNotAliasReusedBuildDescriptors():Void
 	{
 		var source = gx.rendering.BatchTextureInfo.textureArray(new gx.textures.TextureArrayFamily("packet-test"), null, 0);
-		var first = new gx.display.TileMapLayer.TileRenderPacket(source, new gx.rendering.SamplerState(), 1);
+		var first = new gx.display.TileMapLayer.TileRenderPacket(source, 1);
 		for (i in 0...4) first.textureInfo.selectorData[i] = 2;
-		var second = new gx.display.TileMapLayer.TileRenderPacket(source, new gx.rendering.SamplerState(), 2);
+		var second = new gx.display.TileMapLayer.TileRenderPacket(source, 2);
 		for (i in 0...8) second.textureInfo.selectorData[i] = 3;
 		Assert.isFalse(first.textureInfo == second.textureInfo);
 		Assert.isFalse(first.textureInfo.selectorData == second.textureInfo.selectorData);
@@ -36,13 +36,13 @@ class DisplayValueObjectTest extends Test
 		source.arrayFamily = null;
 		Assert.equals(gx.rendering.TextureBatchMode.TEXTURE_ARRAY, first.textureInfo.mode);
 		Assert.notNull(first.textureInfo.arrayFamily);
-		second.reset(source, new gx.rendering.SamplerState(), 1);
+		second.reset(source, 1);
 		Assert.equals(gx.rendering.TextureBatchMode.SINGLE, second.textureInfo.mode);
 		Assert.isNull(second.textureInfo.selectorData);
 		Assert.equals(2, first.textureInfo.selectorData[3]);
 		var selectors = first.textureInfo.selectorData;
 		source.mode = gx.rendering.TextureBatchMode.TEXTURE_ARRAY;
-		first.reset(source, new gx.rendering.SamplerState(), 1);
+		first.reset(source, 1);
 		Assert.isTrue(selectors == first.textureInfo.selectorData);
 	}
 
