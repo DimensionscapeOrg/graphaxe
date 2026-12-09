@@ -118,16 +118,19 @@ class Painter
 	private var masksInHand:Array<DisplayObject> = [];
 	/** Where a part of a mask that has a mask of its own is drawn first; made for the first of them. */
 	private var maskTextures:FragmentFilter;
-	/** Of what is masked. A mask need not be on the stage. */
+	/** Whose textures a mask can be drawn into, or null if there is none to be had. */
 	private var maskRuntime:GraphaxeRuntime;
+	/** The runtime this draws for, if it is one's own. */
+	private final runtime:GraphaxeRuntime;
 	private var filterBoundsScratch:Rectangle;
 	private var filterReachScratch:Rectangle;
 	private var filterTargetScratch:Rectangle;
 	private var filterCoverScratch:Rectangle;
 	private var filterMatrixScratch:Matrix;
 
-	public function new()
+	public function new(?runtime:GraphaxeRuntime)
 	{
+		this.runtime = runtime;
 		stats = new RenderStats();
 		batchProcessor = new BatchProcessor();
 		lastRenderedHostTransform = new Matrix();
@@ -1026,7 +1029,7 @@ class Painter
 		if (mask != null)
 		{
 			var outerRuntime = maskRuntime;
-			maskRuntime = object.runtime;
+			maskRuntime = runtime != null ? runtime : object.runtime;
 			openMask(mask, context, world, depth + 1, activeProjection, object, parentTransform, skipOwnTransform);
 			maskRuntime = outerRuntime;
 		}
@@ -1036,7 +1039,7 @@ class Painter
 		if (mask != null)
 		{
 			var outerRuntime = maskRuntime;
-			maskRuntime = object.runtime;
+			maskRuntime = runtime != null ? runtime : object.runtime;
 			closeMask(mask, context, world, depth + 1, activeProjection);
 			maskRuntime = outerRuntime;
 		}

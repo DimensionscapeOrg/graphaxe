@@ -52,6 +52,23 @@ class MaskedMaskWebGlTest extends Test {
 		}
 	}
 
+	/** What isn't on the stage, and is drawn into a texture, is masked the same. */
+	public function testOffTheStage():Void {
+		if (none()) return;
+		for (round in 0...100) {
+			lot = new Lot(round);
+			var holder = new Sprite(), content = quad(0, 0, SIZE, SIZE, CONTENT), mask = shape(3);
+			holder.addChild(quad(0, 0, SIZE, SIZE, 0x202020));
+			holder.addChild(content);
+			content.mask = mask.made;
+			var picture = rig.drawStaged(holder, SIZE, SIZE), wrong = 0;
+			for (y in 0...SIZE) for (x in 0...SIZE) if (picture.get(x, y) & 0xFFFFFF != (mask.has(x, y) ? CONTENT : 0x202020)) wrong++;
+			Assert.equals(0, wrong, 'round $round: $wrong wrong');
+			mask.made.dispose();
+			holder.dispose();
+		}
+	}
+
 	/** Two that are each other's mask: both cut, and it comes to an end. */
 	public function testEachOthersMask():Void {
 		if (none()) return;

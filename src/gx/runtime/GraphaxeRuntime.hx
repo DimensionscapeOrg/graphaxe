@@ -342,7 +342,7 @@ class GraphaxeRuntime extends EventDispatcher
 		scheduler = new Scheduler(juggler);
 		lastUpdateMetrics = new UpdatePhaseMetrics();
 		lastRenderStats = new RenderStats();
-		painter = new Painter();
+		painter = new Painter(this);
 		assets = new AssetManager(assetBackend, audio);
 		assets.setRenderContext(context);
 		if (initialAssetCatalog != null) assets.setCatalog(initialAssetCatalog);
