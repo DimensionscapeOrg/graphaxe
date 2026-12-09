@@ -42,7 +42,8 @@ class Canvas extends DisplayObject
 	private var surface:CanvasSurface;
 	private var surfaceContext:gx.rendering.ITextureGenerationContext;
 	private var surfaceGeneration:Int = -1;
-	private var syncScheduled:Bool = false;
+	/** The stage that paints it before the next frame, or null when it is painted. */
+	private var paintedBy:Stage;
 	private var scaleStage:Stage;
 	private var rasterScale:Float = 0.0;
 	private var fixedRasterBounds:Rectangle;
@@ -99,7 +100,11 @@ class Canvas extends DisplayObject
 		if (activeRuntime != null && activeRuntime.contextLost) return;
 		if (surfaceGenerationChanged()) dirty = true;
 		var pixelScale = resolvePixelScale();
-		if (!dirty && pixelScale == rasterScale) return;
+		if (!dirty && pixelScale == rasterScale)
+		{
+			unscheduleSync();
+			return;
+		}
 		var nextBounds = graphics.copyBounds(boundsHelper);
 		if (fixedRasterBounds != null && nextBounds.width > 0.0 && nextBounds.height > 0.0)
 		{
@@ -282,23 +287,18 @@ class Canvas extends DisplayObject
 		if (rasterScale != resolvePixelScale()) onGraphicsChanged();
 	}
 
-	private function onSyncRender(_):Void
-	{
-		sync();
-	}
-
 	private function scheduleSync():Void
 	{
-		if (stage == null || syncScheduled) return;
-		syncScheduled = true;
-		addEventListener(Event.RENDER, onSyncRender);
+		if (stage == null || paintedBy != null) return;
+		paintedBy = stage;
+		paintedBy.__addUnpainted(this);
 	}
 
 	private function unscheduleSync():Void
 	{
-		if (!syncScheduled) return;
-		syncScheduled = false;
-		removeEventListener(Event.RENDER, onSyncRender);
+		if (paintedBy == null) return;
+		paintedBy.__removeUnpainted(this);
+		paintedBy = null;
 	}
 
 	private function resolvePixelScale():Float

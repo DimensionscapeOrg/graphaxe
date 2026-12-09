@@ -37,6 +37,8 @@ class Stage extends Sprite
 	private var _screenBoundsHelper:Rectangle = new Rectangle();
 	private var _stageHeight:Int;
 	private var _stageWidth:Int;
+	/** The canvases on this stage that were drawn on, or are new here, since they were last painted. */
+	private var _unpainted:Array<Canvas> = [];
 
 	/** Cached camera position helper for 3D scene queries. */
 	public var cameraPosition(get, never):Vector3D;
@@ -155,8 +157,17 @@ class Stage extends Sprite
 		if (metrics != null) metrics.enterFrameUs = nowUs() - startUs;
 	}
 
-	/** Dispatches the stage-level `RENDER` event to registered listeners. */
+	/** Dispatches the stage-level `RENDER` event to registered listeners, then paints the canvases that were drawn on, by them too. */
 	public function advanceRender():Void
+	{
+		tellRenderListeners();
+
+		// Backwards, as each leaves the list when it is painted
+		var index = _unpainted.length;
+		while (--index >= 0) _unpainted[index].sync();
+	}
+
+	private function tellRenderListeners():Void
 	{
 		var listenerCount = _renderListeners.length;
 		if (listenerCount == 0) return;
@@ -346,6 +357,21 @@ class Stage extends Sprite
 	private function __removeRenderListener(target:DisplayObject):Void
 	{
 		_renderListeners.remove(target);
+	}
+
+	@:dox(hide)
+	@:allow(gx.display.Canvas)
+	private function __addUnpainted(canvas:Canvas):Void
+	{
+		_unpainted.push(canvas);
+	}
+
+	@:dox(hide)
+	@:allow(gx.display.Canvas)
+	private function __removeUnpainted(canvas:Canvas):Void
+	{
+		if (_unpainted[_unpainted.length - 1] == canvas) _unpainted.pop();
+		else _unpainted.remove(canvas);
 	}
 
 	private function get_color():Int

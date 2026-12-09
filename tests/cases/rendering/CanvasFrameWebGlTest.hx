@@ -1,4 +1,4 @@
-package faults;
+package cases.rendering;
 
 import gx.display.Canvas;
 import gx.display.Sprite;
@@ -8,11 +8,10 @@ import utest.Assert;
 import utest.Test;
 
 /**
- * What is changed as a frame is about to be drawn is in that frame, and so should a canvas be. It paints itself when it hears
- * of `Event.RENDER`, but who hears of that is settled before the first of them is told.
- * With `skipUnchangedFrames` no other frame is asked for either, so it stays as it was until something else changes.
+ * What is changed as a frame is about to be drawn is in that frame, a canvas too: it is painted once all who listen to
+ * `Event.RENDER` were told. With `skipUnchangedFrames` no other frame is asked for, so a late one would stay as it was.
  */
-class CanvasFaults extends Test {
+class CanvasFrameWebGlTest extends Test {
 	public function testAddedAsAFrameIsDrawn():Void check(_ -> null);
 
 	public function testDrawnOnAsAFrameIsDrawn():Void check(stage -> {

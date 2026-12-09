@@ -44,8 +44,6 @@ class ChangingTreeWebGlTest extends Test {
 	var plain:Bool;
 	/** With tile maps, text, mesh batches, canvases and things turned in space as well. **/
 	var rich:Bool;
-	/** A canvas that is changed just before a frame is drawn isn't painted in time: `CanvasFaults`. **/
-	var canvases:Bool;
 	/** The tree that is changed, as it should be. **/
 	var top:Like;
 	var named:Int;
@@ -101,7 +99,6 @@ class ChangingTreeWebGlTest extends Test {
 	}
 
 	function walks(seed:Int, when:(change:Void->Void) -> Void):Void {
-		canvases = seed != 3;
 		if (!GlRig.READS_SCREEN) {
 			Assert.pass();
 			return;
@@ -343,7 +340,7 @@ class ChangingTreeWebGlTest extends Test {
 	// -- What it should be
 
 	function new_():Like {
-		var kind = plain ? lot.pick([GROUP, COLOR, COLOR]) : rich ? lot.pick([GROUP, GROUP, GROUP, COLOR, PICTURE, PICTURE, TILES, WORDS, BATCH, canvases ? CANVAS : COLOR]) : lot.pick([GROUP, GROUP, COLOR, COLOR, PICTURE, PICTURE, PICTURE]), made:Like = {kind: kind, name: named++, x: place(), y: place(), blend: lot.pick(blends)};
+		var kind = plain ? lot.pick([GROUP, COLOR, COLOR]) : rich ? lot.pick([GROUP, GROUP, GROUP, COLOR, PICTURE, PICTURE, TILES, WORDS, BATCH, CANVAS]) : lot.pick([GROUP, GROUP, COLOR, COLOR, PICTURE, PICTURE, PICTURE]), made:Like = {kind: kind, name: named++, x: place(), y: place(), blend: lot.pick(blends)};
 		if (kind == GROUP) made.kids = [];
 		inside(made);
 		made.width = 1 + lot.below(25);
