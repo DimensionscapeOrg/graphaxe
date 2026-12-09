@@ -1,7 +1,7 @@
 package gx.display;
 
+import gx.display._internal.TileMapSight;
 import gx.errors.ArgumentError;
-import gx.events.EnterFrameEvent;
 import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Point;
@@ -32,6 +32,7 @@ class TileMapView extends DisplayObject
 	private var boundsDirty:Bool = true;
 	private var cachedBounds:Rectangle = new Rectangle();
 	private var hitTestPoint:Point = new Point();
+	private var sight:TileMapSight;
 	private var visibleAnimatedChunksLastRender:Bool = false;
 	private var _firstLayerIndex:Int;
 	private var _lastLayerIndex:Int;
@@ -53,6 +54,7 @@ class TileMapView extends DisplayObject
 		if (source == null) throw new ArgumentError("TileMapView source must not be null.");
 
 		this.source = source;
+		sight = new TileMapSight(this);
 		_firstLayerIndex = firstLayerIndex;
 		_lastLayerIndex = lastLayerIndex;
 		_renderMode = renderMode != null ? renderMode : TileMapRenderMode.AUTO;
@@ -60,6 +62,7 @@ class TileMapView extends DisplayObject
 
 		addEventListener(Event.ADDED, onAdded);
 		addEventListener(Event.REMOVED, onRemoved);
+		addEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
 		addEventListener(Event.ENTER_FRAME, onEnterFrame);
 	}
 
@@ -68,9 +71,11 @@ class TileMapView extends DisplayObject
 	{
 		removeEventListener(Event.ADDED, onAdded);
 		removeEventListener(Event.REMOVED, onRemoved);
+		removeEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
 		removeEventListener(Event.ENTER_FRAME, onEnterFrame);
 		if (source != null)
 		{
+			source.__closeSight(sight);
 			source.__unregisterView(this);
 			source = null;
 		}
@@ -307,7 +312,7 @@ class TileMapView extends DisplayObject
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
 		if (source == null || worldAlpha <= 0.0) return;
-		visibleAnimatedChunksLastRender = source.__renderView(null, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
+		visibleAnimatedChunksLastRender = source.__renderView(sight, null, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex, _lastLayerIndex, projection);
 	}
 
 	@:dox(hide)
@@ -315,7 +320,7 @@ class TileMapView extends DisplayObject
 	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
 		if (source == null || worldAlpha <= 0.0) return;
-		visibleAnimatedChunksLastRender = source.__renderView(processor, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex,
+		visibleAnimatedChunksLastRender = source.__renderView(sight, processor, _renderMode, context, world, worldAlpha, viewportRect, _firstLayerIndex,
 			_lastLayerIndex, projection);
 	}
 
@@ -341,7 +346,7 @@ class TileMapView extends DisplayObject
 	{
 		if (source != null)
 		{
-			source.__prepareVisibilityFrame(cast event);
+			source.__settleSight(sight);
 		}
 		if (visibleAnimatedChunksLastRender)
 		{
@@ -359,10 +364,16 @@ class TileMapView extends DisplayObject
 		}
 	}
 
+	private function onRemovedFromStage(event:Event):Void
+	{
+		if (source != null) source.__closeSight(sight);
+	}
+
 	private function onRemoved(event:Event):Void
 	{
 		if (source != null)
 		{
+			source.__closeSight(sight);
 			source.__unregisterView(this);
 		}
 	}

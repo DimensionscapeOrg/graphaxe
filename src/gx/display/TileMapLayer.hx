@@ -6,6 +6,7 @@ import lime.utils.Float64Array;
 import lime.utils.Int32Array;
 import lime.utils.UInt16Array;
 import lime.utils.UInt8Array;
+import gx.display._internal.TileMapSight;
 import gx.events.Event;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.IndexData;
@@ -71,7 +72,9 @@ class TileMapLayer
 	private var allTilesChanged:Bool = false;
 	private var _tint:Int = 0xFFFFFF;
 	private var _visible:Bool = true;
-	private var activeStreamBindingEpochs:IntMap<Int> = new IntMap();
+	/** The streamed pages it has asked for, in no order, and by the index of their binding. */
+	private var streamUses:Array<TileStreamUse> = [];
+	private var streamUsesByBinding:IntMap<TileStreamUse> = new IntMap();
 
 	/**
 	 * Creates a tilemap layer.
@@ -743,47 +746,52 @@ class TileMapLayer
 		if (owner != null) owner.__onLayerTilesChanged();
 	}
 
-	@:allow(gx.display.TileMap)
-	private function __advanceStreamVisibilityEpoch(epoch:Int):Void
+	/** Lets go of the pages that `sight` hasn't seen in this look of its, but for those that others see. */
+	@:allow(gx.display._internal.TileMapSight)
+	private function __letGoOfUnseen(sight:TileMapSight):Void
 	{
-		if (!_streamResidencyEnabled || _tileset == null || !_tileset.__hasTextureStreamBindings()) return;
-		var keepEpoch = epoch - 1;
-		var stale:Array<Int> = [];
-		for (bindingIndex in activeStreamBindingEpochs.keys())
+		var index = streamUses.length;
+		while (--index >= 0)
 		{
-			var lastSeen = activeStreamBindingEpochs.get(bindingIndex);
-			if (lastSeen < keepEpoch)
-			{
-				stale.push(bindingIndex);
-			}
-		}
-
-		for (bindingIndex in stale)
-		{
-			_tileset.__releaseTextureStreamBinding(bindingIndex);
-			activeStreamBindingEpochs.remove(bindingIndex);
+			var use = streamUses[index], place = use.sights.indexOf(sight);
+			if (place < 0 || use.looks[place] == sight.look) continue;
+			use.sights.splice(place, 1);
+			use.looks.splice(place, 1);
+			if (use.sights.length > 0) continue;
+			var last = streamUses.pop();
+			if (last != use) streamUses[index] = last;
+			streamUsesByBinding.remove(use.binding);
+			if (_tileset != null) _tileset.__releaseTextureStreamBinding(use.binding);
 		}
 	}
 
+	/** `sight` sees `chunk`: the pages that its tiles stream from are asked for, each once however many see it. */
 	@:allow(gx.display.TileMap)
-	private function __clearVisibleStreamBindings():Void
+	private function __showChunk(chunk:TileMapChunk, sight:TileMapSight):Void
+	{
+		if (!_streamResidencyEnabled || _tileset == null) return;
+		for (binding in chunk.streamBindingIndices)
+		{
+			var use = streamUsesByBinding.get(binding);
+			if (use == null)
+			{
+				use = new TileStreamUse(binding);
+				streamUsesByBinding.set(binding, use);
+				streamUses.push(use);
+				_tileset.__requestTextureStreamBinding(binding);
+			}
+			var place = use.sights.indexOf(sight);
+			if (place < 0) place = use.sights.push(sight) - 1;
+			use.looks[place] = sight.look;
+		}
+	}
+
+	/** The map has it no more. */
+	@:allow(gx.display.TileMap)
+	private function __leaveMap():Void
 	{
 		clearActiveStreamBindings();
-	}
-
-	@:allow(gx.display.TileMap)
-	private function __markChunkStreamBindingsVisible(chunk:TileMapChunk, epoch:Int):Void
-	{
-		if (!_streamResidencyEnabled || _tileset == null || chunk == null || chunk.streamBindingIndices == null || chunk.streamBindingIndices.length == 0) return;
-		for (bindingIndex in chunk.streamBindingIndices)
-		{
-			if (bindingIndex < 0) continue;
-			if (!activeStreamBindingEpochs.exists(bindingIndex))
-			{
-				_tileset.__requestTextureStreamBinding(bindingIndex);
-			}
-			activeStreamBindingEpochs.set(bindingIndex, epoch);
-		}
+		detachTilesetListener(_tileset);
 	}
 
 	private function attachTilesetListener(tileset:Tileset):Void
@@ -796,14 +804,11 @@ class TileMapLayer
 
 	private function clearActiveStreamBindings():Void
 	{
-		if (_tileset != null)
-		{
-			for (bindingIndex in activeStreamBindingEpochs.keys())
-			{
-				_tileset.__releaseTextureStreamBinding(bindingIndex);
-			}
-		}
-		activeStreamBindingEpochs = new IntMap();
+		if (streamUses.length == 0) return;
+		var uses = streamUses;
+		streamUses = [];
+		streamUsesByBinding = new IntMap();
+		if (_tileset != null) for (use in uses) _tileset.__releaseTextureStreamBinding(use.binding);
 	}
 
 	private function detachTilesetListener(tileset:Tileset):Void
@@ -883,6 +888,20 @@ class TileMapLayer
 	{
 		tilesChanged = allTilesChanged = false;
 		changedTiles.resize(0);
+	}
+}
+
+/** A streamed page that a layer has asked for. */
+private class TileStreamUse
+{
+	public final binding:Int;
+	/** Who sees it, and the look each last saw it in. */
+	public final sights:Array<TileMapSight> = [];
+	public final looks:Array<Int> = [];
+
+	public function new(binding:Int)
+	{
+		this.binding = binding;
 	}
 }
 

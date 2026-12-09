@@ -37,6 +37,9 @@ class Stage extends Sprite
 	private var _screenBoundsHelper:Rectangle = new Rectangle();
 	private var _stageHeight:Int;
 	private var _stageWidth:Int;
+	/** How often its children were drawn: a frame that is shown again draws nothing. */
+	@:allow(gx.rendering.Painter)
+	private var __drawings:Int = 0;
 	/** The canvases on this stage that were drawn on, or are new here, since they were last painted. */
 	private var _unpainted:Array<Canvas> = [];
 

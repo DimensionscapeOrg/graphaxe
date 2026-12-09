@@ -626,6 +626,7 @@ class Painter
 	private function drawStageChildren(stage:Stage, context:RenderContext, hostTransform:Matrix):Void
 	{
 		if (stage == null) return;
+		stage.__drawings++;
 		DisplayObject.__extentFrame++;
 		drawChildren(stage.__getChildrenUnsafe(), context, hostTransform, 1.0, 0, null);
 	}

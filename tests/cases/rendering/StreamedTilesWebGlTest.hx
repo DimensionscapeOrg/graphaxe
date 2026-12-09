@@ -12,7 +12,7 @@ import support.PictureFixture;
 import utest.Assert;
 import utest.Test;
 
-/** A map asks a stream for the pages whose tiles are in view, once each, and lets go of them when it goes. That it doesn't when they go out of view is a known fault: `faults.StreamFaults`. */
+/** A map asks a stream for the pages whose tiles are in view, once each, and lets go of them when it goes. For those that go out of view see `StreamedTilesGoWebGlTest`. */
 class StreamedTilesWebGlTest extends Test {
 	static inline final SIZE = 32;
 
@@ -155,8 +155,8 @@ class StreamedTilesWebGlTest extends Test {
 		rig.runtime.render();
 	}
 
-	/** Each of these is asked for once. Whether others still are isn't looked at. **/
-	function shows(pages:Array<Int>, when:String):Void for (page in pages) Assert.equals(1, stream.getEntry('page$page').requestCount, '$when, page $page');
+	/** These are asked for, each once, and no others. **/
+	function shows(pages:Array<Int>, when:String):Void asked([for (page in 0...3) pages.contains(page) ? 1 : 0], when);
 
 	/** A picture made by hand has its red and blue the other way round. **/
 	static function turned(color:Int):Int return (color & 0xFF00FF00) | ((color & 0xFF) << 16) | ((color >> 16) & 0xFF);

@@ -36,7 +36,9 @@ class Tileset extends EventDispatcher
 	private var textureOwnership:Array<Bool> = [];
 	private var textureStreamBindingCount:Int = 0;
 	private var textureStreamBindingIndices:Array<Int> = [];
-	private var textureStreamBindings:Array<TilesetTextureStreamGridBinding> = [];
+	private var textureStreamBindings:Map<Int, TilesetTextureStreamGridBinding> = new Map();
+	/** An index is given out once: who still has that of a binding that is gone must not take another for it. */
+	private var nextTextureStreamBindingIndex:Int = 0;
 
 	/** Monotonic revision that increments whenever tile content changes. */
 	public var contentRevision(default, null):Int = 0;
@@ -374,7 +376,7 @@ class Tileset extends EventDispatcher
 
 		var oldLength = textures.length;
 		var bindingChanged = removeBindingsOverlapping(firstTileId, metrics.tileCount);
-		var bindingIndex = allocateTextureStreamBindingIndex();
+		var bindingIndex = nextTextureStreamBindingIndex++;
 		var binding = new TilesetTextureStreamGridBinding(stream, entryId, firstTileId, metrics.tileCount, tileWidth, tileHeight, margin, spacing, resolvedLogicalWidth,
 			resolvedLogicalHeight, requestLevel, bindingIndex);
 		binding.listener = function(event:TextureStreamEvent):Void
@@ -393,7 +395,7 @@ class Tileset extends EventDispatcher
 		};
 		stream.addEventListener(TextureStreamEvent.CHANGE, binding.listener);
 		sourceBindings.push(binding);
-		textureStreamBindings[bindingIndex] = binding;
+		textureStreamBindings.set(bindingIndex, binding);
 		textureStreamBindingCount++;
 		assignStreamBindingRange(firstTileId, metrics.tileCount, bindingIndex);
 
@@ -428,7 +430,7 @@ class Tileset extends EventDispatcher
 		textures = [];
 		textureOwnership = [];
 		textureStreamBindingIndices = [];
-		textureStreamBindings = [];
+		textureStreamBindings = new Map();
 		textureStreamBindingCount = 0;
 		gridColumns = 0;
 		gridRows = 0;
@@ -653,34 +655,17 @@ class Tileset extends EventDispatcher
 	}
 
 	@:allow(gx.display.TileMapLayer)
-	private inline function __hasTextureStreamBindings():Bool
-	{
-		return textureStreamBindingCount > 0;
-	}
-
-	@:allow(gx.display.TileMapLayer)
 	private function __releaseTextureStreamBinding(bindingIndex:Int):Void
 	{
-		var binding = bindingIndex >= 0 && bindingIndex < textureStreamBindings.length ? textureStreamBindings[bindingIndex] : null;
+		var binding = textureStreamBindings.get(bindingIndex);
 		if (binding != null) binding.release();
 	}
 
 	@:allow(gx.display.TileMapLayer)
 	private function __requestTextureStreamBinding(bindingIndex:Int):Void
 	{
-		var binding = bindingIndex >= 0 && bindingIndex < textureStreamBindings.length ? textureStreamBindings[bindingIndex] : null;
+		var binding = textureStreamBindings.get(bindingIndex);
 		if (binding != null) binding.request();
-	}
-
-	private function allocateTextureStreamBindingIndex():Int
-	{
-		for (index in 0...textureStreamBindings.length)
-		{
-			if (textureStreamBindings[index] == null) return index;
-		}
-
-		textureStreamBindings.push(null);
-		return textureStreamBindings.length - 1;
 	}
 
 	private function applyBoundTextures(firstTileId:Int, boundTextures:Array<Texture>):Bool
@@ -743,11 +728,7 @@ class Tileset extends EventDispatcher
 		if (Std.isOfType(binding, TilesetTextureStreamGridBinding))
 		{
 			var streamBinding:TilesetTextureStreamGridBinding = cast binding;
-			if (streamBinding.bindingIndex >= 0 && streamBinding.bindingIndex < textureStreamBindings.length && textureStreamBindings[streamBinding.bindingIndex] == streamBinding)
-			{
-				textureStreamBindings[streamBinding.bindingIndex] = null;
-				if (textureStreamBindingCount > 0) textureStreamBindingCount--;
-			}
+			if (textureStreamBindings.remove(streamBinding.bindingIndex)) textureStreamBindingCount--;
 			clearStreamBindingRange(streamBinding.firstTileId, streamBinding.tileCount);
 		}
 		else
@@ -835,6 +816,14 @@ class Tileset extends EventDispatcher
 	private function rebuildTextureStreamGridBinding(binding:TilesetTextureStreamGridBinding):Void
 	{
 		if (binding == null || sourceBindings.indexOf(binding) == -1) return;
+		if (binding.isAskedInVain())
+		{
+			// With another index, whoever shows it asks for what comes in its place
+			textureStreamBindings.remove(binding.bindingIndex);
+			binding.renew(nextTextureStreamBindingIndex++);
+			textureStreamBindings.set(binding.bindingIndex, binding);
+			assignStreamBindingRange(binding.firstTileId, binding.tileCount, binding.bindingIndex);
+		}
 		if (applyBoundTextures(binding.firstTileId, binding.resolveTextures())) dispatchChangedTiles(false);
 	}
 
@@ -1094,6 +1083,9 @@ private final class TilesetTextureStreamGridBinding extends TilesetSourceBinding
 	public var stream:TextureStream;
 	public var tileHeight:Int;
 	public var tileWidth:Int;
+	/** How many layers show it, and what was asked for them. */
+	private var users:Int = 0;
+	private var asked:TextureStreamEntry;
 
 	public function new(stream:TextureStream, entryId:String, firstTileId:Int, tileCount:Int, tileWidth:Int, tileHeight:Int, margin:Int, spacing:Int, logicalWidth:Float,
 			logicalHeight:Float, requestLevel:Int, bindingIndex:Int)
@@ -1117,20 +1109,39 @@ private final class TilesetTextureStreamGridBinding extends TilesetSourceBinding
 		{
 			stream.removeEventListener(TextureStreamEvent.CHANGE, listener);
 		}
+		while (users > 0) release();
 		stream = null;
 		listener = null;
 	}
 
 	public function release():Void
 	{
-		var entry = stream != null ? stream.getEntry(entryId) : null;
-		if (entry != null) entry.release();
+		if (users == 0) return;
+		users--;
+		// One that has left its stream has nothing left to let go of
+		if (asked != null) asked.release();
+		if (users == 0) asked = null;
 	}
 
 	public function request():Void
 	{
-		var entry = stream != null ? stream.getEntry(entryId) : null;
-		if (entry != null) entry.request(requestLevel);
+		users++;
+		if (asked == null) asked = stream != null ? stream.getEntry(entryId) : null;
+		if (asked != null) asked.request(requestLevel);
+	}
+
+	/** Whether what was asked for has left the stream, or has been replaced there. */
+	public function isAskedInVain():Bool
+	{
+		return asked != null && stream.getEntry(entryId) != asked;
+	}
+
+	/** Begins anew, with nobody who shows it, for those that show it from now on. */
+	public function renew(bindingIndex:Int):Void
+	{
+		this.bindingIndex = bindingIndex;
+		users = 0;
+		asked = null;
 	}
 
 	public function resolveTextures():Array<Texture>

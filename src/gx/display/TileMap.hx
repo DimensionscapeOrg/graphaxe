@@ -3,7 +3,7 @@ package gx.display;
 import gx.errors.ArgumentError;
 import gx.errors.LookupError;
 import gx.errors.StateError;
-import gx.events.EnterFrameEvent;
+import gx.display._internal.TileMapSight;
 import gx.events.Event;
 import gx.math.Matrix;
 import gx.math.Point;
@@ -89,8 +89,7 @@ class TileMap extends DisplayObject
 	private var tempPoints:Array<Point>;
 	private var tempRect:Rectangle;
 	private var transformHelper:Matrix;
-	private var visibilityEpoch:Int = 0;
-	private var visibilityEpochEvent:EnterFrameEvent;
+	private var sight:TileMapSight;
 	private var visibleAnimatedChunksLastRender:Bool = false;
 	private var _pixelSnapping:Bool = false;
 	private var _renderMode:TileMapRenderMode = TileMapRenderMode.AUTO;
@@ -125,6 +124,7 @@ class TileMap extends DisplayObject
 		layers = [];
 		layerLookup = new Map();
 		registeredViews = [];
+		sight = new TileMapSight(this);
 		buildGroups = [];
 		cachedBounds = new Rectangle();
 		boundsHelper = new Rectangle();
@@ -137,7 +137,6 @@ class TileMap extends DisplayObject
 		tilePointHelper = new Point();
 		tempPoints = [new Point(), new Point(), new Point(), new Point()];
 
-		addEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
 		addEventListener(Event.ENTER_FRAME, onEnterFrame);
 		addEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
 	}
@@ -164,10 +163,8 @@ class TileMap extends DisplayObject
 	/** Disposes layers and detaches any registered tilemap views. */
 	public override function dispose():Void
 	{
-		removeEventListener(Event.ADDED_TO_STAGE, onAddedToStage);
 		removeEventListener(Event.ENTER_FRAME, onEnterFrame);
 		removeEventListener(Event.REMOVED_FROM_STAGE, onRemovedFromStage);
-		clearVisibleStreamBindings();
 
 		for (view in registeredViews.copy())
 		{
@@ -256,6 +253,7 @@ class TileMap extends DisplayObject
 		{
 			layerLookup.remove(layer.name);
 		}
+		layer.__leaveMap();
 
 		__onLayerTilesChanged();
 	}
@@ -569,14 +567,14 @@ class TileMap extends DisplayObject
 	@:allow(gx.rendering.Painter)
 	private function __render(context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
-		visibleAnimatedChunksLastRender = renderLayers(null, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
+		visibleAnimatedChunksLastRender = renderLayers(sight, null, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
 	}
 
 	@:dox(hide)
 	@:allow(gx.rendering.Painter)
 	private function __enqueue(processor:BatchProcessor, context:RenderContext, world:Matrix, worldAlpha:Float, viewportRect:Rectangle, ?projection:Projection3D):Void
 	{
-		visibleAnimatedChunksLastRender = renderLayers(processor, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
+		visibleAnimatedChunksLastRender = renderLayers(sight, processor, _renderMode, context, world, worldAlpha, viewportRect, 0, layers.length - 1, projection);
 	}
 
 	@:allow(gx.display.TileMapLayer)
@@ -605,25 +603,16 @@ class TileMap extends DisplayObject
 
 	private function onEnterFrame(event:Event):Void
 	{
-		__prepareVisibilityFrame(cast event);
+		sight.settle(layers);
 		if (visibleAnimatedChunksLastRender)
 		{
 			invalidateRenderState();
 		}
 	}
 
-	private function onAddedToStage(event:Event):Void
-	{
-		visibilityEpochEvent = null;
-	}
-
 	private function onRemovedFromStage(event:Event):Void
 	{
-		visibilityEpochEvent = null;
-		if (registeredViews.length == 0)
-		{
-			clearVisibleStreamBindings();
-		}
+		sight.close(layers);
 	}
 
 	@:allow(gx.display.TileMapView)
@@ -639,29 +628,27 @@ class TileMap extends DisplayObject
 	private function __unregisterView(view:TileMapView):Void
 	{
 		registeredViews.remove(view);
-		if (stage == null && registeredViews.length == 0)
-		{
-			clearVisibleStreamBindings();
-		}
 	}
 
+	/** Has a view let go of the pages that it didn't show in the last frame. */
 	@:allow(gx.display.TileMapView)
-	private function __prepareVisibilityFrame(event:EnterFrameEvent):Void
+	private function __settleSight(sight:TileMapSight):Void
 	{
-		if (event == null || visibilityEpochEvent == event) return;
-		visibilityEpochEvent = event;
-		visibilityEpoch++;
-		for (layer in layers)
-		{
-			if (layer != null) layer.__advanceStreamVisibilityEpoch(visibilityEpoch);
-		}
+		sight.settle(layers);
+	}
+
+	/** Has a view that goes let go of its pages. */
+	@:allow(gx.display.TileMapView)
+	private function __closeSight(sight:TileMapSight):Void
+	{
+		sight.close(layers);
 	}
 
 	@:allow(gx.display.TileMapView)
-	private function __renderView(processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
+	private function __renderView(sight:TileMapSight, processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
 			viewportRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int, ?projection:Projection3D):Bool
 	{
-		return renderLayers(processor, mode != TileMapRenderMode.AUTO ? mode : _renderMode, context, world, worldAlpha, viewportRect, firstLayerIndex,
+		return renderLayers(sight, processor, mode != TileMapRenderMode.AUTO ? mode : _renderMode, context, world, worldAlpha, viewportRect, firstLayerIndex,
 			lastLayerIndex, projection);
 	}
 
@@ -679,14 +666,6 @@ class TileMap extends DisplayObject
 		}
 	}
 
-	private function clearVisibleStreamBindings():Void
-	{
-		for (layer in layers)
-		{
-			if (layer != null) layer.__clearVisibleStreamBindings();
-		}
-	}
-
 	private function getTileMapBounds():Rectangle
 	{
 		if (!boundsDirty) return cachedBounds;
@@ -696,9 +675,10 @@ class TileMap extends DisplayObject
 	}
 
 	/** Draws the layers through `processor` if `mode` has them share draws, and by themselves if not: it only counts them then. */
-	private function renderLayers(processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
+	private function renderLayers(sight:TileMapSight, processor:BatchProcessor, mode:TileMapRenderMode, context:RenderContext, world:Matrix, worldAlpha:Float,
 			viewportRect:Rectangle, firstLayerIndex:Int, lastLayerIndex:Int, ?projection:Projection3D):Bool
 	{
+		sight.draws();
 		if (worldAlpha <= 0.0 || layers.length == 0) return false;
 		var renderBlendMode = __getRenderBlendMode();
 
@@ -748,7 +728,7 @@ class TileMap extends DisplayObject
 						rebuildChunk(layer, chunk, timeSeconds, preferArrayFamilies);
 					}
 
-					layer.__markChunkStreamBindingsVisible(chunk, visibilityEpoch);
+					layer.__showChunk(chunk, sight);
 					if (chunk.packetCount == 0) continue;
 					if (chunk.animatedCells.length > 0) visibleAnimatedChunks = true;
 
@@ -969,13 +949,10 @@ class TileMap extends DisplayObject
 			{
 				var frameIndex = layer.tileset.resolveFrameIndex(tileId, animationId, timeSeconds, phaseOffset, speedScale);
 				animatedCellCount = recordAnimatedCell(chunk, animatedCellCount, cellIndex, tileId, animationId, phaseOffset, speedScale, frameIndex);
+				// The pages of all it shows, or they would go and come back with each frame of it
+				for (frame in layer.tileset.__getAnimationFrames(animationId)) noteStream(layer.tileset, chunk, frame);
 			}
-
-			var streamBindingIndex = layer.tileset.__getTextureStreamBindingIndex(resolvedTileId);
-			if (streamBindingIndex >= 0 && chunk.streamBindingIndices.indexOf(streamBindingIndex) == -1)
-			{
-				chunk.streamBindingIndices.push(streamBindingIndex);
-			}
+			noteStream(layer.tileset, chunk, resolvedTileId);
 
 			groupCount = countGroupedQuad(groups, groupCount, texture, preferArrayFamilies);
 		}
@@ -1014,6 +991,13 @@ class TileMap extends DisplayObject
 				chunk.tints != null ? chunk.tints[cellIndex] : 0xFFFFFF,
 				chunk.alphas != null ? chunk.alphas[cellIndex] : 1.0);
 		}
+	}
+
+	/** Notes the streamed page that a tile is on, if it is on one. */
+	private static function noteStream(tileset:Tileset, chunk:TileMapChunk, tileId:Int):Void
+	{
+		var binding = tileset.__getTextureStreamBindingIndex(tileId);
+		if (binding >= 0 && chunk.streamBindingIndices.indexOf(binding) < 0) chunk.streamBindingIndices.push(binding);
 	}
 
 	/** Notes that a chunk shows a tile, and with it all that its animation shows. */
