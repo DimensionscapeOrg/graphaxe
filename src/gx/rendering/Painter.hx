@@ -98,11 +98,11 @@ class Painter
 	#end
 	#if !disable_advanced_compositing
 	private var compositeFilter:BackdropCompositeFilter;
+	#end
 	/** Draws a processed backdrop back under its object; made when the first backdrop filter is drawn. */
 	private var backdropPresenter:BackdropPresentFilter;
 	/** Scales a backdrop copy down for a filter that runs at less than full resolution. */
 	private var backdropDownsample:FragmentFilter;
-	#end
 	#if advanced_stats
 	private var advancedBlendPassCount:Int = 0;
 	private var advancedBlendBackdropCopyCount:Int = 0;
