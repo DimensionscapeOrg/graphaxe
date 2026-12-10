@@ -67,7 +67,7 @@ class DynamicTextureAtlas extends TextureAtlas
 			throw new ArgumentError("DynamicTextureAtlas bitmap data must have positive dimensions.");
 		}
 		var placement = reserve(bitmapData.width, bitmapData.height);
-		writeBitmapData(bitmapData, placement);
+		write(placement, () -> writeBitmapData(bitmapData, placement));
 		addPlaced(name, new DynamicTextureAtlasPlace(placement));
 		return getTexture(name);
 	}
@@ -75,7 +75,7 @@ class DynamicTextureAtlas extends TextureAtlas
 	/** Packs raw RGBA without an alpha conversion round-trip. CPU pages only. */
 	public function addPixels(name:String, width:Int, height:Int, bytes:haxe.io.Bytes, premultipliedAlpha:Bool):Texture {
 		ensureActive(); requireUniqueName(name); validatePixels(width,height,bytes,premultipliedAlpha);
-		var placement=reserve(width,height); writePixels(placement,bytes); addPlaced(name,new DynamicTextureAtlasPlace(placement)); return getTexture(name);
+		var placement=reserve(width,height); write(placement,()->writePixels(placement,bytes)); addPlaced(name,new DynamicTextureAtlasPlace(placement)); return getTexture(name);
 	}
 	/** Reserve first, then fill bounded extruded row spans. Keep the page unpublished until done. */
 	public function beginPixels(name:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):TextureAtlasPixelPreparation {
@@ -171,7 +171,7 @@ class DynamicTextureAtlas extends TextureAtlas
 			// The pixels as they are stored: what is drawn from them (frame, turn and mirroring) stays with the name
 			var stored = new SubTexture(texture.data, texture.region);
 			var placement = reserve(pixelSize(texture.region.width), pixelSize(texture.region.height));
-			writeTexture(stored, placement);
+			write(placement, () -> writeTexture(stored, placement));
 			shared = new DynamicTextureAtlasSource(texture);
 			shared.place = new DynamicTextureAtlasPlace(placement);
 			shared.place.source = shared;
@@ -549,6 +549,16 @@ class DynamicTextureAtlas extends TextureAtlas
 			throw new StateError("DynamicTextureAtlas failed to reserve space for a texture that should fit the page.");
 		}
 		return placement;
+	}
+
+	/** The room is given back if there is nothing in it in the end. */
+	private inline function write(placement:Rectangle, pixels:Void->Void):Void
+	{
+		try pixels() catch (error:Dynamic)
+		{
+			pagePacker.release(placement, options.padding);
+			throw error;
+		}
 	}
 
 	private function requireUniqueName(name:String):Void

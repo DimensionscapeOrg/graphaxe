@@ -147,7 +147,12 @@ class TextureTree extends EventDispatcher
 			var page = ensureManagedRuntimePage(bitmapData.width, bitmapData.height);
 			var pageWasNew = page.entryCount == 0;
 			var atlas:DynamicTextureAtlas = cast page.atlas;
-			var texture = atlas.addBitmapData(id, bitmapData);
+			var texture:Texture = null;
+			try texture = atlas.addBitmapData(id, bitmapData) catch (error:Dynamic)
+			{
+				dropIfNothingCame(page);
+				throw error;
+			}
 			registerManagedEntry(id, texture, page, pageWasNew);
 			return texture;
 		}
@@ -182,7 +187,8 @@ class TextureTree extends EventDispatcher
 			|| options.resolveBuildMode(runtime)!=CPU || !fitsManagedPage(width,height))
 			throw new ArgumentError("TextureTree raw packing requires fitting CPU RGBA data with matching alpha.");
 		var page=ensureManagedRuntimePage(width,height), pageWasNew=page.entryCount==0;
-		var atlas:DynamicTextureAtlas=cast page.atlas, packed=atlas.addPixels(id,width,height,bytes,premultipliedAlpha);
+		var atlas:DynamicTextureAtlas=cast page.atlas, packed:Texture=null;
+		try packed=atlas.addPixels(id,width,height,bytes,premultipliedAlpha) catch(error:Dynamic) { dropIfNothingCame(page); throw error; }
 		registerManagedEntry(id,packed,page,pageWasNew); return packed;
 	}
 	/** Incremental CPU entry construction. Entries/pages remain caller-unpublished until complete. */
@@ -192,7 +198,8 @@ class TextureTree extends EventDispatcher
 			|| options.resolveBuildMode(runtime)!=CPU || !fitsManagedPage(width,height))
 			throw new ArgumentError("TextureTree incremental packing requires fitting CPU RGBA data with matching alpha.");
 		var page=ensureManagedRuntimePage(width,height),pageWasNew=page.entryCount==0;
-		var atlas:DynamicTextureAtlas=cast page.atlas,plan=atlas.beginPixels(id,width,height,bytes,premultipliedAlpha);
+		var atlas:DynamicTextureAtlas=cast page.atlas,plan:TextureAtlasPixelPreparation=null;
+		try plan=atlas.beginPixels(id,width,height,bytes,premultipliedAlpha) catch(error:Dynamic) { dropIfNothingCame(page); throw error; }
 		registerManagedEntry(id,plan.texture,page,pageWasNew);return plan;
 	}
 	public function updatePixels(id:String,width:Int,height:Int,bytes:haxe.io.Bytes,premultipliedAlpha:Bool):Void {
@@ -276,7 +283,12 @@ class TextureTree extends EventDispatcher
 			if (page == null) page = ensureManagedRuntimePage(width, height);
 			var pageWasNew = page.entryCount == 0;
 			var atlas:DynamicTextureAtlas = cast page.atlas;
-			var packed = atlas.addTexture(id, texture);
+			var packed:Texture = null;
+			try packed = atlas.addTexture(id, texture) catch (error:Dynamic)
+			{
+				dropIfNothingCame(page);
+				throw error;
+			}
 			registerManagedEntry(id, packed, page, pageWasNew);
 			return packed;
 		}
@@ -1220,8 +1232,14 @@ class TextureTree extends EventDispatcher
 		nextManagedOverflowPageId = 0;
 	}
 
+	/** A page that was made for a picture that couldn't be put on it. Nobody has been told of the page yet. */
+	private function dropIfNothingCame(page:TextureTreePage):Void
+	{
+		if (page.entryCount == 0) dropManagedPage(page, false);
+	}
+
 	/** Drops a managed page that has no entries any more. */
-	private function dropManagedPage(page:TextureTreePage):Void
+	private function dropManagedPage(page:TextureTreePage, isKnown:Bool = true):Void
 	{
 		if (tidier != null) tidier.release(page);
 		var wasBackedByBook = unregisterPage(page);
@@ -1231,8 +1249,11 @@ class TextureTree extends EventDispatcher
 		}
 		if (page.atlas != null) page.atlas.dispose();
 		else if (page.texture != null) page.texture.dispose();
-		layoutRevision++;
-		dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
+		if (isKnown)
+		{
+			layoutRevision++;
+			dispatchChange(TextureResourceChangeType.PAGE_REMOVED, page, null);
+		}
 		page.__detach();
 	}
 

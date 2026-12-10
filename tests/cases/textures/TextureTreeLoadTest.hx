@@ -125,6 +125,25 @@ class TextureTreeLoadTest extends Test {
 		tree.getPage("c").atlas.dispose();
 	}
 
+	/** Of a compressed sheet and its list one may fail before the other has come, which is let go of when it does. */
+	public function testHalfOfACompressedSheet():Void {
+		for (backwards in [false, true]) for (list in ["none.xml", "broken.xml", "sheet.xml"]) for (sheet in ["page.dds", "bad.dds"]) {
+			if (list == "sheet.xml" && sheet == "page.dds") continue;
+			var watched = new WatchedTree(assets), about = '$sheet, $list, ${backwards ? "the list first" : "the picture first"}';
+			files.texts.set("broken.xml", "<TextureAtlas><SubTexture");
+			faults = [];
+			files.later = true;
+			watched.loadAtlas("c", sheet, list, pages.push, faults.push);
+			for (_ in 0...4) files.arrive(backwards);
+			files.later = false;
+			Assert.equals(1, faults.length, about);
+			Assert.equals(0, watched.pageCount + pages.length, about);
+			Assert.equals(sheet == "page.dds" ? 1 : 0, watched.arrived.length, about);
+			for (texture in watched.arrived) Assert.isTrue(texture.data == null || texture.data.disposed, about);
+			watched.dispose();
+		}
+	}
+
 	/** Nobody has to listen: what goes wrong then leaves things as they were, and no texture behind. For a sheet without its list see `PictureWithoutItsListTest`. */
 	public function testNobodyListens():Void {
 		var loads:Array<Void->Void> = [
@@ -204,4 +223,17 @@ class TextureTreeLoadTest extends Test {
 		Assert.same(entries, tree.getEntryIds(), pos);
 		faults = [];
 	}
+}
+
+/** Shows the compressed textures that have come. */
+private class WatchedTree extends TextureTree {
+	public final arrived:Array<Texture> = [];
+
+	public function new(assets:AssetManager) super(assets, new TextureTreeOptions(32, 32, 1, 1, null, CPU, STANDARD, HYBRID));
+
+	override function loadCompressedTexturePath(path:String, tempName:String, scale:Float, onComplete:Texture->Void, onError:Dynamic->Void):Void
+		super.loadCompressedTexturePath(path, tempName, scale, texture -> {
+			arrived.push(texture);
+			onComplete(texture);
+		}, onError);
 }
