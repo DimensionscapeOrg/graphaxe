@@ -350,6 +350,9 @@ class VulkanRenderContext implements RenderContext
 	private var fxaaPipelineLayout:VKPipelineLayout;
 	private var fxaaPipelines:StringMap<VKPipeline>;
 	private var fxaaUniformBuffers:Array<VKBuffer>;
+	private static final QUAD_CORNERS:Array<Int> = [0, 1, 2, 0, 2, 3];
+
+	private var canonicalIndices:UInt16Array;
 	private var sdfDescriptorCursor:Int = 0;
 	private var sdfDescriptorPool:VKDescriptorPool;
 	private var sdfDescriptorSetLayout:VKDescriptorSetLayout;
@@ -1283,6 +1286,8 @@ class VulkanRenderContext implements RenderContext
 		var resolvedBlendMode = blendMode != null ? blendMode : BlendMode.NORMAL;
 		var sdfMaterial:SDFMaterial = material != null && material.isSdfMaterial() ? cast material : null;
 		var shaderMaterial:ShaderMaterial = material != null && material.isShaderMaterial() ? cast material : null;
+		// Those of plain quads are not filled in
+		if (useCanonicalQuadIndices && (sdfMaterial != null || shaderMaterial != null)) indices = canonicalQuadIndices(indexCount);
 		if (sdfMaterial != null)
 		{
 			markRetainedCaptureUnsupported();
@@ -1667,45 +1672,27 @@ class VulkanRenderContext implements RenderContext
 		var stride = format != null ? format.stride : VertexData.ELEMENTS_PER_VERTEX;
 		var selectors = textureInfo != null ? textureInfo.selectorData : null;
 		var selectorCount = textureInfo != null ? textureInfo.selectorCount : 0;
-		var vertexMap:Array<Int> = [for (_ in 0...vertexCount) -1];
-
-		for (textureSlot in 0...activeTextureCount)
+		inline function slotOf(at:Int):Int return resolveMultiSamplerSelector(selectors, selectorCount, indices[at], activeTextureCount);
+		// In the order they were added, as they may lie on each other: a draw for each run of triangles with one texture
+		var start = 0;
+		while (start < indexCount)
 		{
-			for (vertexID in 0...vertexCount)
+			var slot = slotOf(start), end = start + 3;
+			while (end < indexCount && slotOf(end) == slot) end += 3;
+			if (end > indexCount) end = indexCount;
+			var first:Int = indices[start], last:Int = first;
+			for (at in start...end)
 			{
-				vertexMap[vertexID] = -1;
+				var vertex:Int = indices[at];
+				if (vertex < first) first = vertex;
+				if (vertex > last) last = vertex;
 			}
-
-			var splitVertices = new Float32Array(vertexCount * stride);
-			var splitIndices = new UInt16Array(indexCount);
-			var splitVertexCount = 0;
-			var splitIndexCount = 0;
-			var triangleCount = Std.int(indexCount / 3);
-			for (triangle in 0...triangleCount)
-			{
-				var base = triangle * 3;
-				var i0 = indices[base];
-				var i1 = indices[base + 1];
-				var i2 = indices[base + 2];
-				if (resolveMultiSamplerSelector(selectors, selectorCount, i0, activeTextureCount) != textureSlot
-					|| resolveMultiSamplerSelector(selectors, selectorCount, i1, activeTextureCount) != textureSlot
-					|| resolveMultiSamplerSelector(selectors, selectorCount, i2, activeTextureCount) != textureSlot)
-				{
-					continue;
-				}
-
-				splitIndices[splitIndexCount++] = remapSplitVertex(vertices, stride, splitVertices, vertexMap, i0, splitVertexCount);
-				if (vertexMap[i0] == splitVertexCount) splitVertexCount++;
-				splitIndices[splitIndexCount++] = remapSplitVertex(vertices, stride, splitVertices, vertexMap, i1, splitVertexCount);
-				if (vertexMap[i1] == splitVertexCount) splitVertexCount++;
-				splitIndices[splitIndexCount++] = remapSplitVertex(vertices, stride, splitVertices, vertexMap, i2, splitVertexCount);
-				if (vertexMap[i2] == splitVertexCount) splitVertexCount++;
-			}
-
-			if (splitIndexCount <= 0) continue;
-			var activeTexture = resolveMultiSamplerTexture(textures, textureSlot);
-			drawShaderMaterialMeshBatch(splitVertices, splitVertexCount, splitIndices, splitIndexCount, blendMode, BatchTextureInfo.single(activeTexture),
-				activeTexture, Std.int(splitIndexCount / 6), material, samplerState);
+			var runIndices = new UInt16Array(end - start);
+			for (at in start...end) runIndices[at - start] = indices[at] - first;
+			var activeTexture = resolveMultiSamplerTexture(textures, slot);
+			drawShaderMaterialMeshBatch(vertices.subarray(first * stride, (last + 1) * stride), last + 1 - first, runIndices, end - start, blendMode,
+				BatchTextureInfo.single(activeTexture), activeTexture, Std.int((end - start) / 6), material, samplerState);
+			start = end;
 		}
 	}
 
@@ -8803,6 +8790,18 @@ class VulkanRenderContext implements RenderContext
 		return indices;
 	}
 
+	private function canonicalQuadIndices(count:Int):UInt16Array
+	{
+		if (canonicalIndices == null || canonicalIndices.length < count)
+		{
+			var length = canonicalIndices != null ? canonicalIndices.length : 384;
+			while (length < count) length *= 2;
+			canonicalIndices = new UInt16Array(length);
+			for (index in 0...length) canonicalIndices[index] = Std.int(index / 6) * 4 + QUAD_CORNERS[index % 6];
+		}
+		return canonicalIndices;
+	}
+
 	private static function writeCanonicalQuadIndexBytes(indices:Bytes, indexCount:Int):Void
 	{
 		var quadCount = Std.int(indexCount / 6);
@@ -8933,21 +8932,6 @@ class VulkanRenderContext implements RenderContext
 			resource.setSampler(samplerKeyValue, sampler);
 		}
 		return resource;
-	}
-
-	private static function remapSplitVertex(sourceVertices:Float32Array, stride:Int, targetVertices:Float32Array, vertexMap:Array<Int>, sourceVertexID:Int,
-			nextVertexID:Int):Int
-	{
-		var existing = sourceVertexID >= 0 && sourceVertexID < vertexMap.length ? vertexMap[sourceVertexID] : -1;
-		if (existing >= 0) return existing;
-		var sourceOffset = sourceVertexID * stride;
-		var targetOffset = nextVertexID * stride;
-		for (component in 0...stride)
-		{
-			targetVertices[targetOffset + component] = sourceVertices[sourceOffset + component];
-		}
-		vertexMap[sourceVertexID] = nextVertexID;
-		return nextVertexID;
 	}
 
 	private function pushQuadConstants(texture:Texture):Bool
