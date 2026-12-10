@@ -189,6 +189,10 @@ class VulkanRenderContext implements RenderContext
 	private var currentDepthStencilResource:VulkanDepthStencilResource;
 	private var currentFramebuffer:VKFramebuffer;
 	private var currentImageIndex:Int = -1;
+	/** While `drawTextureToTexture` draws: colors are taken as they are. */
+	private var copiesTexels:Bool = false;
+	/** The texture that is drawn onto now, where it isn't a render target. */
+	private var drawnOntoImage:VKImage;
 	private var currentMaskDrawMode:Bool = false;
 	private var currentPassHeight:Int = 0;
 	private var currentPassRenderPass:VKRenderPass;
@@ -874,6 +878,17 @@ class VulkanRenderContext implements RenderContext
 		var previous = renderTargetStateStack.pop();
 		endCurrentRenderPass();
 		barrierRenderTargetForSampling(currentRenderTargetResource);
+		if (drawnOntoImage != null)
+		{
+			barrierImageForSampling(drawnOntoImage);
+			drawnOntoImage = null;
+		}
+		if (previous.framebuffer == null)
+		{
+			// Nothing was being drawn into
+			suspendStandaloneOffscreenPass(false);
+			return;
+		}
 		currentFramebuffer = previous.framebuffer;
 		currentPassRenderPass = resolveResumeRenderPass(previous);
 		currentPassWidth = previous.width;
@@ -946,6 +961,7 @@ class VulkanRenderContext implements RenderContext
 		currentPassWidth = texture.data.width;
 		currentPassHeight = texture.data.height;
 		currentRenderTargetResource = null;
+		drawnOntoImage = resource.image;
 		currentDepthStencilResource = resource.depthStencilResource;
 		currentViewport.setTo(0, 0, currentPassWidth, currentPassHeight, 1.0);
 		beginCurrentRenderPass(0x000000, 0.0, false);
@@ -2802,30 +2818,63 @@ class VulkanRenderContext implements RenderContext
 		{
 			throw new RenderError("Graphaxe Vulkan drawTextureToTexture cannot sample and write the same texture.");
 		}
-
-		if (targetTexture.data.renderTarget != null)
+		if (targetTexture.data.isCompressed())
 		{
-			var viewport = new Viewport(0, 0, targetTexture.data.width, targetTexture.data.height, 1.0);
-			pushRenderTarget(targetTexture.data.renderTarget, viewport, 0x000000, 0.0, false);
-		}
-		else
-		{
-			pushTextureRenderTarget(targetTexture);
+			throw new RenderError("Graphaxe Vulkan drawTextureToTexture requires an uncompressed destination texture.");
 		}
 
-		if (sourceTexture.rotated)
+		// Between two frames it is a frame of its own
+		var alone = !frameActive;
+		if (alone) beginStandaloneOffscreenCommands();
+		try
 		{
-			renderQuadGeometryWithUVs(new Matrix(1.0, 0.0, 0.0, 1.0, x, y), sourceTexture.width, sourceTexture.height, sourceTexture, samplerState,
-				1.0, 1.0, 1.0, 1.0, sourceTexture.u2, sourceTexture.v1, sourceTexture.u2, sourceTexture.v2, sourceTexture.u1, sourceTexture.v2,
-				sourceTexture.u1, sourceTexture.v1, 0.0, 0.0, BlendMode.NONE);
+			if (targetTexture.data.renderTarget != null)
+			{
+				var viewport = new Viewport(0, 0, targetTexture.data.width, targetTexture.data.height, 1.0);
+				pushRenderTarget(targetTexture.data.renderTarget, viewport, 0x000000, 0.0, false);
+			}
+			else
+			{
+				pushTextureRenderTarget(targetTexture);
+			}
+
+			var scale = targetTexture.scale > 0.0 ? targetTexture.scale : 1.0;
+			var transform = new Matrix(scale, 0.0, 0.0, scale, (x - sourceTexture.frameX) * scale, (y - sourceTexture.frameY) * scale);
+			var width = sourceTexture.trimmedWidth, height = sourceTexture.trimmedHeight;
+			// A copy: colors that aren't multiplied by their alpha stay so
+			copiesTexels = true;
+			if (sourceTexture.rotated)
+			{
+				renderQuadGeometryWithUVs(transform, width, height, sourceTexture, samplerState, 1.0, 1.0, 1.0, 1.0, sourceTexture.u2, sourceTexture.v1,
+					sourceTexture.u2, sourceTexture.v2, sourceTexture.u1, sourceTexture.v2, sourceTexture.u1, sourceTexture.v1, 0.0, 0.0, BlendMode.NONE);
+			}
+			else
+			{
+				renderQuadGeometry(transform, width, height, sourceTexture, samplerState, 1.0, 1.0, 1.0, 1.0, sourceTexture.u1, sourceTexture.v1,
+					sourceTexture.u2, sourceTexture.v2, 0.0, 0.0, BlendMode.NONE);
+			}
+			copiesTexels = false;
+			popRenderTarget();
+			if (targetTexture.data.renderTarget == null) noteWrittenOnTheCard(targetTexture.data);
+			if (alone) endStandaloneOffscreenFrame(true);
 		}
-		else
+		catch (error:Dynamic)
 		{
-			renderQuadGeometry(new Matrix(1.0, 0.0, 0.0, 1.0, x, y),
-				sourceTexture.width, sourceTexture.height, sourceTexture, samplerState, 1.0, 1.0, 1.0, 1.0, sourceTexture.u1, sourceTexture.v1,
-				sourceTexture.u2, sourceTexture.v2, 0.0, 0.0, BlendMode.NONE);
+			copiesTexels = false;
+			if (alone) resetFrameStateAfterFailure("drawTextureToTexture", error);
+			throw error;
 		}
-		popRenderTarget();
+	}
+
+	/** What memory has of it is old now: the card's is the only one, until all of it is set again. */
+	private function noteWrittenOnTheCard(data:TextureData):Void
+	{
+		data.pixels = null;
+		data.__revision++;
+		var handle = textureHandles.get(data);
+		handle.sourceRevision = data.__revision;
+		if (data.arrayFamily != null) invalidateTextureArrayFamily(data.arrayFamily);
+		data.__registerContext(this, handle);
 	}
 
 	public function copyCurrentRenderTargetToTexture(texture:Texture, sourceRect:Rectangle, ?out:Rectangle):Rectangle
@@ -3908,6 +3957,7 @@ class VulkanRenderContext implements RenderContext
 		bootLog("reset frame state after " + label + ": " + Std.string(error) + " " + describeFrameLifetimeState());
 		recoverUnsubmittedFrameFence(label);
 		frameActive = false;
+		drawnOntoImage = null;
 		standaloneOffscreenFrameActive = false;
 		offscreenSubmittedForNextMain = false;
 		offscreenSubmittedPending = false;
@@ -4284,6 +4334,19 @@ class VulkanRenderContext implements RenderContext
 		{
 			throw new RenderError("Graphaxe Vulkan standalone offscreen frame requires a render target.");
 		}
+		beginStandaloneOffscreenCommands();
+		currentViewport.copyFrom(viewport);
+		currentClearColor = clearColor;
+		currentClearAlpha = clearAlpha;
+		frameShouldClear = clear;
+		plan.begin(viewport, renderPlanLabel);
+		beginStandaloneOffscreenPass(viewport, clearColor, clearAlpha, clear, target);
+	}
+
+	/** A frame that isn't for the screen, with nothing to draw into yet. */
+	private function beginStandaloneOffscreenCommands():Void
+	{
+		ensureRenderer();
 		if (vkDevice == null || offscreenCommandBuffer == null || offscreenFence == null || inFlightFence == null)
 		{
 			throw new RenderError("Graphaxe Vulkan standalone offscreen frame requested before renderer initialization completed.");
@@ -4316,17 +4379,15 @@ class VulkanRenderContext implements RenderContext
 		resetDescriptorCursors();
 		frameMetrics.reset();
 		currentImageIndex = -1;
-		currentViewport.copyFrom(viewport);
+		currentFramebuffer = null;
+		currentPassRenderPass = null;
+		currentRenderTargetResource = null;
+		currentDepthStencilResource = null;
 		resetScissorState();
 		clipStateStack = [];
 		renderTargetStateStack = [];
 		resetMaskState();
-		currentClearColor = clearColor;
-		currentClearAlpha = clearAlpha;
-		frameShouldClear = clear;
 		renderPlanLabel = "target";
-		plan.begin(viewport, renderPlanLabel);
-		beginStandaloneOffscreenPass(viewport, clearColor, clearAlpha, clear, target);
 	}
 
 	private function beginStandaloneOffscreenPass(viewport:Viewport, clearColor:Int, clearAlpha:Float, clear:Bool, target:RenderTarget):Void
@@ -4363,14 +4424,14 @@ class VulkanRenderContext implements RenderContext
 		beginCurrentRenderPass(clearColor, clearAlpha, clear || !resource.hasContents, renderTargetUsesPremultipliedClear(target));
 	}
 
-	private function suspendStandaloneOffscreenPass():Void
+	private function suspendStandaloneOffscreenPass(endsPass:Bool = true):Void
 	{
 		if (!standaloneOffscreenFrameActive)
 		{
 			return;
 		}
 		var resource = currentRenderTargetResource;
-		if (currentFramebuffer != null && currentPassRenderPass != null)
+		if (endsPass && currentFramebuffer != null && currentPassRenderPass != null)
 		{
 			endCurrentRenderPass();
 			barrierRenderTargetForSampling(resource);
@@ -7519,6 +7580,8 @@ class VulkanRenderContext implements RenderContext
 		{
 			var data = family.getTextureDataAt(layer);
 			if (data == null) continue;
+			// Copied over on the card, in `recordTextureArrayUpload`
+			if (writtenOnTheCard(data) != null) continue;
 			if (data.disposed || data.pixels == null || data.pixels.length < layerByteLength)
 			{
 				setTextureArrayPrepareFailure("texture-array layer " + layer + " requires live CPU RGBA pixels", family);
@@ -7609,6 +7672,26 @@ class VulkanRenderContext implements RenderContext
 				return false;
 			}
 		}
+		for (layer in 0...family.layerCount)
+		{
+			var data = family.getTextureDataAt(layer), written = data != null ? writtenOnTheCard(data) : null;
+			if (written == null) continue;
+			if (!commandBuffer.pipelineBarrierImage(written.image, VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+				VK.PIPELINE_STAGE_ALL_COMMANDS_BIT, VK.PIPELINE_STAGE_TRANSFER_BIT, VK.ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK.ACCESS_TRANSFER_READ_BIT,
+				VK.IMAGE_ASPECT_COLOR_BIT)
+				// The layer was written once by now, from what is in no place
+				|| !commandBuffer.pipelineBarrierImage(image, VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+					VK.PIPELINE_STAGE_TRANSFER_BIT, VK.PIPELINE_STAGE_TRANSFER_BIT, VK.ACCESS_TRANSFER_WRITE_BIT, VK.ACCESS_TRANSFER_WRITE_BIT,
+					VK.IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1)
+				|| !commandBuffer.blitImageRegion(written.image, image, family.width, family.height, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+					VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK.FILTER_NEAREST, family.width, family.height, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, layer)
+				|| !commandBuffer.pipelineBarrierImage(written.image, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+					VK.PIPELINE_STAGE_TRANSFER_BIT, VK.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK.ACCESS_TRANSFER_READ_BIT, VK.ACCESS_SHADER_READ_BIT,
+					VK.IMAGE_ASPECT_COLOR_BIT))
+			{
+				return false;
+			}
+		}
 		return commandBuffer.pipelineBarrierImage(image, VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			VK.PIPELINE_STAGE_TRANSFER_BIT, VK.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK.ACCESS_TRANSFER_WRITE_BIT, VK.ACCESS_SHADER_READ_BIT,
 			VK.IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, family.layerCount);
@@ -7642,7 +7725,7 @@ class VulkanRenderContext implements RenderContext
 			{
 				return "Vulkan texture-array layer " + layer + " in family `" + family.id + "` is render-target backed; layer copy support is not enabled yet.";
 			}
-			if (data.pixels == null)
+			if (data.pixels == null && writtenOnTheCard(data) == null)
 			{
 				return "Vulkan texture-array layer " + layer + " in family `" + family.id + "` has no CPU pixels.";
 			}
@@ -7960,8 +8043,12 @@ class VulkanRenderContext implements RenderContext
 		{
 			return;
 		}
+		barrierImageForSampling(resource.image);
+	}
 
-		if (!renderCommandBuffer.pipelineBarrierImage(resource.image, VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+	private function barrierImageForSampling(image:VKImage):Void
+	{
+		if (!renderCommandBuffer.pipelineBarrierImage(image, VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			VK.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK.PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 			VK.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK.ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK.ACCESS_SHADER_READ_BIT,
 			VK.IMAGE_ASPECT_COLOR_BIT))
@@ -8866,7 +8953,7 @@ class VulkanRenderContext implements RenderContext
 	private function pushQuadConstants(texture:Texture):Bool
 	{
 		var bytes = Bytes.alloc(QUAD_PUSH_CONSTANT_BYTES);
-		bytes.setFloat(0, texture != null && texture.data != null && texture.data.premultipliedAlpha ? 1.0 : 0.0);
+		bytes.setFloat(0, copiesTexels || texture != null && texture.data != null && texture.data.premultipliedAlpha ? 1.0 : 0.0);
 		bytes.setFloat(4, currentMaskDrawMode ? 1.0 : 0.0);
 		bytes.setFloat(8, 0.0);
 		bytes.setFloat(12, 0.0);
@@ -8875,7 +8962,7 @@ class VulkanRenderContext implements RenderContext
 
 	private function pushQuadConstantsCached(texture:Texture):Bool
 	{
-		var pma = texturePmaValue(texture);
+		var pma = copiesTexels ? 1.0 : texturePmaValue(texture);
 		var mask = currentMaskDrawMode;
 		if (lastQuadPushConstantsValid && lastQuadPushConstantsLayout == quadPipelineLayout && lastQuadPushConstantsPma == pma
 			&& lastQuadPushConstantsMask == mask)
@@ -8997,7 +9084,15 @@ class VulkanRenderContext implements RenderContext
 		{
 			return true;
 		}
-		return texture.data.pixels != null;
+		return texture.data.pixels != null || writtenOnTheCard(texture.data) != null;
+	}
+
+	/** What this has of a texture that was drawn onto, whose pixels are in no other place. */
+	private function writtenOnTheCard(data:TextureData):VulkanTextureResource
+	{
+		if (data.pixels != null || data.renderTarget != null || textureHandles == null) return null;
+		var handle = textureHandles.get(data);
+		return handle != null && !textureHandleNeedsRefresh(handle, data) ? cast handle.native : null;
 	}
 
 	private inline function isActiveRenderTargetTexture(texture:Texture):Bool
