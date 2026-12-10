@@ -1510,7 +1510,7 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		var state = managedDrawDepth < managedDrawStates.length ? managedDrawStates[managedDrawDepth] : null;
 		if (state == null) { state = new ManagedDrawState(); managedDrawStates.push(state); }
 		state.framebuffer = currentFramebuffer; state.target = currentRenderTargetHandle;
-		state.blend = currentBlendMode; state.mask = currentMaskDrawMode; state.stencil = stencilReference;
+		state.blend = currentBlendMode; state.mask = currentMaskDrawMode; state.maskShapeOp = maskShapeOp; state.stencil = stencilReference;
 		state.x = currentViewportX; state.y = currentViewportY;
 		state.width = currentViewportWidth; state.height = currentViewportHeight;
 		state.scissor = currentScissorEnabled; state.scissorX = currentScissorX; state.scissorY = currentScissorY;
@@ -1548,6 +1548,8 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 		restoreStencilState(state.stencil);
 		restoreMainProgram();
 		setMainMaskMode(state.mask);
+		// The rest of a mask's shape is still to come
+		if (state.mask) takeMaskShape(state.maskShapeOp);
 		state.release();
 		collectRetiredRenderTargets();
 	}

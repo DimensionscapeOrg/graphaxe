@@ -9,6 +9,7 @@ class ManagedDrawState {
 	public var target:RenderTargetHandle;
 	public var blend:BlendMode;
 	public var mask:Bool = false;
+	public var maskShapeOp:Int = 0;
 	public var stencil:Int = 0;
 	public var x:Int = 0;
 	public var y:Int = 0;
