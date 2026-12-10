@@ -116,6 +116,7 @@ class DisplayObjectContainer extends DisplayObject
 		child.__setParent(this);
 		__applyMovieClipSubtreeDelta(child.__getMovieClipSubtreeCount());
 		refreshSourceCacheFlagsForChild(child);
+		child.__setInMask(_inMask || child._maskOwner != null);
 
 		var stageRef = resolveStageReference();
 		updateStageReference(child, stageRef);
@@ -165,6 +166,7 @@ class DisplayObjectContainer extends DisplayObject
 		updateStageReference(child, null);
 		child.__setParent(null);
 		refreshDetachedSourceCacheFlags(child);
+		child.__setInMask(child._maskOwner != null);
 		markOwnSourceCacheDirty();
 		invalidateRenderState();
 
@@ -761,6 +763,14 @@ class DisplayObjectContainer extends DisplayObject
 	private function refreshDetachedSourceCacheFlags(child:DisplayObject):Void
 	{
 		refreshSourceCacheFlagsRecursive(child, false);
+	}
+
+	@:allow(gx.display.DisplayObject)
+	private override function __setInMask(value:Bool):Void
+	{
+		if (_inMask == value) return;
+		_inMask = value;
+		for (child in children) child.__setInMask(value || child._maskOwner != null);
 	}
 
 	private function refreshSourceCacheFlagsRecursive(child:DisplayObject, hasCachedAncestor:Bool):Void

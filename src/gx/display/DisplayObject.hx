@@ -221,6 +221,8 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	private var _skewY:Float = 0.0;
 	@:allow(gx.display.DisplayObjectContainer)
 	private var _hasSourceCacheAncestor:Bool = false;
+	/** It is a mask, or in one: what that masks looks different when this does. */
+	private var _inMask:Bool = false;
 	private var _stage:Stage = null;
 	private var _hitTestMaskPointHelper:Point = new Point();
 	private var _hitTestMaskPointAltHelper:Point = new Point();
@@ -325,7 +327,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 
 		if (_mask != null)
 		{
-			_mask._maskOwner = null;
+			_mask.__setMaskOwner(null);
 			_mask = null;
 		}
 
@@ -1052,9 +1054,9 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	{
 		if (value == this) value = null;
 		if (_mask == value) return value;
-		if (_mask != null) _mask._maskOwner = null;
+		if (_mask != null) _mask.__setMaskOwner(null);
 		_mask = value;
-		if (_mask != null) _mask._maskOwner = this;
+		if (_mask != null) _mask.__setMaskOwner(this);
 		invalidateRenderState();
 		return value;
 	}
@@ -1364,14 +1366,37 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		{
 			_stage.__invalidateRender();
 		}
-		else if (_maskOwner != null)
+		if (_inMask) __invalidateMasked();
+	}
+
+	/** What is masked by this, or by something this is in, can be kept drawn, or be on the stage, where this isn't. */
+	private function __invalidateMasked():Void
+	{
+		var object = this;
+		while (object != null && object._inMask)
 		{
-			// Those that mask each other would go round for ever
-			var owner = _maskOwner;
-			_maskOwner = null;
-			owner.invalidateAppearance();
-			_maskOwner = owner;
+			var owner = object._maskOwner;
+			if (owner != null)
+			{
+				// Those that mask each other would go round for ever
+				object._maskOwner = null;
+				owner.invalidateAppearance();
+				object._maskOwner = owner;
+			}
+			object = object.parent;
 		}
+	}
+
+	private function __setMaskOwner(owner:DisplayObject):Void
+	{
+		_maskOwner = owner;
+		__setInMask(owner != null || parent != null && parent._inMask);
+	}
+
+	@:allow(gx.display.DisplayObjectContainer)
+	private function __setInMask(value:Bool):Void
+	{
+		_inMask = value;
 	}
 
 	private inline function invalidateTransformState():Void
