@@ -19,6 +19,7 @@ import gx.textures.Texture;
  *
  * A neutral table (each entry its own colour) leaves the picture as it was, to within the table's rounding.
  */
+@:graphaxeVulkanFragment("gx/_internal/lime/rendering/vulkan/shaders/filter_color_grade.frag.spv.b64")
 class ColorGradeFilter extends FragmentFilter
 {
 	/** The lookup table: `size` slices of `size` x `size`, side by side. */

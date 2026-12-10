@@ -157,6 +157,7 @@ class BloomFilter extends FragmentFilter
 }
 
 /** The parts brighter than the threshold, premultiplied, fading in over the knee. */
+@:graphaxeVulkanFragment("gx/_internal/lime/rendering/vulkan/shaders/filter_bloom_bright.frag.spv.b64")
 private class BloomBrightPass extends FragmentFilter
 {
 	public var threshold:Float = 0.7;
@@ -195,6 +196,7 @@ void main() {
 }
 
 /** The original with the blurred glow added over it. */
+@:graphaxeVulkanFragment("gx/_internal/lime/rendering/vulkan/shaders/filter_bloom_composite.frag.spv.b64")
 private class BloomCompositePass extends FragmentFilter
 {
 	public var baseTexture:Texture;

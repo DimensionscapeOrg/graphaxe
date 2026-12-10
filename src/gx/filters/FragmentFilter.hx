@@ -30,6 +30,7 @@ import gx.textures.Texture;
  *
  * @event Event.CHANGE Dispatched when the filter is marked dirty and cached output should be redrawn.
  */
+@:autoBuild(gx.rendering.macros.VulkanFilterMacro.build())
 class FragmentFilter extends EventDispatcher
 {
 	private static inline var MAX_IDLE_SCRATCH_TICKS:Int = 180;
@@ -411,6 +412,16 @@ class FragmentFilter extends EventDispatcher
 	public function usesDefaultVertexShaderSource():Bool
 	{
 		return getVertexShaderSource() == DEFAULT_VERTEX_SHADER;
+	}
+
+	/**
+	 * The filter's program for Vulkan. It is made as the application is built, from the fragment shader, if that is
+	 * returned as one string and there is something to compile it with; for others it is what is registered with
+	 * `VulkanShaderRegistry` for the program key. Without one the filter does nothing on Vulkan.
+	 */
+	public function getVulkanShaderArtifact():gx.rendering.VulkanShaderArtifact
+	{
+		return gx.rendering.VulkanShaderRegistry.get(getProgramKey());
 	}
 
 	/** Returns the fragment shader source for this filter. */

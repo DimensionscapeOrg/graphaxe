@@ -13,6 +13,7 @@ import gx.textures.Texture;
  * backdrop; its settings are uniforms.
  */
 @:dox(hide)
+@:graphaxeVulkanFragment("gx/_internal/lime/rendering/vulkan/shaders/filter_backdrop_present.frag.spv.b64")
 class BackdropPresentFilter extends FragmentFilter
 {
 	private var backdropTexture:Texture;

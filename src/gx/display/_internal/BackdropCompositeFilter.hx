@@ -8,6 +8,11 @@ import gx.filters.FilterUniform;
 import gx.filters.FilterUniformType;
 import gx.filters.FragmentFilter;
 import gx.math.Rectangle;
+#if lime_vulkan
+import gx.rendering.ShaderUniform;
+import gx.rendering.ShaderUniformType;
+import gx.rendering.VulkanShaderArtifact;
+#end
 import gx.textures.Texture;
 
 @:dox(hide)
@@ -134,7 +139,41 @@ class BackdropCompositeFilter extends FragmentFilter
 		return shader;
 	}
 
-	private static function buildFragmentShader(mode:BlendMode):String
+	#if lime_vulkan
+	private static var vulkanArtifacts:StringMap<VulkanShaderArtifact> = new StringMap();
+	private static var vulkanProgram:haxe.io.Bytes;
+
+	/** One program for all of them, which finds the mode in a uniform. */
+	public override function getVulkanShaderArtifact():VulkanShaderArtifact
+	{
+		var artifact = vulkanArtifacts.get(cast mode);
+		if (artifact == null)
+		{
+			if (vulkanProgram == null)
+			{
+				vulkanProgram = VulkanShaderArtifact.embedBase64("gx/_internal/lime/rendering/vulkan/shaders/filter_backdrop_composite.frag.spv.b64");
+			}
+			var one = ShaderUniformType.FLOAT1, four = ShaderUniformType.FLOAT4;
+			artifact = new VulkanShaderArtifact(vulkanProgram, [
+				new ShaderUniform("u_texturePma", one, [0.0]), new ShaderUniform("u_backdropTexturePma", one, [0.0]),
+				new ShaderUniform("u_backdropRect", four, [0.0, 0.0, 1.0, 1.0]), new ShaderUniform("u_backdropUvRect", four, [0.0, 0.0, 1.0, 1.0]),
+				new ShaderUniform("u_mode", one, [MODES.indexOf(mode)]), new ShaderUniform("flip_u_texture", one, [0.0]),
+				new ShaderUniform("flip_u_backdropTexture", one, [0.0])
+			], ["u_backdropTexture"]);
+			vulkanArtifacts.set(cast mode, artifact);
+		}
+		return artifact;
+	}
+	#end
+
+	/** In the order `u_mode` counts them. */
+	private static final MODES:Array<BlendMode> = [
+		BlendMode.OVERLAY, BlendMode.HARDLIGHT, BlendMode.DIFFERENCE, BlendMode.INVERT, BlendMode.EXCLUSION, BlendMode.SOFTLIGHT, BlendMode.COLOR_DODGE,
+		BlendMode.COLOR_BURN
+	];
+
+	/** Without a mode it is one for all of them, which takes the mode from `u_mode`. */
+	private static function buildFragmentShader(mode:Null<BlendMode>):String
 	{
 		var lines = [
 			"#ifdef GL_ES",
@@ -148,6 +187,7 @@ class BackdropCompositeFilter extends FragmentFilter
 			"uniform float u_backdropTexturePma;",
 			"uniform vec4 u_backdropRect;",
 			"uniform vec4 u_backdropUvRect;",
+			mode == null ? "uniform float u_mode;" : "",
 			"",
 			"vec4 sampleTexture(sampler2D sampler, vec2 uv, float texturePma) {",
 			"	vec4 sample = texture2D(sampler, uv);",
@@ -193,7 +233,8 @@ class BackdropCompositeFilter extends FragmentFilter
 			"}",
 			"",
 			"vec3 applyBlend(vec3 backdrop, vec3 source) {",
-			"	return " + buildBlendExpression(mode) + ";",
+			mode != null ? "	return " + buildBlendExpression(mode) + ";" : [for (index in 0...MODES.length) "	if (u_mode < " + index + ".5) return "
+				+ buildBlendExpression(MODES[index]) + ";"].join("\n") + "\n	return source;",
 			"}",
 			"",
 			"void main() {",

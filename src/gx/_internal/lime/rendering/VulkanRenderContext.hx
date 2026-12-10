@@ -49,6 +49,7 @@ import gx.errors.ArgumentError;
 import gx.errors.RenderError;
 import gx.filters.ColorMatrixFilter;
 import gx.filters.CompositeFilter;
+import gx.filters.FilterTextureInput;
 import gx.filters.FilterUniform;
 import gx.filters.FragmentFilter;
 import gx.filters.FXAAFilter;
@@ -81,6 +82,7 @@ import gx.rendering.VertexDataAttribute;
 import gx.rendering.VertexData;
 import gx.rendering.VertexDataFormat;
 import gx.rendering.VulkanShaderArtifact;
+import gx.rendering.macros.VulkanFilterFragment;
 import gx.runtime.Viewport;
 import gx._internal.lime.rendering.vulkan.VulkanDepthStencilResource;
 import gx._internal.lime.rendering.vulkan.VulkanPassState;
@@ -164,6 +166,7 @@ class VulkanRenderContext implements RenderContext
 	private static inline var SDF_ARRAY_UNIFORM_BYTES:Int = 80;
 	private static inline var SDF_MULTI_UNIFORM_BYTES:Int = 128;
 	private static inline var SHADER_MATERIAL_MAX_TEXTURE_INPUTS:Int = 4;
+	private static inline var SHADER_MATERIAL_SETS_A_POOL:Int = 512;
 	private static inline var SHADER_MATERIAL_UNIFORM_BYTES:Int = 1024;
 	private static inline var QUAD_PUSH_CONSTANT_BYTES:Int = 16;
 	private static inline var MULTI_SAMPLER_PUSH_CONSTANT_BYTES:Int = 80;
@@ -378,7 +381,9 @@ class VulkanRenderContext implements RenderContext
 	private var sdfPipelines:StringMap<VKPipeline>;
 	private var sdfUniformBuffers:Array<VKBuffer>;
 	private var shaderMaterialDescriptorCursor:Int = 0;
+	private var filtersWithoutProgram:StringMap<Bool> = new StringMap();
 	private var shaderMaterialDescriptorPool:VKDescriptorPool;
+	private var shaderMaterialFullPools:Array<VKDescriptorPool> = [];
 	private var shaderMaterialDescriptorSetLayout:VKDescriptorSetLayout;
 	private var shaderMaterialDescriptorSets:Array<VKDescriptorSet>;
 	private var shaderMaterialFragmentShaders:StringMap<VKShaderModule>;
@@ -1081,7 +1086,106 @@ class VulkanRenderContext implements RenderContext
 			return;
 		}
 
+		var artifact = filter.getVulkanShaderArtifact();
+		if (artifact != null && artifact.fragmentSpirv != null && filter.usesDefaultVertexShaderSource())
+		{
+			drawProgramFilteredQuad(transform, width, height, alpha, blendMode, texture != null ? texture : Texture.sharedWhitePixel(), filter, artifact);
+			return;
+		}
+		// Seen without its filter, which is said once and counted
+		var programKey = filter.getProgramKey();
+		if (!filtersWithoutProgram.exists(programKey))
+		{
+			filtersWithoutProgram.set(programKey, true);
+			haxe.Log.trace("Graphaxe: " + Type.getClassName(Type.getClass(filter)) + " has no program for Vulkan, so what it is on is drawn without it.", null);
+		}
+		frameMetrics.unsupportedDrawCalls++;
+		#if graphaxe_vulkan_strict_unsupported_draws
+		unsupported("drawFilteredQuad", programKey);
+		#end
 		drawTexturedQuad(transform, width, height, alpha, blendMode, texture != null ? texture : Texture.sharedWhitePixel());
+	}
+
+	/** With the program the filter brings. Its coordinates are those of OpenGL, see `VulkanFilterFragment`. */
+	private function drawProgramFilteredQuad(transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode, texture:Texture,
+			filter:FragmentFilter, artifact:VulkanShaderArtifact):Void
+	{
+		var resolvedBlendMode = blendMode != null ? blendMode : BlendMode.NORMAL;
+		var inputs = filter.getTextureInputs();
+		var inputTextures = [for (name in artifact.textureInputNames) {
+			var found:Texture = null;
+			if (inputs != null) for (input in inputs) if (input != null && input.name == name) found = input.texture;
+			found != null ? found : Texture.sharedWhitePixel();
+		}];
+		var sampleable = BlendMode.isFixedFunction(resolvedBlendMode) && canSampleTexture(texture)
+			&& inputTextures.length <= SHADER_MATERIAL_MAX_TEXTURE_INPUTS;
+		for (input in inputTextures) if (!canSampleTexture(input)) sampleable = false;
+		if (!sampleable)
+		{
+			recordUnsupportedDraw("drawFilteredQuad", RenderBatchKind.FILTERED_QUAD, texture, blendMode, null, null, 1, RenderDescriptorTools.describeFilter(filter));
+			return;
+		}
+		if (isActiveRenderTargetTexture(texture)) throw new RenderError("Graphaxe Vulkan cannot sample the active render target in the same pass.");
+		for (input in inputTextures)
+		{
+			if (isActiveRenderTargetTexture(input)) throw new RenderError("Graphaxe Vulkan cannot sample a secondary active render target in the same filter pass.");
+		}
+
+		var activePipeline = getProgramPipeline("filter:" + filter.getProgramKey(), artifact, gx.rendering.VertexDataFormat.STANDARD, resolvedBlendMode);
+		var bytes = Bytes.alloc(SHADER_MATERIAL_UNIFORM_BYTES);
+		bytes.setFloat(8, currentMaskDrawMode ? 1.0 : 0.0);
+		bytes.setFloat(12, currentPassHeight);
+		var values = filter.getUniforms();
+		writeUniformLayout(bytes, artifact, schema ->
+		{
+			if (values != null) for (value in values) if (value != null && value.name == schema.name) return value.values;
+			return filterProgramValue(schema.name, texture, artifact, inputs, inputTextures);
+		});
+		var textureHandle = prepareTexture(texture);
+		if (textureHandle == null || textureHandle.native == null) throw new RenderError("Graphaxe Vulkan failed preparing a filter texture.");
+		var descriptorSet = acquireProgramDescriptorSet(cast textureHandle.native, defaultSamplerState, bytes, texture, inputTextures, defaultSamplerState);
+		if (descriptorSet == null) throw new RenderError("Graphaxe Vulkan failed allocating a filter descriptor set.");
+
+		var shade = clampUnit(alpha);
+		var offset = reserveFrameVertexBytes(QUAD_VERTEX_BUFFER_BYTES, "filter vertices");
+		writeQuadVertexColor(batchVertexUploadBytes, 0, transform, 0.0, 0.0, texture.u1, texture.v1, shade, shade, shade, shade, offset);
+		writeQuadVertexColor(batchVertexUploadBytes, 1, transform, width, 0.0, texture.u2, texture.v1, shade, shade, shade, shade, offset);
+		writeQuadVertexColor(batchVertexUploadBytes, 2, transform, width, height, texture.u2, texture.v2, shade, shade, shade, shade, offset);
+		writeQuadVertexColor(batchVertexUploadBytes, 3, transform, 0.0, height, texture.u1, texture.v2, shade, shade, shade, shade, offset);
+		if (!bindPipelineCached(activePipeline)
+			|| !bindDescriptorSetCached(shaderMaterialPipelineLayout, descriptorSet)
+			|| !bindVertexBufferCached(batchVertexBuffer)
+			|| !bindIndexBufferCached(quadIndexBuffer)
+			|| !renderCommandBuffer.drawIndexed(6, 1, 0, Std.int(offset / QUAD_VERTEX_STRIDE_BYTES)))
+		{
+			throw new RenderError("Graphaxe Vulkan failed recording filter commands: " + VK.getLastError());
+		}
+
+		drawCallCount++;
+		renderedQuadCount++;
+		if (profilingEnabled)
+		{
+			frameMetrics.texturedQuadDrawCalls++;
+			frameMetrics.textureBindCount += 1 + inputTextures.length;
+		}
+	}
+
+	/** What the renderer gives a filter's program itself, or `null` if `name` is none of that. */
+	private function filterProgramValue(name:String, texture:Texture, artifact:VulkanShaderArtifact, inputs:Array<FilterTextureInput>,
+			inputTextures:Array<Texture>):Array<Float>
+	{
+		if (name == "u_texturePma") return [texture.data.premultipliedAlpha ? 1.0 : 0.0];
+		if (name == "u_viewSize") return [currentViewport.width, currentViewport.height];
+		if (StringTools.startsWith(name, VulkanFilterFragment.FLIP))
+		{
+			var sampler = name.substr(VulkanFilterFragment.FLIP.length), index = artifact.textureInputNames.indexOf(sampler);
+			return [textureUsesGraphaxeRenderTargetV(index < 0 ? texture : inputTextures[index]) ? 1.0 : 0.0];
+		}
+		if (inputs != null) for (input in inputs) if (input != null && input.pmaUniformName == name && input.texture != null)
+		{
+			return [input.texture.data.premultipliedAlpha ? 1.0 : 0.0];
+		}
+		return null;
 	}
 
 	private function drawColorMatrixFilteredQuad(transform:Matrix, width:Float, height:Float, alpha:Float, blendMode:BlendMode, texture:Texture,
@@ -2892,7 +2996,8 @@ class VulkanRenderContext implements RenderContext
 		if (requestedHeight < 1) requestedHeight = 1;
 
 		if (out == null) out = new Rectangle();
-		out.setTo(currentViewport.x + requestedX, currentViewport.y + requestedY, requestedWidth, requestedHeight);
+		// As the fragments are counted in a filter, from the lowest row
+		out.setTo(currentViewport.x + requestedX, currentPassHeight - (currentViewport.y + requestedY + requestedHeight), requestedWidth, requestedHeight);
 
 		var clipLeft = requestedX < 0 ? 0 : requestedX;
 		var clipTop = requestedY < 0 ? 0 : requestedY;
@@ -2900,10 +3005,9 @@ class VulkanRenderContext implements RenderContext
 		var clipBottom = requestedY + requestedHeight;
 		if (clipRight > currentViewport.width) clipRight = Std.int(currentViewport.width);
 		if (clipBottom > currentViewport.height) clipBottom = Std.int(currentViewport.height);
-		if (clipRight <= clipLeft || clipBottom <= clipTop) return out;
-
 		var copyWidth = clipRight - clipLeft;
 		var copyHeight = clipBottom - clipTop;
+		var copiesAny = copyWidth > 0 && copyHeight > 0;
 		var destinationX = clipLeft - requestedX;
 		var destinationY = clipTop - requestedY;
 		var targetResource = ensureRenderTarget(texture.data.renderTarget);
@@ -2948,9 +3052,12 @@ class VulkanRenderContext implements RenderContext
 			&& renderCommandBuffer.pipelineBarrierImage(targetResource.image, targetOldLayout, VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				VK.PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK.PIPELINE_STAGE_TRANSFER_BIT, 0, VK.ACCESS_TRANSFER_WRITE_BIT,
 				VK.IMAGE_ASPECT_COLOR_BIT)
-			&& renderCommandBuffer.blitImageRegion(sourceImage, targetResource.image, copyWidth, copyHeight, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			// The texture may be larger than what there is to copy, and have been used before
+			&& (copiesAny && copyWidth == targetResource.width && copyHeight == targetResource.height
+				|| renderCommandBuffer.clearColorImage(targetResource.image, VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0.0, 0.0, 0.0, 0.0))
+			&& (!copiesAny || renderCommandBuffer.blitImageRegion(sourceImage, targetResource.image, copyWidth, copyHeight, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				VK.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK.FILTER_NEAREST, copyWidth, copyHeight, Std.int(currentViewport.x) + clipLeft,
-				Std.int(currentViewport.y) + clipTop, 0, destinationX, destinationY, 0)
+				Std.int(currentViewport.y) + clipTop, 0, destinationX, destinationY, 0))
 			&& renderCommandBuffer.pipelineBarrierImage(sourceImage, VK.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sourceRestoreLayout,
 				VK.PIPELINE_STAGE_TRANSFER_BIT, VK.PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK.ACCESS_TRANSFER_READ_BIT, VK.ACCESS_SHADER_READ_BIT,
 				VK.IMAGE_ASPECT_COLOR_BIT)
@@ -6327,10 +6434,7 @@ class VulkanRenderContext implements RenderContext
 		}
 		if (shaderMaterialDescriptorPool == null)
 		{
-			shaderMaterialDescriptorPool = vkDevice.createDescriptorPool(512, [
-				new VKDescriptorPoolSize(VK.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 512 * (1 + SHADER_MATERIAL_MAX_TEXTURE_INPUTS)),
-				new VKDescriptorPoolSize(VK.DESCRIPTOR_TYPE_UNIFORM_BUFFER, 512)
-			]);
+			shaderMaterialDescriptorPool = createShaderMaterialDescriptorPool();
 		}
 		if (shaderMaterialPipelineLayout == null)
 		{
@@ -6344,11 +6448,16 @@ class VulkanRenderContext implements RenderContext
 
 	private function getShaderMaterialPipeline(material:ShaderMaterial, artifact:VulkanShaderArtifact, blendMode:BlendMode):VKPipeline
 	{
+		return getProgramPipeline(material != null && material.effect != null ? material.effect.programKey : "gx.rendering.ShaderMaterial.default", artifact,
+			material != null ? material.getVertexFormat() : gx.rendering.VertexDataFormat.STANDARD, blendMode != null ? blendMode : BlendMode.NORMAL);
+	}
+
+	/** Of a shader material or a filter. */
+	private function getProgramPipeline(programKey:String, artifact:VulkanShaderArtifact, vertexFormat:gx.rendering.VertexDataFormat,
+			blendMode:BlendMode):VKPipeline
+	{
 		ensureShaderMaterialPipelineResources();
-		var resolvedBlendMode = blendMode != null ? blendMode : BlendMode.NORMAL;
-		var effectKey = material != null && material.effect != null ? material.effect.programKey : "gx.rendering.ShaderMaterial.default";
-		var vertexFormat = material != null ? material.getVertexFormat() : gx.rendering.VertexDataFormat.STANDARD;
-		var key = effectKey + ":" + vertexFormat.signature + ":" + pipelineStateKey(resolvedBlendMode);
+		var key = programKey + ":" + vertexFormat.signature + ":" + pipelineStateKey(blendMode);
 		var pipeline = shaderMaterialPipelines.get(key);
 		if (pipeline != null)
 		{
@@ -6359,15 +6468,15 @@ class VulkanRenderContext implements RenderContext
 		configureRenderPassSampleInfo(info);
 		info.cullMode = VK.CULL_MODE_NONE;
 		configureShaderMaterialVertexInput(info, vertexFormat);
-		configureBlendInfo(info, resolvedBlendMode);
+		configureBlendInfo(info, blendMode);
 		configureStencilInfo(info);
 
 		pipeline = vkDevice.createGraphicsPipeline(currentPassRenderPass, shaderMaterialPipelineLayout,
-			getShaderMaterialVertexShader(effectKey, artifact),
-			getShaderMaterialFragmentShader(effectKey, artifact), info);
+			getShaderMaterialVertexShader(programKey, artifact),
+			getShaderMaterialFragmentShader(programKey, artifact), info);
 		if (pipeline == null)
 		{
-			throw new RenderError("Graphaxe Vulkan failed creating ShaderMaterial pipeline `" + effectKey + "` for blend mode `" + resolvedBlendMode + "`: "
+			throw new RenderError("Graphaxe Vulkan failed creating a pipeline for `" + programKey + "` with blend mode `" + blendMode + "`: "
 				+ VK.getLastError());
 		}
 		shaderMaterialPipelines.set(key, pipeline);
@@ -6458,10 +6567,29 @@ class VulkanRenderContext implements RenderContext
 	private function acquireShaderMaterialDescriptorSet(resource:VulkanTextureResource, samplerState:SamplerState, material:ShaderMaterial,
 			artifact:VulkanShaderArtifact, primaryTexture:Texture):VKDescriptorSet
 	{
+		var inputs = [for (name in artifact.textureInputNames) {
+			var input = findShaderMaterialTextureInput(material, name);
+			input != null && input.texture != null ? input.texture : primaryTexture;
+		}];
+		return acquireProgramDescriptorSet(resource, samplerState, createShaderMaterialUniformBytes(material, artifact, primaryTexture), primaryTexture, inputs,
+			new SamplerState());
+	}
+
+	/** For one draw of a shader material or a filter: its settings and its textures. */
+	private function acquireProgramDescriptorSet(resource:VulkanTextureResource, samplerState:SamplerState, uniformBytes:Bytes, primaryTexture:Texture,
+			inputs:Array<Texture>, inputSamplerState:SamplerState):VKDescriptorSet
+	{
 		ensureShaderMaterialPipelineResources();
 		var slot = shaderMaterialDescriptorCursor++;
 		while (shaderMaterialDescriptorSets.length <= slot)
 		{
+			// Each pool has room for so many
+			if (shaderMaterialDescriptorSets.length > 0 && shaderMaterialDescriptorSets.length % SHADER_MATERIAL_SETS_A_POOL == 0)
+			{
+				shaderMaterialFullPools.push(shaderMaterialDescriptorPool);
+				shaderMaterialDescriptorPool = createShaderMaterialDescriptorPool();
+				if (shaderMaterialDescriptorPool == null) throw new RenderError("Graphaxe Vulkan failed creating a descriptor pool: " + VK.getLastError());
+			}
 			var descriptorSet = shaderMaterialDescriptorPool.allocate(shaderMaterialDescriptorSetLayout);
 			var uniformBuffer = vkDevice.createUniformBuffer(Int64.ofInt(SHADER_MATERIAL_UNIFORM_BYTES),
 				VK.MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK.MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -6474,59 +6602,48 @@ class VulkanRenderContext implements RenderContext
 			shaderMaterialUniformBuffers.push(uniformBuffer);
 		}
 
-		var samplerKeyValue = samplerKey(samplerState);
-		if (!resource.hasSampler(samplerKeyValue))
-		{
-			var sampler = createSampler(samplerState);
-			if (sampler == null)
-			{
-				throw new RenderError("Graphaxe Vulkan failed creating a ShaderMaterial sampler: " + VK.getLastError());
-			}
-			resource.setSampler(samplerKeyValue, sampler);
-		}
-
 		var set = shaderMaterialDescriptorSets[slot];
 		var buffer = shaderMaterialUniformBuffers[slot];
-		var sampler = resource.getSampler(samplerKeyValue);
-		if (!buffer.upload(createShaderMaterialUniformBytes(material, artifact, primaryTexture))
-			|| !set.updateImage(0, resource.imageView, sampler)
+		if (!buffer.upload(uniformBytes)
+			|| !set.updateImage(0, resource.imageView, programSampler(resource, samplerState))
 			|| !set.updateBuffer(1, buffer, SHADER_MATERIAL_UNIFORM_BYTES))
 		{
-			throw new RenderError("Graphaxe Vulkan failed updating ShaderMaterial core descriptors: " + VK.getLastError());
+			throw new RenderError("Graphaxe Vulkan failed updating the descriptors of a program: " + VK.getLastError());
 		}
-
-		var inputSamplerState = new SamplerState();
 		for (index in 0...SHADER_MATERIAL_MAX_TEXTURE_INPUTS)
 		{
-			var inputTexture = primaryTexture;
-			if (artifact.textureInputNames != null && index < artifact.textureInputNames.length)
-			{
-				var input = findShaderMaterialTextureInput(material, artifact.textureInputNames[index]);
-				if (input != null && input.texture != null) inputTexture = input.texture;
-			}
-			var inputHandle = prepareTexture(inputTexture);
+			var inputHandle = prepareTexture(index < inputs.length ? inputs[index] : primaryTexture);
 			if (inputHandle == null || inputHandle.native == null)
 			{
-				throw new RenderError("Graphaxe Vulkan failed preparing a ShaderMaterial texture input.");
+				throw new RenderError("Graphaxe Vulkan failed preparing a texture input.");
 			}
 			var inputResource:VulkanTextureResource = cast inputHandle.native;
-			var inputSamplerKey = samplerKey(inputSamplerState);
-			if (!inputResource.hasSampler(inputSamplerKey))
+			if (!set.updateImage(2 + index, inputResource.imageView, programSampler(inputResource, inputSamplerState)))
 			{
-				var inputSampler = createSampler(inputSamplerState);
-				if (inputSampler == null)
-				{
-					throw new RenderError("Graphaxe Vulkan failed creating a ShaderMaterial input sampler: " + VK.getLastError());
-				}
-				inputResource.setSampler(inputSamplerKey, inputSampler);
-			}
-			if (!set.updateImage(2 + index, inputResource.imageView, inputResource.getSampler(inputSamplerKey)))
-			{
-				throw new RenderError("Graphaxe Vulkan failed updating ShaderMaterial texture input descriptor: " + VK.getLastError());
+				throw new RenderError("Graphaxe Vulkan failed updating a texture input's descriptor: " + VK.getLastError());
 			}
 		}
-
 		return set;
+	}
+
+	private function programSampler(resource:VulkanTextureResource, state:SamplerState):VKSampler
+	{
+		var key = samplerKey(state);
+		if (!resource.hasSampler(key))
+		{
+			var sampler = createSampler(state);
+			if (sampler == null) throw new RenderError("Graphaxe Vulkan failed creating a sampler: " + VK.getLastError());
+			resource.setSampler(key, sampler);
+		}
+		return resource.getSampler(key);
+	}
+
+	private function createShaderMaterialDescriptorPool():VKDescriptorPool
+	{
+		return vkDevice.createDescriptorPool(SHADER_MATERIAL_SETS_A_POOL, [
+			new VKDescriptorPoolSize(VK.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SHADER_MATERIAL_SETS_A_POOL * (1 + SHADER_MATERIAL_MAX_TEXTURE_INPUTS)),
+			new VKDescriptorPoolSize(VK.DESCRIPTOR_TYPE_UNIFORM_BUFFER, SHADER_MATERIAL_SETS_A_POOL)
+		]);
 	}
 
 	private function createShaderMaterialUniformBytes(material:ShaderMaterial, artifact:VulkanShaderArtifact, primaryTexture:Texture):Bytes
@@ -6537,52 +6654,59 @@ class VulkanRenderContext implements RenderContext
 		bytes.setFloat(8, currentMaskDrawMode ? 1.0 : 0.0);
 		bytes.setFloat(12, 0.0);
 
-		var offset = 16;
-		if (artifact != null && artifact.uniformLayout != null)
+		writeUniformLayout(bytes, artifact, schema ->
 		{
-			for (schema in artifact.uniformLayout)
-			{
-				if (schema == null) continue;
-				offset = alignUniformOffset(offset, shaderUniformAlignment(schema.type));
-				if (offset + shaderUniformSize(schema.type) > SHADER_MATERIAL_UNIFORM_BYTES)
-				{
-					throw new RenderError("Graphaxe Vulkan ShaderMaterial uniform block exceeds " + SHADER_MATERIAL_UNIFORM_BYTES + " bytes.");
-				}
-				var uniform = findShaderMaterialUniform(material, schema.name);
-				writeShaderUniform(bytes, offset, uniform != null ? uniform : schema);
-				offset += shaderUniformSize(schema.type);
-			}
-		}
+			var uniform = findShaderMaterialUniform(material, schema.name);
+			return uniform != null ? uniform.values : null;
+		});
 		return bytes;
 	}
 
-	private static function writeShaderUniform(bytes:Bytes, offset:Int, uniform:ShaderUniform):Void
+	/** What `valuesOf` gives for each uniform, or the layout's own values where it gives none. */
+	private static function writeUniformLayout(bytes:Bytes, artifact:VulkanShaderArtifact, valuesOf:ShaderUniform->Array<Float>):Void
 	{
-		if (uniform == null) return;
-		switch (uniform.type)
+		if (artifact == null || artifact.uniformLayout == null) return;
+		var offset = 16;
+		for (schema in artifact.uniformLayout)
+		{
+			if (schema == null) continue;
+			offset = alignUniformOffset(offset, shaderUniformAlignment(schema.type));
+			if (offset + shaderUniformSize(schema.type) > SHADER_MATERIAL_UNIFORM_BYTES)
+			{
+				throw new RenderError("Graphaxe Vulkan uniform block exceeds " + SHADER_MATERIAL_UNIFORM_BYTES + " bytes.");
+			}
+			var values = valuesOf(schema);
+			writeShaderUniform(bytes, offset, schema.type, values != null ? values : schema.values);
+			offset += shaderUniformSize(schema.type);
+		}
+	}
+
+	private static function writeShaderUniform(bytes:Bytes, offset:Int, type:ShaderUniformType, values:Array<Float>):Void
+	{
+		switch (type)
 		{
 			case FLOAT1:
-				bytes.setFloat(offset, shaderUniformValue(uniform, 0, 0.0));
+				bytes.setFloat(offset, shaderUniformValue(values, 0, 0.0));
 			case FLOAT2:
-				bytes.setFloat(offset, shaderUniformValue(uniform, 0, 0.0));
-				bytes.setFloat(offset + 4, shaderUniformValue(uniform, 1, 0.0));
+				bytes.setFloat(offset, shaderUniformValue(values, 0, 0.0));
+				bytes.setFloat(offset + 4, shaderUniformValue(values, 1, 0.0));
 			case FLOAT4:
 				for (index in 0...4)
 				{
-					bytes.setFloat(offset + index * 4, shaderUniformValue(uniform, index, index == 3 ? 1.0 : 0.0));
+					bytes.setFloat(offset + index * 4, shaderUniformValue(values, index, index == 3 ? 1.0 : 0.0));
 				}
 			case MATRIX4:
 				for (index in 0...16)
 				{
 					var identity = index % 5 == 0 ? 1.0 : 0.0;
-					bytes.setFloat(offset + index * 4, shaderUniformValue(uniform, index, identity));
+					bytes.setFloat(offset + index * 4, shaderUniformValue(values, index, identity));
 				}
 		}
 	}
 
-	private static inline function shaderUniformValue(uniform:ShaderUniform, index:Int, fallback:Float):Float
+	private static inline function shaderUniformValue(values:Array<Float>, index:Int, fallback:Float):Float
 	{
-		return uniform != null && uniform.values != null && index >= 0 && index < uniform.values.length ? uniform.values[index] : fallback;
+		return values != null && index >= 0 && index < values.length ? values[index] : fallback;
 	}
 
 	private static inline function shaderUniformAlignment(type:ShaderUniformType):Int
@@ -7233,6 +7357,8 @@ class VulkanRenderContext implements RenderContext
 		if (shaderMaterialPipelineLayout != null) shaderMaterialPipelineLayout.dispose();
 		shaderMaterialPipelineLayout = null;
 		if (shaderMaterialDescriptorPool != null) shaderMaterialDescriptorPool.dispose();
+		for (pool in shaderMaterialFullPools) pool.dispose();
+		shaderMaterialFullPools = [];
 		shaderMaterialDescriptorPool = null;
 		if (shaderMaterialDescriptorSetLayout != null) shaderMaterialDescriptorSetLayout.dispose();
 		shaderMaterialDescriptorSetLayout = null;

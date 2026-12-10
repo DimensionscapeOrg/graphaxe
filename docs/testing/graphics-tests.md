@@ -44,6 +44,14 @@ graphics card isn't tried.
 
 A new test goes into `tests/cases/textures` or `tests/cases/rendering`, one public class a file, and is picked up by itself.
 
+## Filters on Vulkan
+
+A filter is written once, for OpenGL ES 2. `VulkanFilterFragment` makes a shader for Vulkan of it when a program for Vulkan is
+built, as is done for a `ShaderEffect`, and that needs `glslangValidator` or `glslc` on the building PC. The shader has to be a
+constant string. The library's own are committed ready-made. After a change of one, make them again, or `VulkanProgramsTest` fails:
+
+    haxe -cp src -cp tests -lib lime -lib emitter -D lime-opengl --run support.VulkanFilterShaders <path of glslangValidator>
+
 ## Known faults
 
 A test for a fault that isn't mended goes into `tests/faults`, which only `test-faults.hxml` runs. When it passes, move it
