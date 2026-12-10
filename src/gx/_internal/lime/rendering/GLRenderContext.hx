@@ -2964,10 +2964,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		if (activeTexture.rotated)
 		{
-			writeRawFilteredVertex(vertices, 0, left, top, u2, v2, colorValue);
-			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX, right, top, u2, v1, colorValue);
-			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX * 2, right, bottom, u1, v1, colorValue);
-			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX * 3, left, bottom, u1, v2, colorValue);
+			// Its rows lie along u
+			writeRawFilteredVertex(vertices, 0, left, top, u1, v2, colorValue);
+			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX, right, top, u1, v1, colorValue);
+			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX * 2, right, bottom, u2, v1, colorValue);
+			writeRawFilteredVertex(vertices, FLOATS_PER_VERTEX * 3, left, bottom, u2, v2, colorValue);
 		}
 		else
 		{
