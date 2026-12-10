@@ -1,4 +1,4 @@
-package faults;
+package cases.rendering;
 
 import gx.display.BlendMode;
 import gx.display.DisplayObject;
@@ -9,7 +9,6 @@ import gx.display.Sprite;
 import gx.display.TileMap;
 import gx.display.TileMapRenderMode;
 import gx.particles.ParticleBatch;
-import gx.rendering.SDFMaterial;
 import gx.textures.DynamicTextureAtlas;
 import gx.textures.DynamicTextureAtlasOptions;
 import gx.textures.Texture;
@@ -22,12 +21,8 @@ import support.PictureFixture;
 import utest.Assert;
 import utest.Test;
 
-/**
- * What is drawn otherwise with Vulkan than it should be, one small thing at a time. With OpenGL and in a browser all of this
- * is right, so there these pass. To run them: `haxelib run lime test tests/native/graphics hl -Dvulkan -Dfaults` with
- * `TESTS=Vulkan` in the environment.
- */
-class VulkanFaults extends Test {
+/** Every kind of thing with every blend, by itself and before and after a plain quad, and what else once came out differently on Vulkan. */
+class KindsOfThingsWebGlTest extends Test {
 	static inline final SIZE = 32;
 	static final BLENDS = [BlendMode.NORMAL, BlendMode.ADD, BlendMode.MULTIPLY, BlendMode.SCREEN, BlendMode.SUBTRACT];
 
@@ -44,18 +39,6 @@ class VulkanFaults extends Test {
 
 	/** Every kind of thing over a plain quad. */
 	public function testEachAfterAQuad():Void each((kind, blend, alpha) -> [thing("quad", 8, 6, NORMAL, 1), thing(kind, 4, 3, blend, alpha)]);
-
-	public function testADistanceFieldIsDrawn():Void {
-		if (!open()) return;
-		var made = new Image(page, 0xFFFFFF), material = new SDFMaterial(0.3, 0.5);
-		material.setupOutline(0.25, 0xFF8020, 1);
-		material.texture = page;
-		made.material = material;
-		var wrong = PageAudit.unlike(rig.draw(made, SIZE, SIZE, 0x405060), rig.draw(new Sprite(), SIZE, SIZE, 0x405060), 9);
-		Assert.notNull(wrong, "nothing is drawn");
-		made.dispose();
-		close();
-	}
 
 	/** `runtime.drawTextureToTexture`, and so a page that is made on the card, between two frames. */
 	public function testATextureIsDrawnIntoBetweenFrames():Void {

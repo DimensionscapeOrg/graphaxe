@@ -8877,10 +8877,10 @@ class VulkanRenderContext implements RenderContext
 		shaderMaterialDescriptorCursor = 0;
 	}
 
+	/** A whole number of plain vertices, as quads are drawn by the number of their first one, whatever was written before them. */
 	private static inline function alignFrameUploadOffset(offset:Int):Int
 	{
-		var remainder = offset & 15;
-		return remainder == 0 ? offset : offset + (16 - remainder);
+		return (offset + QUAD_VERTEX_STRIDE_BYTES - 1) & ~(QUAD_VERTEX_STRIDE_BYTES - 1);
 	}
 
 	private inline function alignedUniformStride(byteCount:Int):Int
