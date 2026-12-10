@@ -58,6 +58,7 @@ import gx.math.Rectangle;
 import gx.particles.ParticleBatch;
 import gx.rendering.BatchTextureInfo;
 import gx.rendering.GraphicsProfile;
+import gx.rendering.ClipPixels;
 import gx.rendering.Material;
 import gx.rendering.Projection3D;
 import gx.rendering.RenderBatchKind;
@@ -972,10 +973,11 @@ class VulkanRenderContext implements RenderContext
 
 		var viewportX = Std.int(Math.floor(currentViewport.x));
 		var viewportY = Std.int(Math.floor(currentViewport.y));
-		var nextX = viewportX + Std.int(Math.floor(rect.x));
-		var nextY = viewportY + Std.int(Math.floor(rect.y));
-		var nextWidth = Std.int(Math.ceil(rect.width));
-		var nextHeight = Std.int(Math.ceil(rect.height));
+		var left = ClipPixels.left(rect), top = ClipPixels.top(rect);
+		var nextX = viewportX + left;
+		var nextY = viewportY + top;
+		var nextWidth = ClipPixels.right(rect) - left;
+		var nextHeight = ClipPixels.bottom(rect) - top;
 
 		if (previousEnabled)
 		{

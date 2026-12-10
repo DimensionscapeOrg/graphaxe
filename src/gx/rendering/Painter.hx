@@ -835,8 +835,8 @@ class Painter
 	private function pushClippedView(clip:Rectangle):Int
 	{
 		var outer = view, outerDepth = viewDepth;
-		var right = clip.x + clip.width, bottom = clip.y + clip.height;
-		nextView().setTo(clip.x > outer.left ? clip.x : outer.left, clip.y > outer.top ? clip.y : outer.top, right < outer.right ? right : outer.right,
+		var left = ClipPixels.left(clip), top = ClipPixels.top(clip), right = ClipPixels.right(clip), bottom = ClipPixels.bottom(clip);
+		nextView().setTo(left > outer.left ? left : outer.left, top > outer.top ? top : outer.top, right < outer.right ? right : outer.right,
 			bottom < outer.bottom ? bottom : outer.bottom);
 		return outerDepth;
 	}
@@ -845,9 +845,7 @@ class Painter
 	private function cutsAll(clip:Rectangle):Bool
 	{
 		if (!skipsUnseen) return false;
-		// The whole pixels a renderer clips to
-		var left = Math.ffloor(clip.x), bottom = Math.fceil(clip.y + clip.height);
-		var right = left + Math.fceil(clip.width), top = bottom - Math.fceil(clip.height);
+		var left = ClipPixels.left(clip), top = ClipPixels.top(clip), right = ClipPixels.right(clip), bottom = ClipPixels.bottom(clip);
 		return right <= left || bottom <= top || right <= view.left || left >= view.right || bottom <= view.top || top >= view.bottom;
 	}
 
@@ -858,9 +856,7 @@ class Painter
 	private function cutsNothing(clip:Rectangle, object:DisplayObject, parentTransform:Matrix, skipOwnTransform:Bool, projection:Projection3D):Bool
 	{
 		if (!skipsUnseen) return false;
-		// The whole pixels a renderer clips to
-		var left = Math.ffloor(clip.x), bottom = Math.fceil(clip.y + clip.height);
-		var right = left + Math.fceil(clip.width), top = bottom - Math.fceil(clip.height);
+		var left = ClipPixels.left(clip), top = ClipPixels.top(clip), right = ClipPixels.right(clip), bottom = ClipPixels.bottom(clip);
 		if (left <= Math.ffloor(view.left) && top <= Math.ffloor(view.top) && right >= Math.fceil(view.right) && bottom >= Math.fceil(view.bottom)) return true;
 
 		if (projection != null || skipOwnTransform || !object.__knowExtent()) return false;
@@ -2391,17 +2387,13 @@ class Painter
 		if (out == null) out = tempMaskBounds;
 
 		var maskBounds = mask.getLocalBounds(out);
-		var maskClipRect = mask._clipRect;
-		if (maskClipRect != null)
-		{
-			maskBounds = maskBounds.intersection(maskClipRect, out);
-		}
-
 		if (maskBounds.width <= 0.0 || maskBounds.height <= 0.0) return null;
 
 		var world = getMatrixAtDepth(depth);
 		mask.__copyConcatenatedMatrix(parentTransform, world);
 		maskBounds = transformRectangle(world, maskBounds, out);
+		// Its own clip is turned by itself, as it is when the mask is drawn: what they have in common would be cut tighter
+		if (mask._clipRect != null) maskBounds = maskBounds.intersection(transformRectangle(world, mask._clipRect, getRectAtDepth(depth)), out);
 		return maskBounds.width > 0.0 && maskBounds.height > 0.0 ? maskBounds : null;
 	}
 

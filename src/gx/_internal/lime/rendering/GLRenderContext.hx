@@ -58,6 +58,7 @@ import gx.rendering.TextureHandle;
 import gx.rendering.VertexData;
 import gx.rendering.VertexDataFormat;
 import gx.runtime.Viewport;
+import gx.rendering.ClipPixels;
 import gx.rendering.Material;
 import gx.rendering.SDFMaterial;
 import gx.textures.Texture;
@@ -4414,10 +4415,11 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 		clipStateStack.push(new ClipState(previousEnabled, previousX, previousY, previousWidth, previousHeight));
 
-		var nextX = currentViewportX + Std.int(Math.floor(rect.x));
-		var nextY = currentViewportY + currentViewportHeight - Std.int(Math.ceil(rect.y + rect.height));
-		var nextWidth = Std.int(Math.ceil(rect.width));
-		var nextHeight = Std.int(Math.ceil(rect.height));
+		var left = ClipPixels.left(rect), bottom = ClipPixels.bottom(rect);
+		var nextX = currentViewportX + left;
+		var nextY = currentViewportY + currentViewportHeight - bottom;
+		var nextWidth = ClipPixels.right(rect) - left;
+		var nextHeight = bottom - ClipPixels.top(rect);
 
 		if (previousEnabled)
 		{
