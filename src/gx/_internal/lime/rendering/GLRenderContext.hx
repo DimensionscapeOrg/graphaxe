@@ -4770,6 +4770,10 @@ class GLRenderContext implements gx.rendering.IContextLossContext implements Ren
 
 	private function applyBlendMode(mode:BlendMode):Void
 	{
+		#if (js && html5)
+		// The page shows through where these cut: what is added there has to bring its alpha from here on
+		if ((mode == ERASE || mode == MASK) && currentRenderTargetHandle == null) frameIsOpaqueWindow = false;
+		#end
 		if (currentBlendMode == mode) return;
 
 		switch (mode)
