@@ -54,7 +54,10 @@ class DelayedCall extends MotionTask
 	public function complete():Void
 	{
 		var rest = totalTime - currentTime;
-		if (rest > 0.0) advanceTime(rest);
+		if (rest <= 0.0) return;
+		// The callback may stop this call, and its object then be running another one: only the same handle is still ours
+		var running = handle;
+		if (step(rest) && running != MotionHandle.NONE && handle == running) juggler.__end(this, true);
 	}
 
 	@:allow(gx.motion.Juggler)
@@ -96,9 +99,10 @@ class DelayedCall extends MotionTask
 				return true;
 			}
 
+			var running = handle;
 			if (callback != null) callback();
-			// The callback may have stopped this call
-			if (cancelled) return true;
+			// The callback may have stopped this call, and its object may be running another one by now
+			if (cancelled || handle != running) return true;
 			if (repeatCount > 1) repeatCount--;
 			currentTime = 0.0;
 		}

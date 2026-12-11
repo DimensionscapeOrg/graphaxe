@@ -299,6 +299,7 @@ class Tween extends MotionTask
 	public function stop(complete:Bool = false):Void
 	{
 		if (finished) return;
+		var running = handle;
 		// Finished before the last callbacks, so one that stops the tween again does nothing
 		finished = true;
 
@@ -316,7 +317,8 @@ class Tween extends MotionTask
 			finish();
 		}
 
-		if (juggler != null) juggler.__end(this, complete);
+		// A callback may have removed this tween, and its object be running another one by now: only the same handle is ours
+		if (running != MotionHandle.NONE && handle == running) juggler.__end(this, complete);
 	}
 
 	/** The end value of `property`. */
