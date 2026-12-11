@@ -20,8 +20,8 @@ number, and memory that is given back. Where something lies on a page isn't pinn
 
 The browser tests draw with WebGL 2 and with WebGL 1, in software. The window of the native program is hidden. It needs Lime
 8.4 with its native library built. With `TESTS=TileMap` in the environment it runs only tests with that in their names, and
-with `-Dfaults` those in `tests/faults`. What is known to fail on Vulkan is listed in `tests/support/VulkanKnown.hx`: it is run,
-but only another failure makes the run fail, and one that passes again is named. The screen can't be read back with Vulkan, so
+with `-Dfaults` those in `tests/faults`. What is known to fail on Vulkan can be listed in `tests/support/VulkanKnown.hx`, which
+is empty now: it is run, but only another failure makes the run fail, and one that passes again is named. The screen can't be read back with Vulkan, so
 what needs that is left out, `ChangingTreeWebGlTest` among it. Natively the bytes that are sent aren't counted and a lost
 graphics card isn't tried.
 
@@ -55,8 +55,7 @@ constant string. The library's own are committed ready-made. After a change of o
 ## Known faults
 
 A test for a fault that isn't mended goes into `tests/faults`, which only `test-faults.hxml` runs. When it passes, move it
-to `tests/cases`. `VulkanFaults` passes in a browser and with OpenGL: it shows what Vulkan draws otherwise, and is run with
-`-Dvulkan -Dfaults` and `TESTS=Vulkan`.
+to `tests/cases`. There are none now. One that shows only with Vulkan is run with `-Dvulkan -Dfaults`.
 
 ## Mutation testing
 

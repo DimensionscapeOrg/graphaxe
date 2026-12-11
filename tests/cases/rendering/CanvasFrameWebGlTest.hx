@@ -22,7 +22,7 @@ class CanvasFrameWebGlTest extends Test {
 	});
 
 	function check(before:Sprite->Null<Canvas>):Void {
-		var rig = GlRig.open(0, "webgl2", 32);
+		var rig = GlRig.READS_SCREEN ? GlRig.open(0, "webgl2", 32) : null;
 		if (rig == null) {
 			Assert.pass();
 			return;

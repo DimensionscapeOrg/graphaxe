@@ -1,6 +1,5 @@
 package cases.rendering;
 
-#if !vulkan
 import gx.display.BlendMode;
 import gx.math.Matrix;
 import gx.runtime.Viewport;
@@ -12,6 +11,7 @@ import utest.Test;
 
 /** Another renderer that draws while the shape of a mask is being drawn (`IGLManagedDrawContext`) leaves the rest of that shape as it was: none of it counted. */
 class ManagedDrawInMaskWebGlTest extends Test {
+	#if !vulkan
 	static inline final SIZE = 16;
 
 	public function testTheRestOfAMask():Void {
@@ -55,5 +55,5 @@ class ManagedDrawInMaskWebGlTest extends Test {
 		Assert.equals(0, rig.error());
 		rig.dispose();
 	}
+	#end
 }
-#end

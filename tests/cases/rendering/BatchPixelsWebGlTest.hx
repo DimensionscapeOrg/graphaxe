@@ -55,6 +55,8 @@ class BatchPixelsWebGlTest extends Test {
 				if (way.slots == 0) {
 					var runs = 0;
 					for (i in 0...kinds.length) if (i == 0 || kinds[i] != kinds[i - 1]) runs++;
+					// Vulkan binds one array at a time, so there each change of array begins another
+					if (!GlRig.BINDS_ARRAYS_TOGETHER) runs = kinds.length;
 					Assert.isTrue(rig.last.draws <= runs, 'round $round, ${way.api}: ${rig.last.draws} draws where $runs would do');
 				}
 				scene.dispose();

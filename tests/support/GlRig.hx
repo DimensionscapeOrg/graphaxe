@@ -27,6 +27,8 @@ class GlRig {
 
 	/** Whether what is on the screen can be read back, for `drawScreen`: not with Vulkan. **/
 	public static inline final READS_SCREEN = #if vulkan false #else true #end;
+	/** Whether one draw can read several texture arrays. **/
+	public static inline final BINDS_ARRAYS_TOGETHER = #if vulkan false #else true #end;
 
 	public final meter:GlMeter;
 	#if (js && html5)

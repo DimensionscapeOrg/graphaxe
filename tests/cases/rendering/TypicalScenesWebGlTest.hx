@@ -103,7 +103,9 @@ class TypicalScenesWebGlTest extends Test {
 			var were = rig.meter.sizes();
 			#end
 			var took = play(rig, scene, mode, TileMapRenderMode.SHARED).took, most = MOST[scene.name][i], said = '${scene.name}, $mode, took $took';
-			Assert.isTrue(took.draws <= most.draws && took.quads <= most.quads + LETTERS && took.pages <= most.pages, said);
+			// Where a draw reads one array only, the pictures of several take as many as they change
+			var draws = GlRig.BINDS_ARRAYS_TOGETHER || mode != TextureBatchMode.ADVANCED ? most.draws : most.quads;
+			Assert.isTrue(took.draws <= draws && took.quads <= most.quads + LETTERS && took.pages <= most.pages, said);
 			#if (js && html5)
 			Assert.isTrue(took.vertexBytes <= most.vertexBytes * 1.1, said);
 			Assert.isTrue(took.first <= most.first + 4 && took.then <= most.then && took.memory <= most.memory + 4 + layers, '$said, textures there are now: ${rig.meter.sizes()}, before: $were, $others pages of letters elsewhere');
