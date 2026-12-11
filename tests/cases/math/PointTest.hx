@@ -42,4 +42,13 @@ class PointTest extends Test
 		Assert.isTrue(copy.setTo(1, 2).offset(3, 4) == copy);
 		Assert.isTrue(copy.equals(new Point(4, 6)));
 	}
+
+	public function testEqualsNeedsBothCoordinates():Void
+	{
+		var point = new Point(1, 2);
+		Assert.isTrue(point.equals(new Point(1, 2)));
+		Assert.isFalse(point.equals(new Point(1, 3)));
+		Assert.isFalse(point.equals(new Point(3, 2)));
+		Assert.isFalse(point.equals(null));
+	}
 }

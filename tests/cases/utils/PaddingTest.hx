@@ -50,4 +50,16 @@ class PaddingTest extends Test
 		Assert.floatEquals(99, clone.left);
 		Assert.floatEquals(2, clone.right);
 	}
+
+	public function testEachSideAloneIsAChange():Void
+	{
+		for (sides in [[9, 2, 3, 4], [1, 9, 3, 4], [1, 2, 9, 4], [1, 2, 3, 9]])
+		{
+			var padding = new Padding(1, 2, 3, 4);
+			var count = 0;
+			padding.addEventListener(Event.CHANGE, event -> count++);
+			padding.setTo(sides[0], sides[1], sides[2], sides[3]);
+			Assert.equals(1, count);
+		}
+	}
 }

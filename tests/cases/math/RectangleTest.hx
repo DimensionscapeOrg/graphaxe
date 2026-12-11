@@ -57,4 +57,71 @@ class RectangleTest extends Test
 		Assert.isTrue(rect.equals(new Rectangle(2, 3, 45, 70)));
 		Assert.isFalse(rect.equals(clone));
 	}
+
+	public function testContainsNeedsEverySide():Void
+	{
+		var rect = new Rectangle(10, 20, 30, 40);
+		Assert.isTrue(rect.contains(20, 30));
+		Assert.isFalse(rect.contains(9, 30));
+		Assert.isFalse(rect.contains(41, 30));
+		Assert.isFalse(rect.contains(20, 19));
+		Assert.isFalse(rect.contains(20, 61));
+	}
+
+	public function testContainsRectNeedsEverySideAndEdgesMayTouch():Void
+	{
+		var rect = new Rectangle(10, 20, 30, 40);
+		Assert.isTrue(rect.containsRect(new Rectangle(10, 20, 30, 40)));
+		Assert.isFalse(rect.containsRect(new Rectangle(9, 20, 30, 40)));
+		Assert.isFalse(rect.containsRect(new Rectangle(10, 19, 30, 40)));
+		Assert.isFalse(rect.containsRect(new Rectangle(10, 20, 31, 40)));
+		Assert.isFalse(rect.containsRect(new Rectangle(10, 20, 30, 41)));
+	}
+
+	public function testIntersectionIsTheSameEitherWayRound():Void
+	{
+		// Each rectangle has the inner edge on one side of each axis, then the other way round
+		var a = new Rectangle(0, 10, 20, 20);
+		var b = new Rectangle(5, 0, 5, 25);
+		var expected = new Rectangle(5, 10, 5, 15);
+		Assert.isTrue(a.intersection(b).equals(expected));
+		Assert.isTrue(b.intersection(a).equals(expected));
+
+		// Beside each other in one direction only is no overlap, and neither is an edge they share
+		for (apart in [new Rectangle(30, 10, 5, 5), new Rectangle(0, 40, 5, 5), new Rectangle(20, 10, 5, 5), new Rectangle(0, 30, 5, 5)])
+		{
+			Assert.isTrue(a.intersection(apart).equals(new Rectangle()));
+			Assert.isFalse(a.intersects(apart));
+		}
+	}
+
+	public function testUnionIsTheSameEitherWayRound():Void
+	{
+		var a = new Rectangle(0, 10, 20, 20);
+		var b = new Rectangle(5, 0, 5, 40);
+		var expected = new Rectangle(0, 0, 20, 40);
+		Assert.isTrue(a.union(b).equals(expected));
+		Assert.isTrue(b.union(a).equals(expected));
+	}
+
+	public function testResultsGoIntoTheRectangleGiven():Void
+	{
+		var a = new Rectangle(0, 0, 10, 10);
+		var out = new Rectangle(1, 2, 3, 4);
+		Assert.isTrue(a.intersection(new Rectangle(5, 5, 10, 10), out) == out);
+		Assert.isTrue(out.equals(new Rectangle(5, 5, 5, 5)));
+		Assert.isTrue(a.union(new Rectangle(5, 5, 10, 10), out) == out);
+		Assert.isTrue(out.equals(new Rectangle(0, 0, 15, 15)));
+	}
+
+	public function testEqualsNeedsEveryField():Void
+	{
+		var rect = new Rectangle(1, 2, 3, 4);
+		Assert.isTrue(rect.equals(new Rectangle(1, 2, 3, 4)));
+		Assert.isFalse(rect.equals(null));
+		Assert.isFalse(rect.equals(new Rectangle(0, 2, 3, 4)));
+		Assert.isFalse(rect.equals(new Rectangle(1, 0, 3, 4)));
+		Assert.isFalse(rect.equals(new Rectangle(1, 2, 0, 4)));
+		Assert.isFalse(rect.equals(new Rectangle(1, 2, 3, 0)));
+	}
 }

@@ -1,0 +1,13 @@
+# The runtime tests that need neither a browser nor a graphics card, on Neko. Part of test-runtime.hxml too.
+-cp src
+-cp tests
+-lib lime
+-lib emitter
+-lib utest
+-D graphaxe_generated_project_runtime
+-D disable_cffi
+-D nocffi
+-D lime-opengl
+-main LogicTestMain
+-neko bin/test/logic-tests.n
+--cmd neko bin/test/logic-tests.n

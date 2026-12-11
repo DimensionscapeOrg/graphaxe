@@ -1,0 +1,15 @@
+{
+  "hxml": "test-logic.hxml",
+  "mutate": [
+    "src/gx/errors/**/*.hx",
+    "src/gx/events/**/*.hx",
+    "src/gx/geom/**/*.hx",
+    "src/gx/math/**/*.hx",
+    "src/gx/motion/**/*.hx",
+    "src/gx/utils/**/*.hx",
+    "!src/gx/**/macros/*.hx"
+  ],
+  "testSelection": "method",
+  "concurrency": 8,
+  "reportDir": "reports/logic"
+}

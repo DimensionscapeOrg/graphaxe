@@ -22,7 +22,8 @@ class UtilityHelpersTest extends Test
 		Assert.isTrue(ScaleMode.isValid(ScaleMode.SHOW_ALL));
 		Assert.isFalse(ScaleMode.isValid(cast "zoom"));
 
-		Assert.isTrue(StageAlign.isValid(StageAlign.BOTTOM_RIGHT));
+		for (align in [StageAlign.TOP_LEFT, StageAlign.TOP, StageAlign.TOP_RIGHT, StageAlign.LEFT, StageAlign.CENTER, StageAlign.RIGHT, StageAlign.BOTTOM_LEFT, StageAlign.BOTTOM, StageAlign.BOTTOM_RIGHT])
+			Assert.isTrue(StageAlign.isValid(align), align);
 		Assert.isFalse(StageAlign.isValid(cast "middle"));
 	}
 
