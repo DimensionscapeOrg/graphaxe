@@ -392,6 +392,40 @@ private class Runner {
 		}
 	}
 
+	/**
+		The frame of the file that OpenAL plays now, or goes on from if it is paused: where the oldest buffer of its queue
+		lies, and how far from there it is. It holds the last buffers that lime reported, whether lime kept them or filled
+		them anew. -1 if that isn't known.
+	**/
+	@:access(lime.media.AudioSource)
+	@:access(lime._internal.backend.native.NativeAudioSource)
+	function playingFrame(s:Scenario, source:AudioSource):Int {
+		var backend = source.__backend;
+		// With both locks no buffer is reported and not queued yet
+		backend.lockAll();
+		var held = lime.media.openal.AL.getSourcei(backend.handle, lime.media.openal.AL.BUFFERS_QUEUED);
+		var offset = lime.media.openal.AL.getSourcei(backend.handle, lime.media.openal.AL.SAMPLE_OFFSET);
+		drainHooks();
+		backend.unlockAll();
+		var id = s.record.id(source);
+		var buffers = [for (q in s.record.queued) if (q.source == id && q.segment == s.record.segments[id]) q];
+		if (held < 1 || held > buffers.length) return -1;
+		var oldest = buffers[buffers.length - held];
+		return oldest.matched ? oldest.at + offset : -1;
+	}
+
+	/**
+		It starts neither before nor after where it paused. When it was looked at, `took` seconds after it was started, it may
+		have played for that long, which OpenAL counts in steps of up to 20 ms. A stream that is sought to go on starts at a
+		whole millisecond.
+	**/
+	static function checkResumed(s:Scenario, label:String, pausedAt:Int, stopped:Int, resumed:Int, took:Float):Void {
+		var rate = s.fixture.rate, expected = Std.int(pausedAt / 1000 * rate), least = stopped - rate / 500, most = stopped + rate * (took + 0.02);
+		s.check('${label}paused at the reported time', stopped >= 0 && Math.abs(stopped - expected) <= rate / 100, 'paused at frame $stopped, reported ${expected} (${pausedAt} ms)');
+		s.check('${label}resumes where it paused', stopped >= 0 && resumed >= least && resumed <= most,
+			'plays at frame $resumed ${Math.round(took * 1000)} ms later, paused at frame $stopped');
+	}
+
 	function wait(seconds:Float):Void->Bool {
 		var armed = false;
 		return function() {
@@ -530,7 +564,7 @@ private class Runner {
 
 	function pauseResume(f:Fixture):Scenario {
 		var s = new Scenario('pause_resume (${f.name})', f);
-		var source:AudioSource = null, before = newTime(), after = newTime(), pausedAt = 0;
+		var source:AudioSource = null, before = newTime(), after = newTime(), pausedAt = 0, stopped = -1, resumed = -1, took = 0.0;
 		s.steps = [
 			once(() -> {
 				source = new AudioSource(AudioBuffer.fromFileStream(f.path));
@@ -545,19 +579,21 @@ private class Runner {
 			}),
 			wait(0.4),
 			once(() -> {
+				stopped = playingFrame(s, source);
 				s.record.mark("resume");
+				took = -haxe.Timer.stamp();
 				source.play();
+				resumed = playingFrame(s, source);
+				took += haxe.Timer.stamp();
 				after.last = pausedAt;
 				after.samples = 1;
 			}),
 			playFor(() -> source, 1.0, after)
 		];
 		s.finish = function() {
-			var q = s.record.played(s.record.queuedSince("resume"));
-			var expected = Std.int(pausedAt / 1000 * f.rate);
-			checkContinuity(s, q, "after resuming");
-			s.check("resumes where it paused", q.length > 0 && Math.abs(q[0].at - expected) <= f.rate / 100,
-				q.length > 0 ? 'first buffer at frame ${q[0].at}, paused at frame ${expected} (${pausedAt} ms)' : "nothing queued");
+			checkContinuity(s, s.record.played(s.record.queuedSince("")), "across the pause");
+			s.check("the stream goes on after resuming", s.record.queuedSince("resume").length > 0);
+			checkResumed(s, "", pausedAt, stopped, resumed, took);
 			var starts = s.record.startsSince("resume");
 			s.check("resuming starts the source once", starts.length == 1 && starts[0] == "play", Std.string(starts));
 			s.check("reported time after resuming never steps back", after.maxBack <= 30, 'largest step back ${after.maxBack} ms, from ${after.backAt} ms');
@@ -613,7 +649,7 @@ private class Runner {
 	function resumeTogether(f:Fixture):Scenario {
 		var s = new Scenario('resume_together (${f.name})', f);
 		var sources:Array<AudioSource> = [];
-		var spread = 0.0, pausedAt = 0;
+		var spread = 0.0, took = 0.0, pausedAt:Array<Int> = [], stopped:Array<Int> = [], resumed:Array<Int> = [];
 		s.steps = [
 			once(() -> {
 				for (i in 0...3) {
@@ -627,12 +663,16 @@ private class Runner {
 			wait(0.9),
 			once(() -> {
 				for (source in sources) source.pause();
-				pausedAt = sources[0].currentTime;
+				pausedAt = [for (source in sources) source.currentTime];
 			}),
 			wait(0.4),
 			once(() -> {
+				stopped = [for (source in sources) playingFrame(s, source)];
 				s.record.mark("resume");
+				took = -haxe.Timer.stamp();
 				AudioSource.playTogether(sources);
+				resumed = [for (source in sources) playingFrame(s, source)];
+				took += haxe.Timer.stamp();
 			}),
 			wait(0.5),
 			once(() -> {
@@ -649,11 +689,9 @@ private class Runner {
 			for (i in 0...sources.length) {
 				var starts = s.record.startsSince("resume", i);
 				s.check('track $i is started once, with the others', starts.length == 1 && starts[0] == "together", Std.string(starts));
-				var q = s.record.played(s.record.queuedSince("resume", i));
-				checkContinuity(s, q, 'track $i');
-				var expected = Std.int(pausedAt / 1000 * f.rate);
-				s.check('track $i resumes where it paused', q.length > 0 && Math.abs(q[0].at - expected) <= f.rate / 100,
-					q.length > 0 ? 'first buffer at frame ${q[0].at}, paused at frame ${expected}' : "nothing queued");
+				checkContinuity(s, s.record.played(s.record.queuedSince("", i)), 'track $i');
+				s.check('track $i goes on after resuming', s.record.queuedSince("resume", i).length > 0);
+				checkResumed(s, 'track $i: ', pausedAt[i], stopped[i], resumed[i], took);
 			}
 			s.check("the tracks stay together", spread <= 5, 'spread ${spread} ms');
 			for (source in sources) source.dispose();
