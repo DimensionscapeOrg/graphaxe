@@ -62,4 +62,43 @@ class MatrixTest extends Test
 		Assert.floatEquals(6, bounds.width);
 		Assert.floatEquals(12, bounds.height);
 	}
+
+	public function testScaleKeepsAShear():Void
+	{
+		var matrix = new Matrix(1, 2, 3, 4, 5, 6).scale(10, 100);
+		Assert.same([10.0, 20.0, 300.0, 400.0, 5.0, 6.0], [matrix.a, matrix.b, matrix.c, matrix.d, matrix.tx, matrix.ty]);
+	}
+
+	public function testRotateTurnsTheTranslationToo():Void
+	{
+		// After what the matrix already does, where translate and scale come before it
+		var matrix = new Matrix().translate(10, 0).rotate(Math.PI / 2);
+		Assert.floatEquals(0, matrix.tx);
+		Assert.floatEquals(10, matrix.ty);
+		var point = matrix.transformPoint(1, 0);
+		Assert.floatEquals(0, point.x);
+		Assert.floatEquals(11, point.y);
+	}
+
+	public function testInvertUndoesARotationAndAShear():Void
+	{
+		var matrix = new Matrix(1, 2, 3, 4, 5, 6);
+		var inverse = matrix.clone().invert();
+		for (at in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [7.0, -3.0]])
+		{
+			var there = matrix.transformPoint(at[0], at[1]);
+			var back = inverse.transformPoint(there.x, there.y);
+			Assert.floatEquals(at[0], back.x);
+			Assert.floatEquals(at[1], back.y);
+		}
+	}
+
+	public function testBoundsOfATurnedRectangle():Void
+	{
+		var bounds = new Matrix().rotate(Math.PI / 2).transformBounds(new Rectangle(1, 2, 3, 4));
+		Assert.floatEquals(-6, bounds.x);
+		Assert.floatEquals(1, bounds.y);
+		Assert.floatEquals(4, bounds.width);
+		Assert.floatEquals(3, bounds.height);
+	}
 }

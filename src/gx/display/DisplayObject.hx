@@ -1482,13 +1482,9 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 			_localMatrixCache.scale(_scaleX, _scaleY);
 			applySkew(_localMatrixCache, _skewX, _skewY);
 			_localMatrixCache.rotate(_rotation);
-			_localMatrixCache.translate(_x, _y);
-
-			if (_pivotX != 0.0 || _pivotY != 0.0)
-			{
-				_localMatrixCache.tx = _x - _localMatrixCache.a * _pivotX - _localMatrixCache.c * _pivotY;
-				_localMatrixCache.ty = _y - _localMatrixCache.b * _pivotX - _localMatrixCache.d * _pivotY;
-			}
+			// Not translate(), which moves along the matrix's own axes: the position is in the parent's
+			_localMatrixCache.tx = _x - _localMatrixCache.a * _pivotX - _localMatrixCache.c * _pivotY;
+			_localMatrixCache.ty = _y - _localMatrixCache.b * _pivotX - _localMatrixCache.d * _pivotY;
 		}
 
 		_localMatrixDirty = false;

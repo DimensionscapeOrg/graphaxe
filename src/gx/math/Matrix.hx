@@ -113,7 +113,8 @@ class Matrix
 	}
 
 	/**
-	 * Applies a rotation in local matrix space.
+	 * Turns everything the matrix places about the origin it places it in, `tx` and `ty` with it. Unlike `translate` and
+	 * `scale`, this comes after what the matrix already does, not before.
 	 *
 	 * @param angle Rotation in radians.
 	 * @return This matrix for chaining.
