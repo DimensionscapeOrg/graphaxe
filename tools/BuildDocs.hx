@@ -20,7 +20,7 @@ class BuildDocs {
 			var noopPath = Path.join([tempDir, "noop.n"]);
 			var outputPath = toAbsolutePath(repoRoot, options.outputPath);
 			var version = readVersion(repoRoot);
-			var doxInstall = resolveDoxInstall();
+			var doxInstall = resolveDoxInstall(repoRoot);
 			var pendingError:Dynamic = null;
 
 			Sys.setCwd(repoRoot);
@@ -44,7 +44,7 @@ class BuildDocs {
 					"--no-output"
 				]);
 
-				runDox(doxInstall, xmlPath, outputPath, version);
+				runDox(doxInstall, xmlPath, outputPath, version, repoRoot);
 
 				Sys.println("Docs rebuilt at " + outputPath);
 				Sys.println("Using " + doxInstall.label + " from " + doxInstall.root);
@@ -103,7 +103,7 @@ class BuildDocs {
 		Sys.println("Usage: neko tools/build-docs.n [--output PATH] [--keep-temp]");
 	}
 
-	static function runDox(doxInstall:DoxInstall, xmlPath:String, outputPath:String, version:String):Void {
+	static function runDox(doxInstall:DoxInstall, xmlPath:String, outputPath:String, version:String, repoRoot:String):Void {
 		var previousCwd = Sys.getCwd();
 		var pendingError:Dynamic = null;
 		Sys.setCwd(doxInstall.root);
@@ -116,7 +116,8 @@ class BuildDocs {
 			"--title", "Graphaxe",
 			"--toplevel-package", "gx",
 			"-D", "version", version,
-			"-D", "website", website
+			"-D", "website", website,
+			"-D", "book-path", Path.join([repoRoot, "book"])
 		];
 
 		if (doxInstall.label == "graphaxe-dox") {
@@ -160,7 +161,17 @@ class BuildDocs {
 		throw "Could not locate the repo root. Run this from the Graphaxe workspace or via neko tools/build-docs.n.";
 	}
 
-	static function resolveDoxInstall():DoxInstall {
+	/** The Graphaxe fork of dox beside this repository, else beside the installed dox; else the stock dox, which has no book. */
+	static function resolveDoxInstall(repoRoot:String):DoxInstall {
+		var siblingRoot = normalizeDirectory(Path.join([Path.directory(Path.removeTrailingSlashes(repoRoot)), "graphaxe-dox"]));
+		if (FileSystem.exists(siblingRoot) && FileSystem.exists(Path.join([siblingRoot, "run.n"]))) {
+			return {
+				label: "graphaxe-dox",
+				root: siblingRoot,
+				runPath: normalizeDirectory(Path.join([siblingRoot, "run.n"]))
+			};
+		}
+
 		var pathOutput = runAndCapture("haxelib", ["path", "dox"]);
 		var lines = pathOutput.stdout.split("\n");
 		var sourcePath:String = null;
