@@ -106,6 +106,38 @@ class MaskShapesWebGlTest extends Test {
 		Assert.same([], wrong, wrong.join("\n"));
 	}
 
+	/** A clip that is to have no end on some of its sides, as one is made with a huge number, cuts at the others alone. */
+	public function testAClipWithoutAnEnd():Void {
+		var rig = GlRig.open(), wrong = [];
+		if (rig == null) return;
+		for (far in [1e6, 2147483647, 3e9, 1e12, 1e30]) for (inAnother in [false, true]) for (clip in [
+			{of: [0, 0, far, 30], shows: [0, 0, SIZE, 30]},
+			{of: [0, 0, far, far], shows: [0, 0, SIZE, SIZE]},
+			{of: [5, 7, far, far], shows: [5, 7, SIZE, SIZE]},
+			{of: [-far, -far, 2 * far, 2 * far], shows: [0, 0, SIZE, SIZE]},
+			{of: [-far, 7, 2 * far, 12], shows: [0, 7, SIZE, 19]},
+			{of: [far, 0, 20, 20], shows: [0, 0, 0, 0]},
+			{of: [-far, -far, 20, 20], shows: [0, 0, 0, 0]}
+		]) {
+			var content = new Sprite(), holder = new Sprite(), to = clip.shows;
+			content.addChild(new Quad(SIZE, SIZE, 0x00FF00));
+			content.clipRect = new Rectangle(clip.of[0], clip.of[1], clip.of[2], clip.of[3]);
+			holder.addChild(content);
+			if (inAnother) holder.clipRect = new Rectangle(0, 0, SIZE - 4, SIZE - 4);
+			var seen = rig.draw(holder, SIZE, SIZE), end = inAnother ? SIZE - 4 : SIZE, more = 0, missing = 0;
+			for (y in 0...SIZE) for (x in 0...SIZE) {
+				var is = seen.get(x, y) & 0xFFFFFF != 0, should = x >= to[0] && y >= to[1] && x < to[2] && y < to[3] && x < end && y < end;
+				if (is && !should) more++;
+				if (should && !is) missing++;
+			}
+			if (more + missing > 0) wrong.push('${clip.of}, in another: $inAnother: $missing missing, $more more');
+			holder.dispose();
+		}
+		Assert.equals(0, rig.error());
+		Assert.same([], wrong, wrong.join("\n"));
+		rig.dispose();
+	}
+
 	static function inBetween(check:(x:Float, y:Float, width:Float, height:Float, content:Sprite, GlRig) -> Void):Void {
 		var rig = GlRig.open();
 		if (rig == null) return;
