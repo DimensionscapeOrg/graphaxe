@@ -12,7 +12,7 @@ number, and memory that is given back. Where something lies on a page isn't pinn
 | All tests | `haxe test.hxml` |
 | Only some of the runtime tests | `haxe test-runtime.hxml -D UTEST_PATTERN=TileMap` |
 | Faults that are known and not mended yet; it fails while there are any | `haxe test-faults.hxml` |
-| With the PC's own OpenGL driver, as a program | `haxelib run lime test tests/native/graphics hl`, or `windows -Dcheckout=<full path of this checkout>` for C++ |
+| With the PC's own OpenGL driver, as a program | `haxelib run lime test tests/native/graphics hl`, or `windows` for C++ |
 | The same with Vulkan | `haxelib run lime test tests/native/graphics hl -Dvulkan` |
 | Every sample, compiled against this checkout | `node tests/samples.js` |
 | Two checkouts compared | `node tests/bench/compare.js <old checkout> <new checkout>` |

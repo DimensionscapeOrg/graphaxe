@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The texture and rendering tests as a program with real OpenGL and a window nobody sees. From the repository's root:
      haxelib run lime test tests/native/graphics hl        (quick to build)
-     haxelib run lime test tests/native/graphics windows -Dcheckout=C:/where/this/is   (as games are built; hxcpp
-                                                           doesn't find Graphaxe's own C++ by a relative path)
+     haxelib run lime test tests/native/graphics windows   (as games are built)
      haxelib run lime test tests/native/graphics hl -Dvulkan
      With TESTS=TileMap in the environment only tests with that in their names are run. -Dfaults runs the ones in
-     tests/faults, which fail. -->
+     tests/faults, if there are any. -Dcheckout=C:/another/checkout tests the source of that one. -->
 <project>
 	<meta title="Graphaxe graphics tests" package="graphaxe.tests.graphics" version="1.0.0" company="Graphaxe" />
 	<app main="NativeGraphicsTestMain" path="../../../bin/native-graphics" file="graphics-tests" />
