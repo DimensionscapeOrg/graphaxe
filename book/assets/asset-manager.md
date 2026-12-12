@@ -45,7 +45,7 @@ instead of this:
 
 ```haxe
 runtime.assets.getTexture("shell/card_glow");
-runtime.assets.prepare(runtime.assets.bundle("world"), null, onReady);
+runtime.assets.prepare(runtime.assets.resolveBundle("world"), null, onReady);
 ```
 
 Both work. The typed path is just safer and easier to maintain.
@@ -64,10 +64,13 @@ The runtime-side methods you will use most are:
 
 - `get(ref)`
 - `load(ref, onComplete, ?onError, policy)`
-- `prepare(bundle, onProgress, ?onComplete, ?onError)`
+- `prepare(bundle, onProgress, ?onComplete, ?onError, concurrency = 1)`
 - `pin(bundle)`
 - `release(bundle)`
 - `evict(ref)`
+
+`prepare(...)` loads one file at a time unless you pass a `concurrency`. A browser fetches several at once well: the
+showcase passes 6 on html5.
 
 That naturally leads to a healthy workflow:
 
@@ -82,7 +85,8 @@ for it. In a browser the browser decodes it; on native targets Lime reads the fi
 its decode pool, and the picture is handed over on the main thread between frames. A frame that asks for many pictures,
 as a seamless world does when its first chunks arrive, isn't held up while they decode. Code that needs a picture
 before it goes on waits for its callback, or prepares its bundle first. Compressed textures (DDS, KTX2) and pictures
-read from a mounted pack are still read on the calling thread.
+read from a mounted pack are still read on the calling thread. An asset that is already in the cache calls `onComplete`
+at once.
 
 One important subtlety: `prepare(...)` and `pin(...)` are intentionally separate. Preparing gets the
 bundle ready; pinning tells Graphaxe the bundle should stay resident. That distinction matters a lot
@@ -99,6 +103,8 @@ Useful helpers include:
 - `loadTexture(...)`
 - `loadTextureAtlas(...)`
 - `loadManifest(...)`
+- `loadText(...)`, `loadBytes(...)`, `loadXml(...)` and `loadJson(...)`
+- `loadSound(...)`, and `streamSound(...)` for music
 - `addText(...)`
 - `addBytes(...)`
 - `addXml(...)`

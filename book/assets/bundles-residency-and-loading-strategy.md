@@ -51,6 +51,7 @@ Important detail:
 
 - `prepare(...)` loads
 - it does not pin
+- the first file that fails to load ends the whole call, and `onError` gets the error
 
 That separation is useful. It means you can preload something before deciding whether it should stay
 resident for a while.
@@ -82,10 +83,24 @@ This is the normal counterpart to `pin(...)`.
 The practical meaning is:
 
 - the bundle is no longer protected by your scene or shell
-- transient resident assets can now be evicted when appropriate
+- assets whose rule is marked `AssetCacheHint.TRANSIENT` are evicted when the last pin goes
+- all others stay cached until you call `evict(ref)`
+
+So mark the art of a level or a scene as transient, in `Graphaxe.hx`:
+
+```haxe
+private static function transient(rule:AssetRule):AssetRule
+{
+	rule.cacheHint = AssetCacheHint.TRANSIENT; // import gx.assets.AssetCacheHint
+	return rule;
+}
+```
+
+Then add its rule with `.asset(transient(AssetRule.texture("assets/world")))`.
 
 In Graphaxe, bundle pinning is reference-counted. If something is pinned more than once, it should be
-released the same number of times before the count truly reaches zero.
+released the same number of times before the count truly reaches zero. Releasing a bundle that was never pinned does
+nothing, so its transient assets stay too.
 
 ### `evict(ref)`
 
@@ -93,6 +108,8 @@ Use `evict(...)` when you want to remove one resident asset manually and it is n
 
 This is a lower-level tool than bundle release. Most app flow should be designed around bundle
 boundaries first, and only reach for manual eviction when one-off residency control genuinely helps.
+
+It returns `false`, and evicts nothing, when the asset is pinned or a `TextureStream` is using it.
 
 Either way, what is evicted is freed, and loading it again reads its file again. On the web that asks the
 browser, which is quick when the server lets it keep a copy. The exception there is an asset packaged with
@@ -105,7 +122,7 @@ Think of the calls like this:
 
 - `prepare(...)` gets content ready
 - `pin(...)` promises it should stay ready
-- `release(...)` withdraws that promise
+- `release(...)` withdraws that promise, and frees what is marked transient
 - `evict(...)` removes one cached resident explicitly
 
 That framing tends to make scene code much easier to reason about.
@@ -338,7 +355,7 @@ Here is a strong default strategy for many projects:
 
 - pin shell and always-visible UI bundles after boot
 - prepare and pin the active scene bundle while that scene is live
-- release scene bundles when leaving them unless fast return truly matters
+- mark scene art `TRANSIENT`, and release its bundle when leaving the scene unless fast return truly matters
 - use `TextureTree` for scene batching domains
 - use `TextureStream` only where residency pressure or large working sets actually justify it
 

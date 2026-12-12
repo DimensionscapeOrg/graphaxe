@@ -87,7 +87,7 @@ to one rendering family.
 Removing a member leaves its layer empty; later additions reuse holes without moving live selectors.
 `trimEmptyTail()` explicitly reclaims only trailing empty slots and returns the number removed.
 It does not compact interior holes, dispose textures or reset the compatibility contract. Shrinking
-can reallocate backend storage, so GX does not perform it automatically on each removal or frame.
+can reallocate backend storage, so Graphaxe does not perform it automatically on each removal or frame.
 Call it at an application-chosen maintenance boundary; full `dispose()` clears family membership.
 
 ## TextureBook
@@ -220,7 +220,7 @@ draw. `runtime.getBatchEnds()` says `texture_array_family` for each draw that en
 
 ## TextureTree Policies
 
-The default tree policy makes the ownership model explicit:
+`TextureTreeOptions.policy` says what a tree may hold. The default, `MANAGED`, refuses fixed pages:
 
 - `FIXED`
 - `MANAGED`
@@ -284,6 +284,17 @@ var texture = stream.request("portraits/hero", 0);
 var image = new Image(texture);
 ```
 
+When you can tell what is likely next, load its small level early:
+
+```haxe
+stream.addPath("portraits/villain", "assets/ui/villain_portrait_2048.png", 0, 512, 512);
+stream.addPath("portraits/villain", "assets/ui/villain_portrait_256.png", 2, 512, 512);
+stream.prefetch("portraits/villain", 2);
+```
+
+That is a very strong pattern for menus, help screens, or any content where likely demand can be
+predicted slightly ahead of time.
+
 ### Indexed cooked textures
 
 For cooked KTX2, register the resolution levels that should be available before requesting:
@@ -295,16 +306,17 @@ var shipTexture = stream.request("ship", 2);
 ```
 
 The wrapper remains stable as levels change. Native Lime file sources read bounded metadata and
-only the selected mip payload, rather than retaining the entire encoded file. Legacy/browser
-asset backends fall back to whole-file bytes. `AssetManager.openByteSource` exposes this distinction
+only the selected mip payload, rather than retaining the entire encoded file. Browser and custom
+asset backends without that support fall back to whole-file bytes. `AssetManager.openByteSource` exposes this distinction
 through `IAssetByteSource.streaming`; custom backends may opt into `IAssetByteSourceBackend` without
 changing `IAssetBackend`.
 
 `Ktx2Reader` also supports allocation-free `readRows` into caller-owned buffers (pixel rows for
 RGBA8, block rows for BC7/ASTC). It borrows its source; callers must close it on success and failure.
-The reader validates bounded metadata and indexed ranges before allocating payloads. This version
-accepts non-supercompressed, single-face, non-array 2D RGBA8 UNORM, BC7, and ASTC LDR with top-left
-orientation and identity channel swizzle. Sources/offsets must fit the supported signed 2 GiB range.
+The reader validates bounded metadata and indexed ranges before allocating payloads. It accepts
+single-face, non-array 2D RGBA8 UNORM, BC7 and ASTC LDR, plain or with ZLIB supercompression, with
+top-left orientation and identity channel swizzle. Reading rows of a supercompressed level allocates,
+since the reader has to inflate it. Sources/offsets must fit the supported signed 2 GiB range.
 
 ### Bounded pixel and compressed-block uploads
 
@@ -342,7 +354,7 @@ that explicit queue outside rendering (dispose its streams first). The optional
 implements single-level, clamped RGBA8, BC7, and ASTC LDR storage. Compressed allocation requires
 immutable texture storage (OpenGL 4.2/ARB, GLES 3, or WebGL 2) plus format support; unsupported
 contexts keep the whole-payload loader. WebGL BC7 additionally requires level-zero dimensions
-that are multiples of four. The format metadata follows GX's existing compressed-format contract.
+that are multiples of four. The format metadata follows Graphaxe's compressed-format contract.
 `TextureUploadSpec.rowCount` and `rowBytes` describe pixel rows for RGBA8 and complete block rows
 for BC7/ASTC. Partial image edges retain whole encoded blocks; budgets never split a block row.
 Sessions consume reusable caller-owned row bytes
@@ -361,31 +373,6 @@ chain. Indexed levels must preserve their logical aspect ratio (odd dimensions c
 Explicit offscreen consumers must advance their queue before sampling a context-invalidated
 GPU-only backing; the runtime's automatic pump belongs to the main-render boundary.
 
-GXE can automatically place compatible retained or bounded-reloadable RGBA8/BC7/ASTC payloads in staged
-arrays when actual workload evidence justifies it. Formats, block sizes, alpha and authored mip
-layouts must match; budgets use actual pixel/block bytes. GXE never decompresses to pack or sends
-compressed or GPU-only sources through the CPU atlas lane. GPU-only streams reopen independent encoded
-inputs through their original asset resolver; only complete pixel/block rows are read into a shared
-64 KiB renderer strip. Metadata has its own bound. `TextureMemoryStats.stagingCpuBytes` reports
-that scratch separately from GPU totals and source/replica payloads. Reads remain synchronous.
-Cancellation/loss revokes the producer recipe and closes independent pending readers, including
-late asynchronous inputs. Source content must stay immutable for the recipe's lifetime.
-
-GX exposes the format/source capability through `ITextureArraySourcePreparationContext`, extending
-the existing row-preparation transport. `TexturePayloadSnapshot` freezes CPU buffer/layout or
-reload-recipe identity without copying blocks. `TextureReplica` can borrow that source and `TexturePlacement`
-accepts only identical, complete replacements for compressed/GPU-only sources. Retained and
-streamed RGBA8 can share a compatible array without inventing CPU pixels. Capability is checked
-for every member, including mixed cohorts; a CPU-only adapter cannot accidentally accept a stream
-because a retained member appears first. Source-backed changes retire placements instead of
-entering the CPU regional-refresh path. These primitives impose no GX residency policy.
-Direct users must preserve the source until the preparation completes and publish only afterward;
-mutating bytes in place requires a content revision. Partial authored mip chains retain their
-declared last level rather than relying on nonexistent smaller mips.
-
-That is a very strong pattern for menus, help screens, or any content where likely demand can be
-predicted slightly ahead of time.
-
 ## Opt-In PNG Row Decoding
 
 For optional native RGB8/RGBA8 PNG row decoding, set `TextureStreamOptions.pngRowUploads = true`
@@ -401,7 +388,7 @@ standard-pool adapter; ordinary custom sources need the exclusive-transfer `IWor
 capability. Opening/header probes are still synchronous. The option remains off by default; lower
 owner work can trade against total completion time. Read the
 [support and memory contract](../../docs/png-row-streaming.md) before enabling
-it. Ordinary eager texture factories and GXE's default PNG policy are unchanged.
+it. Textures loaded in the ordinary way don't use it.
 
 ## TextureStream And TileMaps
 
@@ -430,17 +417,17 @@ same DDS file (DX10 header, `BC7_UNORM`, one level, straight alpha) in plain Hax
 var dds = Bc7Encoder.encodeImage(lime.graphics.Image.fromFile(pngPath)); // all cores; or encodeDds(rgba, w, h)
 sys.io.File.saveBytes(ddsPath, dds);
 // Later, where the GPU decodes BC7, load the DDS; elsewhere the PNG
-assets.loadTexture(key, assets.supportsTextureFamily(PackedTextureVariantFamily.BC7) ? ddsPath : pngPath);
+assets.loadTexture(key, assets.supportsTextureFamily(PackedTextureVariantFamily.BC7) ? ddsPath : pngPath, onReady);
 ```
 
 BC7 takes a quarter of the memory of RGBA8. `Bc7Quality.BALANCED` (the default) tries modes 6, 1 and 5 per block;
 `FAST` only mode 6, at about twice the speed. Colour counts by alpha, as a shader shows it, so soft sprite edges stay
-clean. On a 4096x4096 page of game art BALANCED reads 45 dB PSNR as seen (Compressonator: 43) and takes about 0.7 s on
+clean. On a 4096x4096 page of sprite art BALANCED reads 45 dB PSNR as seen (Compressonator: 43) and takes about 0.7 s on
 all cores of a desktop processor, 6 s on one.
 
 For less disk, write KTX2 with ZLIB supercompression instead: `Bc7Encoder.encodeImage(image, BALANCED, 0,
 Bc7Container.KTX2_ZLIB)`, or `encodeKtx2(rgba, width, height)` (`Ktx2Writer.bc7` for blocks you already have). A
-4096x4096 page of game art goes from 16 MB to 4.3 MB; sparser pages shrink further. `loadTexture` reads `.ktx2` as it
+4096x4096 page of sprite art goes from 16 MB to 4.3 MB; sparser pages shrink further. `loadTexture` reads `.ktx2` as it
 reads DDS, including reading it again after a context loss with `releaseCompressedTextureBytes`. The cost is the
 inflate: about 45 to 50 ms per 4096 page natively when a level is read whole, as `loadTexture` does, so do that while
 loading. `TextureUploadQueue` reads a few rows a step and the reader inflates only as far as they reach, which keeps
