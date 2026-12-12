@@ -40,10 +40,11 @@ addChild(stats);
 
 The showcase native relay window uses exactly this approach.
 
-In the current implementation:
-
-- the minimal overlay shows FPS and draw count
-- `advanced_stats` builds also show memory, VRAM, batch composition, and advanced blend counters
+- the overlay shows FPS, memory and draw calls
+- `advanced_stats` builds add VRAM, single-, multi- and array-texture batch counts, and advanced blend
+  counters
+- `compact = true` leaves only FPS and memory, `backgroundAlpha` fades its panel, and `addProvider(...)`
+  adds rows of your own
 
 That makes `StatsDisplay` a great first pass while a scene is still being shaped.
 
@@ -119,7 +120,7 @@ For how this is compiled, routed, and kept out of non-telemetry builds, read
 
 ## The Built-In Profiler Workflow
 
-Graphaxe also supports a first-pass profiler workflow through the CLI:
+Graphaxe also has a profiler workflow in the CLI:
 
 ```bash
 graphaxe build windows --profiler
@@ -130,9 +131,8 @@ graphaxe profile windows
 This is one of the nicest quality-of-life features in the tooling because it turns telemetry from
 "something we could wire up later" into "something we can actually use while iterating."
 
-One important current-code detail: the built-in profiler launch path is native-only right now.
-HTML5 can still use telemetry, but `--profiler` / `graphaxe profile` are currently reserved for
-native targets.
+It works for native and HTML5 targets. Only `--profiler-cpu` needs a native one. See
+[Using The Profiler](telemetry-and-profiler.md#using-the-profiler).
 
 ## Useful Runtime Queries
 
@@ -152,6 +152,8 @@ The runtime exposes a lot of practical helpers, including:
 - `getTextureArraySupportReason()`
 
 These are exactly the kinds of questions larger apps end up asking at startup.
+
+For a screenshot, `runtime.capture()` gives the stage as a `BitmapData`.
 
 They also matter for effect-heavy scenes. If you are leaning on multi-variant particle systems, the
 combination of `supportsParticleInstancing()`, `supportsTextureArrays()`, and
@@ -203,6 +205,20 @@ Watch `jugglerUs`, `movieClipUs`, and `enterFrameUs` when:
 
 - the frame is heavy even though draw calls look stable
 - animation logic or scene updates are getting expensive
+
+## Slow Graphics Cards, And Smooth Edges
+
+Where the graphics card is what's slow, draw the stage smaller. Where it has time to spare, smooth its
+edges:
+
+```haxe
+runtime.renderScale = 0.75;      // 0.25 to 1: the stage is drawn smaller and stretched
+hud.nativeResolution = true;     // this layer stays sharp
+runtime.antialiasMode = AntialiasMode.MSAA(4); // or FXAA(FXAAQuality.HIGH), SMAA(SMAAQuality.HIGH), OFF
+```
+
+What has `nativeResolution` is drawn over the finished scene, above everything else, so set it on a whole
+layer such as a HUD, not on one field in the middle of a scene.
 
 ## Idle Windows: Skip Unchanged Frames
 
