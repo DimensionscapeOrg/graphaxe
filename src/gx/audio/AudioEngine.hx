@@ -51,7 +51,6 @@ class AudioEngine
 
 	private static var sharedValue:AudioEngine;
 	private static var liveEngines:Array<AudioEngine> = [];
-	private static var pendingRecoveryEngines:Array<AudioEngine> = [];
 	private static var pendingRecoveryVideos:Array<NativeVideo> = [];
 	private static var recoveryQueued:Bool = false;
 	private static var recoveryInProgress:Bool = false;
@@ -100,7 +99,6 @@ class AudioEngine
 	{
 		if (disposed) return;
 		disposed = true;
-		while (pendingRecoveryEngines.remove(this)) {}
 		stopAll();
 		activeVoices = [];
 		for (stream in activeStreams.copy()) stream.dispose();
@@ -325,7 +323,7 @@ class AudioEngine
 
 	private static function get_shared():AudioEngine
 	{
-		if (sharedValue == null) sharedValue = new AudioEngine();
+		if (sharedValue == null || sharedValue.disposed) sharedValue = new AudioEngine();
 		return sharedValue;
 	}
 
@@ -337,40 +335,23 @@ class AudioEngine
 	/**
 	 * Attempts to recover the shared native OpenAL device/context without restarting the app.
 	 *
-	 * Any supplied engines have their active voices rebuilt against the fresh context. Optional
-	 * native videos drop and recreate their OpenAL audio session resources as well.
+	 * The reset ends every OpenAL source of the process, so the active voices and streams of every live engine are rebuilt
+	 * against the fresh context. Optional native videos drop and recreate their OpenAL audio session resources as well.
 	 *
-	 * @param engines Optional engines to rebuild. When omitted, the shared engine is used if it exists.
 	 * @param nativeVideos Optional native videos to refresh after the reset.
 	 * @return `true` if the reset succeeded.
 	 */
-	public static function recoverDevice(?engines:Array<AudioEngine>, ?nativeVideos:Array<NativeVideo>):Bool
+	public static function recoverDevice(?nativeVideos:Array<NativeVideo>):Bool
 	{
 		if (!supportsDeviceRecovery) return false;
 
-		var resolvedEngines:Array<AudioEngine> = [];
-		if (engines != null)
-		{
-			for (engine in engines)
-			{
-				if (engine != null && !engine.disposed && resolvedEngines.indexOf(engine) < 0) resolvedEngines.push(engine);
-			}
-		}
-		else
-		{
-			for (engine in liveEngines)
-			{
-				if (engine != null && !engine.disposed && resolvedEngines.indexOf(engine) < 0) resolvedEngines.push(engine);
-			}
-			if (resolvedEngines.length == 0 && sharedValue != null) resolvedEngines.push(sharedValue);
-		}
-
-		for (engine in resolvedEngines)
+		var engines = liveEngines.copy();
+		for (engine in engines)
 		{
 			engine.__prepareVoicesForDeviceRecovery();
 		}
 
-		for (engine in resolvedEngines)
+		for (engine in engines)
 		{
 			var recoverable:RecoverableAudioBackend = Std.isOfType(engine.backend, RecoverableAudioBackend) ? cast engine.backend : null;
 			if (recoverable != null) recoverable.prepareDeviceRecovery();
@@ -378,7 +359,7 @@ class AudioEngine
 
 		if (!LimeOpenALAudioTools.resetDeviceContext()) return false;
 
-		for (engine in resolvedEngines)
+		for (engine in engines)
 		{
 			engine.__restoreAfterDeviceRecovery();
 		}
@@ -399,17 +380,15 @@ class AudioEngine
 	 *
 	 * This method is debounced and does nothing when device recovery is unsupported or disabled.
 	 */
-	public static function requestAutoRecovery(?engine:AudioEngine, ?nativeVideo:NativeVideo):Bool
+	public static function requestAutoRecovery(?nativeVideo:NativeVideo):Bool
 	{
 		if (!autoRecoverOnDeviceLoss || !supportsDeviceRecovery) return false;
 		if (!LimeOpenALAudioTools.hasRecoverableFailure()) return false;
-		if (engine != null && engine.disposed) engine = null;
 
 		var now = Timer.stamp();
 		if (recoveryInProgress || recoveryQueued) return true;
 		if (now - lastAutoRecoveryAt < autoRecoveryCooldownSeconds) return false;
 
-		if (engine != null && pendingRecoveryEngines.indexOf(engine) < 0) pendingRecoveryEngines.push(engine);
 		if (nativeVideo != null && pendingRecoveryVideos.indexOf(nativeVideo) < 0) pendingRecoveryVideos.push(nativeVideo);
 		recoveryQueued = true;
 
@@ -457,7 +436,7 @@ class AudioEngine
 		}
 		catch (_:Dynamic)
 		{
-			requestAutoRecovery(this);
+			requestAutoRecovery();
 			return null;
 		}
 	}
@@ -597,25 +576,24 @@ class AudioEngine
 		recoveryQueued = false;
 		recoveryInProgress = true;
 
-		var engines = pendingRecoveryEngines.copy();
 		var videos = pendingRecoveryVideos.copy();
-		pendingRecoveryEngines.resize(0);
 		pendingRecoveryVideos.resize(0);
 
-		if (engines.length == 0)
+		var failure:Null<haxe.Exception> = null;
+		try
 		{
-			for (engine in liveEngines)
-			{
-				if (engine != null && !engine.disposed) engines.push(engine);
-			}
-			if (engines.length == 0 && sharedValue != null) engines.push(sharedValue);
+			recoverDevice(videos);
 		}
-
-		recoverDevice(engines, videos);
+		catch (error:haxe.Exception)
+		{
+			failure = error;
+		}
 		lastAutoRecoveryAt = Timer.stamp();
+		// Even when it failed, or no later loss of the device would be recovered from
 		recoveryInProgress = false;
+		if (failure != null) throw failure;
 
-		if ((pendingRecoveryEngines.length > 0 || pendingRecoveryVideos.length > 0) && !recoveryQueued)
+		if (pendingRecoveryVideos.length > 0 && !recoveryQueued)
 		{
 			recoveryQueued = true;
 			MainLoop.runInMainThread(function():Void

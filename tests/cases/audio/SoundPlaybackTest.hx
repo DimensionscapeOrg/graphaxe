@@ -315,7 +315,8 @@ class SoundPlaybackTest extends Test
 		Assert.equals(2, backend.voiceCount);
 		Assert.floatEquals(0.25, backend.lastRangeStart);
 		Assert.floatEquals(1.0, backend.lastRangeEnd);
-		Assert.floatEquals(0.6, backend.lastStartTime);
+		Assert.floatEquals(0.25, backend.lastStartTime);
+		Assert.floatEquals(0.6, backend.lastHandle.position);
 
 		options.reset();
 		Assert.floatEquals(0.0, options.rangeStart);
@@ -360,6 +361,7 @@ private class FakePlaybackBackend implements AudioBackend
 		lastStartTime = options.startTime;
 		voiceCount++;
 		lastHandle = new FakeVoiceHandle(options.startTime, onComplete);
+		lastHandle.loops = options.loops;
 		return lastHandle;
 	}
 

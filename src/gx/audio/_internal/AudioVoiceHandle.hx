@@ -4,6 +4,7 @@ package gx.audio._internal;
 interface AudioVoiceHandle
 {
 	var gain(get, set):Float;
+	/** Loops left to play, `-1` for ever: counted down as they are played. */
 	var loops(get, set):Int;
 	var pitch(get, set):Float;
 	var position(get, set):Float;

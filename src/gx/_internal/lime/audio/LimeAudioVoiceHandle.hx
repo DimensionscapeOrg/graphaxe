@@ -120,7 +120,8 @@ class LimeAudioVoiceHandle implements AudioVoiceHandle
 
 	function get_loops():Int
 	{
-		return loopsValue;
+		// Lime counts them down
+		return loopsValue == -1 || source == null ? loopsValue : source.loops;
 	}
 
 	function set_loops(value:Int):Int

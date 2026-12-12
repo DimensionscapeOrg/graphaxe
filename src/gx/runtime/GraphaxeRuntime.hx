@@ -271,6 +271,8 @@ class GraphaxeRuntime extends EventDispatcher
 	}
 	private var ctrlKeyDown:Bool = false;
 	private var disposed:Bool = false;
+	/** Whether `audio` is the runtime's own to dispose, not one it was given. */
+	private var ownsAudio:Bool = true;
 	private var graphicsCapabilitiesPrimed:Bool = false;
 	private var altKeyDown:Bool = false;
 	private var commandKeyDown:Bool = false;
@@ -404,15 +406,20 @@ class GraphaxeRuntime extends EventDispatcher
 	}
 
 	/**
-	 * Replaces the audio engine used by this runtime and its asset manager.
+	 * Replaces the audio engine used by this runtime and its asset manager. The one it made itself is disposed.
 	 *
-	 * @param value The audio engine to adopt. `null` creates a fresh default engine.
+	 * @param value The audio engine to use, which stays yours to dispose: other runtimes may share it. `null` creates a
+	 *   fresh default engine.
 	 */
 	public function setAudioEngine(value:AudioEngine):Void
 	{
 		if (disposed || faulted) return;
+		if (value != null && value == audio) return;
+		var previous = ownsAudio ? audio : null;
+		ownsAudio = value == null;
 		audio = value != null ? value : new AudioEngine();
 		assets.setAudioEngine(audio);
+		if (previous != null) previous.dispose();
 	}
 
 	/**
@@ -2315,7 +2322,7 @@ class GraphaxeRuntime extends EventDispatcher
 			stage.removeChildren(0, -1, true);
 			stage.graphaxeRuntime = null;
 		}
-		if (audio != null) audio.dispose();
+		if (audio != null && ownsAudio) audio.dispose();
 		FragmentFilter.trimScratchPools(this, true);
 		releaseAntialiasResources();
 		if (fxaaFilter != null) fxaaFilter.dispose();

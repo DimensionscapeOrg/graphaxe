@@ -51,6 +51,10 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	private var recoveryPrepared:Bool = false;
 	private var recoveryResumePlaying:Bool = false;
 	private var recoveryResumePosition:Float = 0.0;
+	/** Loops the lost handle still had to play. */
+	private var recoveryLoops:Int = 0;
+	/** Where the sound started, which is where a loop without a range starts again. */
+	private var startTime:Float;
 	private var referenceDistanceValue:Float;
 	private var rolloffFactorValue:Float;
 	private var spatialValue:Bool;
@@ -86,7 +90,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 		this.zValue = options.z;
 		this.soundTransformValue.volume = volumeValue;
 		this.soundTransformValue.pan = panValue;
-		this.lastPosition = options.startTime;
+		this.lastPosition = this.startTime = options.startTime;
 		this.rangeStart = options.rangeStart;
 		this.rangeEnd = options.rangeEnd;
 	}
@@ -110,7 +114,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 		}
 		catch (_:Dynamic)
 		{
-			AudioEngine.requestAutoRecovery(engine);
+			AudioEngine.requestAutoRecovery();
 		}
 		return lastPosition;
 	}
@@ -126,7 +130,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 			}
 			catch (_:Dynamic)
 			{
-				AudioEngine.requestAutoRecovery(engine);
+				AudioEngine.requestAutoRecovery();
 			}
 		}
 	}
@@ -142,7 +146,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 			}
 			catch (_:Dynamic)
 			{
-				AudioEngine.requestAutoRecovery(engine);
+				AudioEngine.requestAutoRecovery();
 			}
 		}
 	}
@@ -159,7 +163,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 			}
 			catch (_:Dynamic)
 			{
-				AudioEngine.requestAutoRecovery(engine);
+				AudioEngine.requestAutoRecovery();
 			}
 		}
 		return value;
@@ -224,7 +228,19 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	function set_loops(value:Int):Int
 	{
 		loopsValue = normalizeLoops(value);
-		__refreshHandle();
+		// Only here: the handle counts its loops down as it plays them, so setting them along with everything else, each
+		// time a volume or a position changes, would start the count again
+		if (handle != null)
+		{
+			try
+			{
+				handle.loops = loopsValue;
+			}
+			catch (_:Dynamic)
+			{
+				AudioEngine.requestAutoRecovery();
+			}
+		}
 		return loopsValue;
 	}
 
@@ -387,14 +403,13 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 		try
 		{
 			handle.gain = volumeValue * (groupValue != null ? groupValue.effectiveVolume : 1.0);
-			handle.loops = loopsValue;
 			handle.pitch = pitchValue;
 			handle.setPan(panValue);
 			handle.setSpatial(spatialValue, xValue, yValue, zValue, referenceDistanceValue, rolloffFactorValue, maxDistanceValue);
 		}
 		catch (_:Dynamic)
 		{
-			AudioEngine.requestAutoRecovery(engine);
+			AudioEngine.requestAutoRecovery();
 		}
 	}
 
@@ -404,12 +419,14 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 		recoveryPrepared = true;
 		recoveryResumePlaying = isPlaying;
 		recoveryResumePosition = lastPosition;
+		recoveryLoops = loopsValue;
 
 		if (handle != null)
 		{
 			try
 			{
 				recoveryResumePosition = handle.position;
+				recoveryLoops = handle.loops;
 			}
 			catch (_:Dynamic) {}
 
@@ -437,6 +454,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 	{
 		var resumePlaying = recoveryPrepared ? recoveryResumePlaying : isPlaying;
 		var resumePosition = recoveryPrepared ? recoveryResumePosition : lastPosition;
+		var resumeLoops = recoveryPrepared ? recoveryLoops : loopsValue;
 		recoveryPrepared = false;
 		recoveryResumePlaying = false;
 		recoveryResumePosition = resumePosition;
@@ -446,6 +464,7 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 			try
 			{
 				resumePosition = handle.position;
+				resumeLoops = handle.loops;
 			}
 			catch (_:Dynamic) {}
 
@@ -467,14 +486,14 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 
 		var options = PlaybackOptions.__acquire();
 		options.group = groupValue;
-		options.loops = loopsValue;
+		options.loops = resumeLoops;
 		options.maxDistance = maxDistanceValue;
 		options.pan = panValue;
 		options.pitch = pitchValue;
 		options.referenceDistance = referenceDistanceValue;
 		options.rolloffFactor = rolloffFactorValue;
 		options.spatial = spatialValue;
-		options.startTime = resumePosition;
+		options.startTime = startTime;
 		options.rangeStart = rangeStart;
 		options.rangeEnd = rangeEnd;
 		options.volume = volumeValue;
@@ -488,6 +507,8 @@ class AudioVoice extends SoundChannel implements gx.motion.tween.Tweenable
 			{
 				__complete();
 			});
+			// Set after it starts, not as its start time, which a loop goes back to
+			if (handle != null && resumePosition != startTime) handle.position = resumePosition;
 			__refreshHandle();
 			if (!resumePlaying && handle != null) handle.pause();
 			isPlaying = resumePlaying;

@@ -23,7 +23,7 @@ import haxe.io.Bytes;
  * var stream = new AudioStream(32000);
  * stream.play();
  * // each frame:
- * while (stream.queuedFrames < 1600) stream.push(synth.render(512), 512);
+ * while (stream.hasOutput && stream.queuedFrames < 1600) stream.push(synth.render(512), 512);
  * ```
  */
 class AudioStream
@@ -120,7 +120,7 @@ class AudioStream
 		}
 		catch (_:Dynamic)
 		{
-			AudioEngine.requestAutoRecovery(engine);
+			AudioEngine.requestAutoRecovery();
 			return 0;
 		}
 	}
@@ -226,7 +226,7 @@ class AudioStream
 			}
 			catch (_:Dynamic)
 			{
-				AudioEngine.requestAutoRecovery(engine);
+				AudioEngine.requestAutoRecovery();
 			}
 		}
 	}
@@ -275,7 +275,7 @@ class AudioStream
 		}
 		catch (_:Dynamic)
 		{
-			AudioEngine.requestAutoRecovery(engine);
+			AudioEngine.requestAutoRecovery();
 			return 0;
 		}
 	}
