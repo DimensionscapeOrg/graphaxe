@@ -33,8 +33,8 @@ If a thing is actually finished and its resources should go away, dispose it.
 
 Graphaxe makes the common cases straightforward.
 
-`DisplayObject.removeFromParent(true)` is the one-line version of "detach this object and dispose
-it if it still has an owner."
+`DisplayObject.removeFromParent(true)` is the one-line version of "take this object out and dispose
+it", and it also works on an object that has no parent.
 
 `DisplayObjectContainer.dispose()` is also intentionally strong. The container disposes its source
 cache, removes its children, and disposes those children too.
@@ -69,10 +69,13 @@ Hiding a scene is a great `deactivate()` move. It is a bad substitute for cleanu
 - removes listeners attached to that object
 - detaches enter-frame and render hooks from the stage
 - releases flattened snapshot state
-- detaches the current filter
+- detaches the current filter and backdrop filter
 - detaches the current mask
 
 That is a solid base contract.
+
+It does not remove the object from its parent. Use `removeFromParent(true)`, or the parent goes on
+drawing a disposed object.
 
 But it is still only the object's own contract.
 
@@ -104,7 +107,7 @@ You can see this pattern all over the framework itself:
 
 - `Control` wires stage and focus lifecycle listeners
 - `Canvas` schedules redraw work only while stage-backed
-- `GPUView` schedules sync work when on stage and unschedules when removed
+- `RenderView` schedules sync work when on stage and unschedules when removed
 - `TileMap` and `TileMapView` both mirror stage presence with listener setup and teardown
 
 That is the right mental model for app code too.
@@ -177,7 +180,7 @@ Managed tools:
 
 - flattened snapshots
 - source caches
-- `GPUView`'s internal texture
+- `RenderView`'s internal texture
 - `Canvas` surfaces
 
 Explicit tools:
@@ -191,7 +194,7 @@ The rule is simple:
 - if Graphaxe created and owns the helper internally, disposal usually follows the owning object
 - if your code created the resource directly, your code should dispose it directly
 
-`GPUView` is a good example of the managed side. It owns its backing render texture and disposes it
+`RenderView` is a good example of the managed side. It owns its backing render texture and disposes it
 when the view is disposed or when the backing surface must be recreated.
 
 `RenderTexture` is the opposite. If your screen calls `runtime.createRenderTexture(...)`, that
@@ -203,22 +206,21 @@ texture is your screen's responsibility.
 class WorldScreen extends Sprite
 {
 	private var glow:BlurFilter;
+	private var listeningStage:Stage;
 	private var minimapTexture:RenderTexture;
 
 	public function activate():Void
 	{
-		if (stage != null)
-		{
-			stage.addEventListener(MouseEvent.MOUSE_UP, stage_onMouseUp);
-		}
+		if (stage == null || listeningStage != null) return;
+		listeningStage = stage;
+		listeningStage.addEventListener(MouseEvent.MOUSE_UP, stage_onMouseUp);
 	}
 
 	public function deactivate():Void
 	{
-		if (stage != null)
-		{
-			stage.removeEventListener(MouseEvent.MOUSE_UP, stage_onMouseUp);
-		}
+		if (listeningStage == null) return;
+		listeningStage.removeEventListener(MouseEvent.MOUSE_UP, stage_onMouseUp);
+		listeningStage = null;
 	}
 
 	public override function dispose():Void
@@ -243,6 +245,9 @@ class WorldScreen extends Sprite
 	private function stage_onMouseUp(event:MouseEvent):Void {}
 }
 ```
+
+The screen keeps the stage it listens to, because `removeFromParent(true)` takes it off the stage
+before it calls `dispose()`.
 
 The important part is not the exact code. The important part is the ownership story:
 
@@ -280,6 +285,9 @@ If an asset came from `runtime.assets`, prefer asset-manager ownership rules:
 - `release(...)`
 - `evict(...)`
 
+`release(...)` frees only assets marked `TRANSIENT`. See
+[Bundles, Residency, And Loading Strategy](../assets/bundles-residency-and-loading-strategy.md).
+
 Use manual `texture.dispose()` only for textures your code truly created and owns itself.
 
 ## Text And UI Components Already Own A Lot Of Internal Machinery
@@ -313,7 +321,8 @@ When a real scene is dying, this order works well:
 3. Remove juggler, scheduler, audio, or video activity.
 4. Dispose owned offscreen resources and effect helpers.
 5. Release or downgrade asset residency if this screen owned that lifetime.
-6. Dispose the screen root or remove its owned children with `dispose = true`.
+6. Take the screen out and dispose it with `removeFromParent(true)`, or clear its layer with
+   `removeChildren(0, -1, true)`.
 
 That sounds like a lot on paper, but in practice it becomes a short ritual.
 

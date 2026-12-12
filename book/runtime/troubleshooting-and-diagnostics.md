@@ -54,10 +54,9 @@ addChild(stats);
 
 That gives you a small on-screen overlay driven by the live runtime.
 
-In the current implementation:
-
-- the basic overlay shows FPS and draw count
-- `advanced_stats` builds also show memory, VRAM, batch counts, and advanced blend counters
+- the overlay shows FPS, memory and draw calls (`2D calls`)
+- `advanced_stats` builds add VRAM, batch counts (`s/m/a`: single, multi and array texture) and advanced blend counters
+- `stats.compact = true` keeps only FPS and memory, and `stats.backgroundAlpha` sets how dark the panel is
 
 That makes it a great first answer to "did this change obviously help or obviously hurt?"
 
@@ -118,9 +117,7 @@ Now you are in render-side territory.
 Start with:
 
 - `runtime.getDrawCallCount()`
-- `RenderStats.drawCalls`
-- `RenderStats.quads`
-- `RenderStats.textureUploads`
+- in a `telemetry` build, `drawCalls`, `quads` and `textureUploads` of `RenderTelemetryEvent.FRAME`
 - `runtime.getBatchEnds()`, which says [why each draw was a draw of its own](../rendering/batching.md#what-usually-breaks-a-batch)
 
 Then check the deeper batch shape:
@@ -153,7 +150,11 @@ The quickest counters are:
 - `runtime.lastUpdateMetrics.offscreenPassCount`
 - `runtime.lastUpdateMetrics.offscreenDrawCallCount`
 
-And the lower-level renderer metrics can add more detail:
+They count what is drawn into render textures: `RenderTexture.draw(...)`, `flatten()`, `RenderView` and `Canvas`. They
+start again at each update, so read them after the frame is drawn.
+
+Filters and source caches are not in them. For those, build with `telemetry` and use the `rendererMetrics` of
+`RenderTelemetryEvent.FRAME`:
 
 - `framebufferSwitchCount`
 - `renderTargetClearCount`
@@ -165,7 +166,7 @@ When those numbers climb, the usual suspects are:
 - large cached subtrees that keep rebuilding
 - frequent flattening or rebaking
 - explicit render-texture pipelines
-- `GPUView` surfaces running continuously
+- `RenderView` surfaces running continuously
 
 A good Graphaxe debugging habit is to disable one whole class of offscreen feature at a time instead
 of changing five tiny things at once.
@@ -263,7 +264,8 @@ And it dispatches `UncaughtErrorEvent.UNCAUGHT_ERROR`.
 ```haxe
 runtime.addEventListener(UncaughtErrorEvent.UNCAUGHT_ERROR, function(event)
 {
-	trace("Graphaxe runtime faulted during " + event.phase + ": " + event.error);
+	trace("Graphaxe runtime error during " + event.phase + ": " + event.error);
+	event.handle(); // keep the runtime going
 });
 ```
 
@@ -274,11 +276,16 @@ The phase is especially helpful because it immediately narrows the search:
 - `RENDER`
 - `INPUT`
 - `RESIZE`
+- `CONTEXT_LOSS`
 - `CONTEXT_RESTORE`
+- `HOST`
 
-In the current implementation, handling the event prevents the rethrow, but the runtime has already
-been marked faulted before the event is dispatched. That means "handled" is mainly a logging or
-containment tool, not a way to keep the same runtime healthy forever.
+A listener that calls `event.handle()`, or `preventDefault()`, keeps the runtime going: it is not marked faulted, and
+`fatalError` stays `null`.
+
+When nobody handles the error, Graphaxe logs the details (to `graphaxe-runtime-errors.log` on native targets), shows an
+error dialog, sets `faulted`, `fatalError` and `fatalErrorPhase`, and throws the error again. A faulted runtime no longer
+updates or draws. With the `graphaxe_nonblocking_uncaught_errors` define, Graphaxe only logs.
 
 ## Telemetry Is The Next Step, Not The First Step
 
@@ -296,9 +303,9 @@ That is the right next move when:
 - you want to compare frames over time
 - you are integrating with internal diagnostics tools
 
-One important correction from the current codebase: the built-in `--profiler` and `graphaxe profile`
-workflow is currently native-only. HTML5 telemetry is still useful, but the framework-owned profiler
-launch path is not yet the same as native.
+`graphaxe test <target> --profiler` builds with telemetry, starts the profiler and opens its viewer, on native targets and
+html5. `graphaxe profile <target>` starts only the profiler. See
+[Telemetry And Profiler](../rendering/telemetry-and-profiler.md).
 
 ## Practical Habits Worth Repeating
 

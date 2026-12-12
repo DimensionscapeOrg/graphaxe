@@ -9,8 +9,8 @@ That flexibility is great, but it also means teams need a few deliberate habits 
 
 ## Start With One Honest Root
 
-`GraphaxeRuntime` creates your root display object from the root factory and immediately adds it to
-the stage.
+`GraphaxeRuntime` creates your root display object from the root factory as it starts. The window then
+adds it to the stage, once `stage`, `runtime` and `stage.window` are all valid.
 
 That means your root is not just a convenience object. It is the composition root of the running
 app.
@@ -31,7 +31,7 @@ Think of the root as the shell of the application, not the application in one fi
 
 ## Keep Constructors Light
 
-Because the runtime creates the root immediately, constructor work should stay lightweight.
+Because the runtime creates the root before anything is on screen, constructor work should stay lightweight.
 
 A very practical rule is:
 
@@ -174,6 +174,9 @@ In other words:
 - then dispose owned resources
 
 That keeps teardown boring, which is exactly what you want.
+
+Call `deactivate()` before the screen leaves the tree, or keep the `stage` and `runtime` it used in fields of your own.
+Both are `null` once the screen is removed.
 
 ## A Small Screen Contract Example
 

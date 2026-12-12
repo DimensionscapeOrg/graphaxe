@@ -24,13 +24,15 @@ The fields that matter most in practice are:
 
 - `stageWidth`
 - `stageHeight`
-- `clearColor`
+- `clearColor` and `clearAlpha`
 - `contentScaleFactor`
 - `autoClear`
 - `scaleMode`
 - `stageAlign`
 - `graphicsProfile`
 - `allowGraphicsProfileFallback`
+- `renderBackend`
+- `antialiasing` and `antialiasMode`
 - `mainLoop`
 
 Most projects set these in `Graphaxe.hx` and then leave them alone unless the app offers runtime
@@ -71,6 +73,7 @@ And the methods that matter most in real projects are:
 - `advanceTime(...)`
 - `render(...)`
 - `createRenderTexture(...)`
+- `capture()`, which returns the stage as `BitmapData`
 - `primeGraphicsCapabilities()`
 
 ## A Useful Rule Of Thumb
@@ -158,6 +161,48 @@ This separation pays off when you care about:
 - filter scratch textures
 - split-view or embedded-host layouts
 
+## Fitting The Stage
+
+`scaleMode` says how the stage fits a window of another shape:
+
+- `NO_SCALE`: the stage takes the window's size, and nothing is scaled
+- `SHOW_ALL`: the whole stage fits, with bars where the shape differs
+- `NO_BORDER`: the stage fills the window, and what doesn't fit is cropped
+- `EXACT_FIT`: the stage is stretched to the window's shape
+- `EXPAND`: scales as `SHOW_ALL` does, then grows the stage along the longer side instead of leaving bars
+
+With `NO_SCALE` and `EXPAND` the size of the stage changes with the window, so lay your screen out from
+`stage.stageWidth` and `stage.stageHeight`.
+
+## Rendering Less
+
+On a slow GPU, draw fewer pixels: `runtime.renderScale`, from 0.25 to 1, draws the stage smaller and stretches it to the
+window. Set `nativeResolution = true` on a layer of text or interface to keep that layer sharp. It is then drawn over
+everything else in the stage, so set it on a whole layer such as a HUD.
+
+An app that is mostly still, such as a tool, can stop drawing when nothing changes:
+
+```haxe
+runtime.skipUnchangedFrames = true;
+runtime.idleFrameRate = 10;
+```
+
+The second line also lowers the frame rate while there is no input and nothing moves. See
+[Performance And Capabilities](../rendering/performance-and-capabilities.md).
+
+## Gamepads
+
+Gamepad, joystick, sensor and file-drop events are dispatched by the window:
+
+```haxe
+import gx.events.GamepadEvent;
+
+runtime.window.addEventListener(GamepadEvent.BUTTON_DOWN, function(event)
+{
+	trace(event.gamepadName + ": " + event.button);
+});
+```
+
 ## Main Loop Modes
 
 `MainLoopMode` exposes three public pacing models:
@@ -171,6 +216,9 @@ Good defaults:
 - start with `HOST_DRIVEN` for most apps and tools
 - use `FIXED_STEP` when deterministic simulation really matters
 - use `PRESENTATION_DRIVEN` when you want the render path and pacing to stay tightly aligned
+
+`FIXED_STEP` steps at `targetFrameRate`, or 60 times a second when none is set. It takes at most 8 steps for one update of
+the host, so a long stall isn't made up for in full.
 
 The showcase sample uses `PRESENTATION_DRIVEN` because it is deliberately render-heavy and wants
 smooth presentation behavior.
@@ -187,9 +235,15 @@ smooth presentation behavior.
 Think of these as policy hints, not a second timing system. They tell Graphaxe how aggressive or
 conservative it should be when the host loop has choices.
 
+## Thread Priority On Windows
+
+A C++ build for Windows runs the thread that draws the frames at `ThreadPriority.HIGHEST`, so frames come on time while
+another program keeps every processor busy. Define `graphaxe_normal_priority` to leave it normal, or call
+`System.setThreadPriority(...)`. Both types are in `gx.system`.
+
 ## VSync And Metrics
 
-`VSyncMode` currently exposes:
+`VSyncMode` has:
 
 - `OFF`
 - `ON`
