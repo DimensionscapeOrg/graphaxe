@@ -69,9 +69,43 @@ The built-in set already covers a lot of practical UI:
 - `List`, `ListItemRenderer`, `DropDown`
 - `TabBar`
 - `TextInput`, `TextArea`
+- [`DocumentView`](./document-view.md), for long rich text such as a chat
+- `VirtualDPad`, `VirtualStick`, `VirtualButton`, for games on a phone
 
 That is enough to build tool panels, settings screens, launcher UIs, and in-game menus without
 inventing a base widget set from scratch.
+
+## On-Screen Game Controls
+
+`VirtualDPad`, `VirtualStick` and `VirtualButton` are for thumbs on a phone. Each follows its own
+finger, so they work together, and a mouse or a pen works too.
+
+```haxe
+var pad = new VirtualDPad();
+pad.diagonals = true; // four directions otherwise
+pad.addEventListener(Event.CHANGE, _ -> player.steer(pad.direction.getX(), pad.direction.getY()));
+addChild(pad);
+
+var stick = new VirtualStick();
+stick.floating = true; // its centre moves to where the thumb lands
+stick.addEventListener(Event.CHANGE, _ -> player.move(stick.axisX, stick.axisY)); // -1 to 1
+addChild(stick);
+
+var attack = new VirtualButton();
+attack.icon = new Image(swordTexture);
+attack.addEventListener(Event.CHANGE, _ -> if (attack.isDown) player.attack());
+addChild(attack);
+```
+
+A `VirtualButton` acts on press and stays down if the finger slides off it. `new VirtualButton(false)`
+without a skin is an invisible area to tap.
+
+A theme styles them through `styleVirtualDPad(...)`, `styleVirtualStick(...)` and
+`styleVirtualButton(...)`. For pictures of your own, set `skinFactory`, or `baseSkinFactory` and
+`knobSkinFactory` on the stick.
+
+Graphaxe Engine connects them to its input with `InputManager.connectButton`, `connectDPad` and
+`connectStick`.
 
 ## TextInput
 
@@ -122,6 +156,9 @@ Theme resolution follows this order:
 - `Theme.current`
 
 That gives you both local and global control without making theme changes feel brittle.
+
+`control.styleName = "danger"` asks the theme for a variant: it calls `styleVariant(control, styleName)`
+after the control's own style.
 
 ## Theme Output Is Still Display Content
 

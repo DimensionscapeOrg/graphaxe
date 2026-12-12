@@ -44,7 +44,7 @@ collapsing a section, `splice(index, count, blocks)` replaces a range in place: 
 remeasures the new blocks, and selection positions after the range move with it. A splice
 rebuilds the height index in O(n). Inserted blocks have the same length limit as appended
 ones, so build long text on a scratch model with `appendText` or `appendHtml` and splice in
-its blocks. Each model currently has one view notification callback.
+its blocks. A model notifies one view, so give each `DocumentView` a model of its own.
 
 ## Selection and links
 
