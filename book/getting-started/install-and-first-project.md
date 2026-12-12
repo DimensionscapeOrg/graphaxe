@@ -66,7 +66,6 @@ package;
 
 import gx.build.Project;
 import gx.build.ProjectSpec;
-import gx.build.ProjectSpec.AssetRule;
 import gx.utils.ScaleMode;
 import gx.utils.StageAlign;
 
@@ -76,6 +75,7 @@ class Graphaxe
 		.named("Main")
 		.source("src")
 		.identity("graphaxe-sample", "Graphaxe Sample")
+		.packageName("com.example.sample")
 		.window(function(window)
 		{
 			window.size(1280, 720);
@@ -88,7 +88,6 @@ class Graphaxe
 			runtime.scaleMode(ScaleMode.SHOW_ALL);
 			runtime.stageAlign(StageAlign.TOP_LEFT);
 		})
-		.asset(AssetRule.copy("assets"))
 		.done();
 }
 ```
@@ -98,9 +97,13 @@ What that file is doing:
 - `.named("Main")` tells Graphaxe which class becomes the app root.
 - `.source("src")` adds your source folder.
 - `.identity(...)` controls the output filename and app title.
+- `.packageName(...)` is the application id that android and ios need.
 - `.window(...)` configures the host window.
 - `.graphaxe(...)` configures the logical stage and runtime defaults.
-- `.asset(...)` tells the build pipeline which files should be available at runtime.
+
+To ship files with the app, create an `assets/` folder and add `.asset(AssetRule.copy("assets"))` before `.done()`
+(import `gx.build.ProjectSpec.AssetRule`). A rule whose folder does not exist fails the build, so add it when the folder
+is there.
 
 ## First Display Object
 
@@ -118,7 +121,9 @@ import gx.display.Quad;
 import gx.display.Sprite;
 import gx.events.Event;
 import gx.text.TextField;
+import gx.text.TextFormat;
 import gx.ui.Button;
+import gx.utils.Align;
 
 class Main extends Sprite
 {
@@ -131,9 +136,9 @@ class Main extends Sprite
 		card.y = 48;
 		addChild(card);
 
-		var title = new TextField(320, 32, "Hello Graphaxe");
-		title.x = 48;
-		title.y = 24;
+		var title = new TextField(280, 36, "Hello Graphaxe", new TextFormat("", 24, 0xF4FBFF, Align.LEFT, Align.CENTER));
+		title.x = 72;
+		title.y = 72;
 		addChild(title);
 
 		var button = new Button("Click Me");
@@ -164,6 +169,7 @@ These are the day-one commands that matter most:
 
 ```bash
 graphaxe create hello-graphaxe
+cd hello-graphaxe
 graphaxe explain --target html5
 graphaxe sync
 graphaxe build windows
@@ -173,8 +179,7 @@ graphaxe test html5 -nolaunch
 What Graphaxe does during that flow:
 
 - discovers `Graphaxe.hx`
-- generates `.graphaxe-project.xml`
-- refreshes `project.xml` for Lime and editor tooling
+- generates the Lime project `.aedifex/graphaxe/project.xml`
 - emits generated code under `.graphaxe/generated`
 - forwards the final result to Lime
 
@@ -187,7 +192,8 @@ updates generated files without forcing a full build.
 - Put app behavior in `src/Main.hx` or other runtime classes. That keeps the build pipeline easy to
   reason about.
 - Start with `ScaleMode.NO_SCALE` or `ScaleMode.SHOW_ALL` unless you already know you want a
-  different stage-fitting policy.
+  different stage-fitting policy. `ScaleMode.EXPAND` scales like `SHOW_ALL` but grows the stage to fill the window
+  instead of leaving bars.
 - Use `graphaxe explain --target ...` when a build does something surprising. It is the fastest way
   to see how the project resolved.
 

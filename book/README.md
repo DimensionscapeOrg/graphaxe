@@ -14,7 +14,7 @@ the engine uses: project setup first, then runtime, then the systems that hang o
 ## How To Use This Book
 
 - Read this book when you want concepts, tradeoffs, and recommended workflows.
-- Use the [generated API docs](../index.html) when you need exact signatures.
+- Use the [API docs](../index.html), on the published site, when you need exact signatures.
 - Keep the samples open while you read. `samples/minimal` shows the smallest clean project, and
   `samples/showcase` shows how the pieces scale up in a real app.
 
