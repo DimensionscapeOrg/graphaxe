@@ -53,7 +53,7 @@ For most games and apps, `copy(...)` and `texture(...)` are the two workhorses.
 
 ## Catalog Modes
 
-Asset rules now have two catalog modes:
+Asset rules have two catalog modes:
 
 - `AssetCatalogMode.TYPED`
 - `AssetCatalogMode.MANIFEST`
@@ -84,8 +84,7 @@ Do not use it when:
 - app code wants direct named refs for the leaf assets
 - the tree is small and curated enough that autocomplete is the real win
 
-Right now, manifest-backed roots must point at directories and do not support
-`AssetPackaging.EXTERNAL`.
+Manifest-backed roots must point at directories and do not support `AssetPackaging.EXTERNAL`.
 
 ## What `rename`, `namespace`, And `alias` Actually Do
 
@@ -99,9 +98,28 @@ That matters because physical file layout and generated code do not have to be i
 keep a source folder structure that makes sense for artists or tools while still generating clean
 refs for app code.
 
+They are fields of the rule, so set them in a small function of `Graphaxe.hx`:
+
+```haxe
+private static function icon():AssetRule
+{
+	var rule = AssetRule.copy("art/ui/icon_v7.png");
+	rule.namespace = "ui";
+	rule.alias = "icon";
+	return rule;
+}
+```
+
+Then add the rule with `.asset(icon())`, and the file is `Assets.ui.icon`.
+
+Use `alias` on rules for a single file: it replaces the leaf name of every file the rule matches.
+
+A leading `assets/` is dropped from logical paths. That is why the bundle patterns in this book read `textures/**` and not
+`assets/textures/**`.
+
 ## Texture Pipeline Settings
 
-`AssetRule.texture(...)` adds an `AssetTextureSpec`, which currently exposes:
+`AssetRule.texture(...)` adds an `AssetTextureSpec`, which has:
 
 - `mode`
 - `profile`
@@ -129,8 +147,8 @@ The profile helpers are:
 
 In practice:
 
-- use `SMART` when you want Graphaxe to choose a sensible output family per target
-- use `MOBILE_AND_DESKTOP` when you want one asset root to serve both lanes
+- `SMART` and `MOBILE_AND_DESKTOP` choose by target: ASTC for android, ios and html5, BC7 for windows, mac and linux
+- `MOBILE` always makes ASTC and `DESKTOP` always makes BC7, whatever the target
 - use `RAW` for assets that should never go through compressed variants
 
 The showcase sample is a good real-world example:
@@ -212,8 +230,8 @@ first use and streams individual entry ranges from it. Payloads are stored as pr
 asset pipeline, including GPU-compressed or raw KTX2 textures. Group assets by when the game
 loads or distributes them. The pack's byte layout is deterministic for identical inputs.
 
-Version one supports Windows, macOS, and Linux builds, copied typed asset rules, and packs
-smaller than 2 GiB. Keep audio, video, native fonts, and files opened directly by native
+Asset packs work in Windows, macOS, and Linux builds, for copied typed asset rules, up to
+2 GiB a pack. Keep audio, video, native fonts, and files opened directly by native
 libraries in separate loose rules. The pack format adds no encryption or full-archive
 compression. Projects targeting the browser can continue to build loose assets.
 
@@ -223,8 +241,8 @@ The texture pipeline generates GPU-compressed variants when the build enables `t
 
 With `texture_compression` enabled, that means:
 
-- ASTC output for the mobile lane
-- BC7 output for the desktop lane
+- ASTC output for android, ios and html5
+- BC7 output for windows, mac and linux
 - raw images still available as the safety net
 
 That opt-in model keeps ordinary iteration builds lighter, while still letting shipping or profiling
@@ -269,7 +287,7 @@ cross-extension collisions. Generated asset references keep their original logic
 The cooked file is uncompressed, indexed KTX2. It skips PNG decoding but is usually larger
 on disk and still uses RGBA8 GPU storage. Enable offline mips with `.cooked({mipmaps: true})` for
 `TextureStream.addKtx2Level`; an ordinary raw KTX2 load materializes level zero only. This does not
-yet introduce authored raw mip-chain uploads or automatic quality selection. With an owning runtime,
+add authored raw mip-chain uploads or automatic quality selection. With an owning runtime,
 `TextureStream` can strip-upload raw RGBA8 from streaming sources without retaining the entire
 selected mip; see the [streaming chapter](../assets/textures-atlases-and-streams.md).
 
@@ -290,11 +308,18 @@ It writes cache manifests under:
 
 - `.graphaxe/cache/textures/<target>/`
 
-Tool discovery currently checks:
+Tool discovery checks, in this order:
 
-1. environment variables such as `GRAPHAXE_ASTCENC`
+1. the environment variables `GRAPHAXE_ASTCENC`, `GRAPHAXE_COMPRESSONATOR` and `GRAPHAXE_KTX`, which point at your own
+   copies
 2. vendored tool paths under `tools/texture-tools/...`
 3. the system `PATH`
+
+`graphaxe provision-texture-tools` downloads astcenc and Compressonator to the second place. KTX-Software you install
+yourself, as described above.
+
+Encoding many textures is slow the first time. Add `--texture-jobs N` to a build, or set `GRAPHAXE_TEXTURE_JOBS=N`, to
+encode that many at once.
 
 If the encoder tools are missing, Graphaxe warns and keeps the raw path alive. That is a good
 developer experience: your build stays informative instead of collapsing completely.
@@ -314,6 +339,8 @@ The generated output includes:
 - `Assets`
 - `Bundles`
 - `AssetCatalogGenerated`
+
+`Bundles.all` is always there and holds everything in the catalog.
 
 That means the catalog is not just a tree of asset ids. It is also where you describe preload
 groups and higher-level decoded content.
@@ -335,6 +362,41 @@ The supported raw source kinds are:
 
 This is great for app-specific data models. Instead of sprinkling parse logic all over the codebase,
 you define the conversion once and let the generated catalog expose the typed result.
+
+Name the files, your class, and the function that makes a value from the raw data:
+
+```haxe
+catalog.decoder("data/settings", "demo.Settings", "demo.Settings.fromJson", AssetDecoderSource.JSON);
+```
+
+```haxe
+package demo;
+
+@:keep
+class Settings
+{
+	public var volume:Float;
+
+	public function new(volume:Float)
+	{
+		this.volume = volume;
+	}
+
+	public static function fromJson(data:Dynamic):Settings
+	{
+		return new Settings(data.volume);
+	}
+}
+```
+
+- The pattern matches the logical path, without the file's extension.
+- The function is found by name while the app runs. Import the class somewhere in your app and mark it `@:keep`, or the
+  compiler leaves it out.
+- A `JSON` decoder gives you a ref of your own type. Refs decoded from `TEXT`, `XML` and `BYTES` keep the type of the raw
+  data, so cast what they return.
+- A decoded value stays as long as its asset does. Evicting the asset drops it.
+
+`AssetDecoderSource` is in `gx.build.ProjectSpec`.
 
 ## Example
 
@@ -363,6 +425,8 @@ runtime.assets.prepare(Bundles.startup, null, function()
 And for a manifest-backed root:
 
 ```haxe
+import gx.assets.AssetKind;
+
 runtime.assets.load(Assets.ff7Fields, function(manifest)
 {
 	for (entry in manifest.entriesAt("background-layers", true))

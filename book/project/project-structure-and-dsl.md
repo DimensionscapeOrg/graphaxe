@@ -69,6 +69,7 @@ Use app settings for things like:
 - executable or bundle name
 - title
 - version
+- application id and icons
 
 Use window settings for things like:
 
@@ -76,6 +77,7 @@ Use window settings for things like:
 - resizable, fullscreen, borderless
 - high-DPI support
 - back-buffer antialiasing request
+- which ways up a phone or tablet may show the app
 
 Use runtime settings for things like:
 
@@ -86,8 +88,23 @@ Use runtime settings for things like:
 - Graphaxe main-loop settings
 
 That distinction is visible in the sample projects. For example, `samples/showcase/Graphaxe.hx`
-sets a large native window, requests `GraphicsProfile.STANDARD_EXTENDED`, and enables
+sets a large native window, requests `GraphicsProfile.STANDARD`, and enables
 `FrameMetricsMode.FULL` because the demo is intentionally renderer-heavy.
+
+### Application Id, Icons And Orientation
+
+`packageName(...)` is the application id, such as `com.example.sample`. Android and ios need one, written with dots.
+
+`icon(path)` sets the app's icon. `iconSize(path, size)` gives one size a picture of its own, since a large picture brought
+down to 16 or 24 pixels blurs:
+
+```haxe
+.icon("art/icon.png")
+.iconSize("art/icon-16.png", 16)
+```
+
+`window.orientation(...)` takes `WindowOrientation.AUTO` (the device's own default), `ALL`, `LANDSCAPE` or `PORTRAIT`.
+Desktop and browser builds take no notice of it.
 
 ## A Real Example
 
@@ -111,7 +128,7 @@ Project
 		runtime.size(1600, 960);
 		runtime.scaleMode(ScaleMode.NO_SCALE);
 		runtime.stageAlign(StageAlign.TOP_LEFT);
-		runtime.graphicsProfile(GraphicsProfile.STANDARD_EXTENDED);
+		runtime.graphicsProfile(GraphicsProfile.STANDARD);
 		runtime.mainLoop(function(loop)
 		{
 			loop.mode(MainLoopMode.PRESENTATION_DRIVEN);
@@ -146,16 +163,20 @@ Use target rules when a setting truly belongs to one platform or build flavor. G
 - `multiwindow` on native builds but not HTML5
 - telemetry or advanced stats on profiling builds
 
+Inside `when(...)` you can add libraries, defines, flags, assets, native libraries, hooks and raw XML. Window and runtime
+settings are the same for every target.
+
 Keep the common path outside target rules when possible. You want the default project definition to
 read cleanly before anyone has to think about conditionals.
 
 ## Build Tokens
 
-The built-in tokens in the current codebase include:
+The built-in tokens are:
 
 - `windows`, `mac`, `linux`
 - `html5`, `web`
 - `ios`, `android`
+- `hl`, `cpp`, `neko`, `flash`, `air`
 - `debug`
 - `openfl`
 - `multiwindow`
@@ -163,7 +184,10 @@ The built-in tokens in the current codebase include:
 - `telemetry`
 - `texture_compression`
 
-Graphaxe also exposes `BuildToken.custom(name)` for project-specific switches.
+`desktop`, `mobile`, `native`, `release` and `final` are active by themselves where they apply. Name them with
+`BuildToken.custom("desktop")`.
+
+`BuildToken.custom(name)` also names your project's own switches.
 
 One practical detail from the resolver: define activation is name-based. That means defines can
 carry values for export, but token matching still happens on the define names themselves.
@@ -194,6 +218,10 @@ This is especially nice in bigger projects because the build intent stays readab
 .define(Define.multiwindow(BuildCondition.unless(BuildToken.HTML5)))
 ```
 
+## Libraries
+
+The dependencies in your project's `haxelib.json` are added as libraries, so you don't have to list them twice.
+
 ## Haxe Flags, Hooks, And Raw XML
 
 Graphaxe does not try to hide every low-level build escape hatch. It just keeps them out of the
@@ -203,9 +231,18 @@ Use:
 
 - `flag(...)` or `haxeflag(...)` for raw compiler flags
 - `hook(...)` for `PREBUILD` or `POSTBUILD` commands
-- `rawXml(...)` when you need a Lime XML feature the DSL does not expose yet
+- `rawXml(...)` when you need a Lime XML feature the DSL does not have
 
-That last one should stay rare. If you find yourself adding a lot of raw XML, it usually means the
+A hook is a command, its arguments, and optionally a working directory and a condition:
+
+```haxe
+.hook(BuildCommand.prebuild("node", ["tools/levels.js"]))
+.hook(BuildCommand.postbuild("node", ["tools/pack.js"], "tools", BuildCondition.when(BuildToken.HTML5)))
+```
+
+Hooks run with the environment of the build. Setting a hook's `environment` stops the build with an error.
+
+`rawXml(...)` should stay rare. If you find yourself adding a lot of raw XML, it usually means the
 project wants a clearer DSL-level concept.
 
 ## Tips
@@ -223,15 +260,21 @@ import gx.build.BuildCondition;
 import gx.build.BuildCondition.BuildToken;
 import gx.build.Define;
 import gx.build.Project;
+import gx.build.ProjectSpec;
 
-public static final project = Project.named("sample.Main")
-	.identity("sample", "Sample App")
-	.define(Define.multiwindow())
-	.when(BuildCondition.when(BuildToken.WINDOWS), function(target)
-	{
-		target.define(Define.advancedStats());
-	})
-	.done();
+class Graphaxe
+{
+	public static final project:ProjectSpec = Project.named("sample.Main")
+		.source("src")
+		.identity("sample", "Sample App")
+		.packageName("com.example.sample")
+		.define(Define.multiwindow())
+		.when(BuildCondition.when(BuildToken.WINDOWS), function(target)
+		{
+			target.define(Define.advancedStats());
+		})
+		.done();
+}
 ```
 
 That is a good "real project" pattern: keep the base path simple, then add small target-specific
