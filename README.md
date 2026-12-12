@@ -76,8 +76,8 @@ The repository includes a headless unit test suite based on `utest`, in two halv
 - `haxe test-runtime.hxml`: the runtime, compiled to JavaScript and run in headless Chrome or Edge by
   `tests/run-browser.js`. It needs Node 22 or later; set `CHROME_PATH` if the browser is not found.
 
-`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4 (from Lime's git
-`develop` branch until it is on haxelib), Emitter 2.0 and `utest`:
+`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4.0, Emitter 2.0 and
+`utest`:
 
 ```bash
 haxelib --always install emitter
@@ -98,14 +98,6 @@ How the tests of textures, batching and drawing work, native runs with a real gr
 mutation testing are described in [docs/testing/graphics-tests.md](./docs/testing/graphics-tests.md).
 
 The public API backlog for follow-up test coverage lives in [docs/testing/public-api-test-todo.md](./docs/testing/public-api-test-todo.md).
-
-Scaffold a new project:
-
-```bash
-graphaxe create hello-graphaxe
-cd hello-graphaxe
-graphaxe test html5
-```
 
 ## Quick Start
 
@@ -142,6 +134,7 @@ class Graphaxe
 		.named("Main")
 		.source("src")
 		.identity("graphaxe-sample", "Graphaxe Sample")
+		.packageName("com.example.sample")
 		.window(function(window)
 		{
 			window.size(1280, 720);
@@ -219,8 +212,7 @@ proven there.
 Graphaxe will:
 
 - discover `Graphaxe.hx`
-- generate `.graphaxe-project.xml`
-- refresh `project.xml` for Lime and editor compatibility
+- generate the Lime project `.aedifex/graphaxe/project.xml`
 - generate any typed asset sources under `.graphaxe/generated`
 - call Lime with the generated project
 
@@ -230,6 +222,10 @@ The repo also includes curated sample projects under [samples](./samples/README.
 
 - [samples/minimal](./samples/minimal/README.md)
   Cleanest starting point with no external assets.
+- [samples/atlas-pages](./samples/atlas-pages/README.md)
+  One folder of pictures kept four ways by the build, with the loading time, draw calls and texture memory of each.
+- [samples/canvas-fills](./samples/canvas-fills/README.md)
+  Canvas gradients and rounded rectangles, to compare how each canvas backend draws them.
 - [samples/showcase](./samples/showcase/README.md)
   Flagship feature tour using curated CC0 art and audio.
 
@@ -244,7 +240,7 @@ Long-form guides live under [book](./book/README.md):
 - [Assets](./book/assets/README.md)
 - [Text](./book/text/README.md)
 - [UI](./book/ui/README.md)
-- [Batching](./book/rendering/batching.md)
+- [Rendering](./book/rendering/README.md)
 - [Media](./book/media/README.md)
 - [Integrations](./book/integrations/README.md)
 
@@ -276,15 +272,26 @@ Core commands:
 graphaxe create [--cwd DIR] [--force] NAME
 graphaxe init [--cwd DIR] [--force]
 graphaxe explain [--cwd DIR] [--target TARGET]
+graphaxe export-xml [--cwd DIR] [--output FILE]
 graphaxe sync [--cwd DIR]
 graphaxe build [--cwd DIR] TARGET [lime args]
+graphaxe run [--cwd DIR] TARGET
 graphaxe test [--cwd DIR] TARGET [lime args]
 graphaxe profile [--cwd DIR] TARGET
 graphaxe display [--cwd DIR] TARGET [lime args]
 graphaxe clean [--cwd DIR] TARGET
 graphaxe update [--cwd DIR] TARGET
-graphaxe setup [status|remove]
+graphaxe setup [status|remove|vulkan]
+graphaxe provision-texture-tools [--force]
+graphaxe provision-font-tools [--force]
+graphaxe provision-shader-tools [--force]
+graphaxe rebuild tools
+graphaxe help
+graphaxe --version
 ```
+
+`graphaxe run` starts what you built last, on `windows` and `html5`. The `provision` commands download the encoders and
+compilers that packed textures, MSDF fonts and Vulkan shaders need.
 
 Useful patterns:
 
@@ -300,13 +307,18 @@ graphaxe profile html5
 
 `graphaxe sync` is especially useful when you want generated typed assets and processed texture/font companions without doing a full build.
 
-Profiler mode:
+Add `--texture-jobs N`, or set `GRAPHAXE_TEXTURE_JOBS=N`, to encode texture variants in parallel.
 
-- add `--profiler` (or `-profiler`) to `graphaxe build` / `graphaxe test` to compile with `-D telemetry`, prepare the profiler bundle, and let `test` launch the native profiler companion
-- use `graphaxe profile TARGET` to launch the native profiler companion directly
-- if `telemetry` is already active through `Graphaxe.hx` project defines or CLI `-D telemetry`, Graphaxe treats the build/test as profiler-enabled automatically
-- native targets write traces under `bin/telemetry/<target>/trace/live.ndjson`
-- html5 uses `graphaxe profile html5` to launch the companion, which serves `bin/html5/bin` locally and opens both the app and profiler page on that same origin so the live `BroadcastChannel` bridge can attach without custom networking
+Profiler mode needs `haxelib install crossbyte`:
+
+- add `--profiler` (or `-profiler`) to `graphaxe build` or `graphaxe test` to compile with `-D telemetry`. `test` also
+  starts the profiler companion and opens its viewer
+- add `--profiler-cpu` instead to sample CPU stacks as well. It needs a target built with hxcpp, so html5 is refused, and
+  the app runs slower
+- use `graphaxe profile TARGET` to start only the companion, for an app you launch yourself
+- a project that already defines `telemetry`, in `Graphaxe.hx` or with `-D telemetry`, is treated as profiler-enabled
+- the app connects by itself: native targets to `tcp://127.0.0.1:17455`, html5 to `ws://127.0.0.1:17456/profiler`
+- the companion records to `bin/telemetry/<target>/trace/live.ndjson`, where `<target>` is `macos` for `mac`
 
 ## Assets and Typed Accessors
 
@@ -342,13 +354,15 @@ runtime.assets.prepare(Bundles.startup, null, function()
 });
 ```
 
-Graphaxe currently emits higher-level typed refs for common grouped assets including:
+Graphaxe generates typed refs for:
 
-- textures and atlases
+- textures, atlases and the sub-textures in them
+- sounds
+- raw files: text, JSON, XML and bytes
 - bitmap fonts
 - embedded fonts
 - particle effects
-- decoded JSON/XML/text/bytes assets
+- JSON, XML, text and bytes files turned into your own types by a decoder
 - manifest-backed asset roots for large copied/embed data trees
 
 For large dynamic corpora, use a manifest-backed root instead of generating one typed entry per
@@ -436,7 +450,8 @@ Graphaxe supports two main application entry shapes:
    This is the easiest path for a pure Graphaxe app.
 
 2. A class extending `lime.app.Application`
-   Use this when you need direct ownership of the Lime app lifecycle.
+   Use this when you need direct ownership of the Lime app lifecycle. Leave `.graphaxe(...)` out of the project for this
+   shape: with that block, Graphaxe wraps your class, and only a display object can be wrapped.
 
 If Graphaxe creates your app from a display object, it wraps it in an internal `GraphaxeApplication` automatically.
 
@@ -444,22 +459,12 @@ If Graphaxe creates your app from a display object, it wraps it in an internal `
 
 Graphaxe owns a few generated paths in your project:
 
-- `.graphaxe/generated`
-- `.graphaxe-project.xml`
-- `project.xml`
-- `.graphaxe/cache`
-- `.graphaxe/font-build`
-- `.graphaxe/texture-build`
+- `.aedifex/graphaxe/project.xml`: the Lime project
+- `.graphaxe/generated`: generated sources
+- `.graphaxe/cache`: encoded textures and fonts, kept between builds
+- `graphaxe-build`: textures, fonts, manifests and asset packs as they are staged for a build
 
 These are tool outputs, not hand-edited source files.
-
-## Status
-
-Graphaxe is currently at:
-
-- `1.0.0-rc.1`
-
-The public API is in RC-stage polish. The framework already includes its runtime, text system, UI stack, typed asset pipeline, and Graphaxe CLI, and current work is focused on tightening documentation and final polish instead of introducing another major subsystem.
 
 ## License
 
