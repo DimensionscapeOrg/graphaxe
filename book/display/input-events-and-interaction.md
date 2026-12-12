@@ -36,9 +36,9 @@ input system wrong?" but:
 
 Graphaxe's events are [Emitter](https://github.com/Dimensionscape/Emitter)'s: `EventDispatcher` extends
 `emitter.Emitter` and `Event` extends `emitter.Event`, adding a `data` payload. A listener added twice for the same
-type runs once, and listeners run in the order they were added. Emitter's own words (`on`, `once` and `off` with
-subscriptions, typed signals with `emit`) are on every dispatcher's `events`. At the lowest level, the API is
-intentionally small:
+type runs once. Listeners run by `priority`, the third argument, higher first, and in the order they were added
+within one. Emitter's own words (`on`, `once` and `off` with subscriptions, typed signals with `emit`) are on every
+dispatcher's `events`. At the lowest level, the API is intentionally small:
 
 - `addEventListener(...)`
 - `removeEventListener(...)`
@@ -53,6 +53,10 @@ And on display objects specifically:
 
 Use the plain dispatcher helpers for local events that do not need parent awareness. Use bubble
 dispatch when the parent scene or owning screen should be able to react without tight coupling.
+
+`dispatch(...)` and `dispatchBubble(...)` make a plain `Event`, so they take the names that go with one, such as
+`Event.CHANGE`. To send a `MouseEvent.CLICK` or a `TouchEvent.TOUCH` of your own, make the `MouseEvent` or `TouchEvent`
+and pass it to `dispatchEvent(...)` or `dispatchBubbleEvent(...)`.
 
 ```haxe
 card.addEventListener(Event.TRIGGERED, function(event)
@@ -102,6 +106,19 @@ The best way to think about them is:
 - use `MouseEvent` when desktop semantics matter
 - use `TouchEvent` when touch-specific behavior matters
 - use `KeyboardEvent` for focused controls and scene shortcuts
+
+### Gamepads And Dropped Files
+
+Gamepads, joysticks, dropped files and sensors speak to the window:
+
+```haxe
+runtime.window.addEventListener(GamepadEvent.BUTTON_DOWN, event -> if (event.button == GamepadButton.A) jump());
+runtime.window.addEventListener(GamepadEvent.AXIS_MOVE, event -> steer(event.gamepadId, event.axis, event.value));
+runtime.window.addEventListener(DragDropEvent.DROP, event -> if (event.hasFiles) open(event.paths));
+```
+
+`GamepadButton` is Lime's (`lime.ui.GamepadButton`). See also `JoystickEvent` and `SensorEvent.UPDATE`. For thumbs on a
+phone, use the [on-screen game controls](../ui/controls-and-themes.md#on-screen-game-controls).
 
 ## `PointerEvent`: The Best General-Purpose Choice
 
@@ -280,42 +297,36 @@ This is the pattern used in the showcase whiteboard and the media deck drag cont
 gesture alive even if the pointer leaves the original object bounds.
 
 ```haxe
-var dragPoint = new Point();
-var dragging = false;
+private var dragPoint = new Point();
+private var grabX = 0.0;
+private var grabY = 0.0;
 
-panel.addEventListener(MouseEvent.MOUSE_DOWN, function(event)
+private function onPanelDown(event:MouseEvent):Void // panel.addEventListener(MouseEvent.MOUSE_DOWN, onPanelDown)
 {
-	var mouseEvent:MouseEvent = cast event;
-	dragging = true;
-	panel.globalToLocal(mouseEvent.globalX, mouseEvent.globalY, dragPoint);
-
-	if (stage != null)
-	{
-		stage.addEventListener(MouseEvent.MOUSE_MOVE, onStageMove);
-		stage.addEventListener(MouseEvent.MOUSE_UP, onStageUp);
-	}
-
-	mouseEvent.stopPropagation();
-});
-
-function onStageMove(event:Event):Void
-{
-	if (!dragging) return;
-	var mouseEvent:MouseEvent = cast event;
-	panel.x = mouseEvent.globalX - dragPoint.x;
-	panel.y = mouseEvent.globalY - dragPoint.y;
+	panel.parent.globalToLocal(event.globalX, event.globalY, dragPoint);
+	grabX = dragPoint.x - panel.x;
+	grabY = dragPoint.y - panel.y;
+	stage.addEventListener(MouseEvent.MOUSE_MOVE, onStageMove);
+	stage.addEventListener(MouseEvent.MOUSE_UP, onStageUp);
+	event.stopPropagation();
 }
 
-function onStageUp(_):Void
+private function onStageMove(event:MouseEvent):Void
 {
-	dragging = false;
-	if (stage != null)
-	{
-		stage.removeEventListener(MouseEvent.MOUSE_MOVE, onStageMove);
-		stage.removeEventListener(MouseEvent.MOUSE_UP, onStageUp);
-	}
+	panel.parent.globalToLocal(event.globalX, event.globalY, dragPoint);
+	panel.x = dragPoint.x - grabX;
+	panel.y = dragPoint.y - grabY;
+}
+
+private function onStageUp(_:MouseEvent):Void
+{
+	stage.removeEventListener(MouseEvent.MOUSE_MOVE, onStageMove);
+	stage.removeEventListener(MouseEvent.MOUSE_UP, onStageUp);
 }
 ```
+
+The pointer is measured in the space of the panel's parent, which is where the panel's `x` and `y` are, so this holds
+however the parent is moved, scaled or turned.
 
 Two practical notes:
 
