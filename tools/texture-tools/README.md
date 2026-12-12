@@ -17,7 +17,7 @@ The current build flow:
 
 - `AssetRule.texture(..., AssetTextureMode.PACKED, ...)`
 - `haxelib run graphaxe provision-texture-tools`
-- staged output under `.graphaxe/texture-build`
+- staged output under `graphaxe-build/texture-build`
 - per-root `graphaxe-textures.json` manifests
 - generated XML/build output uses those staged roots
 - runtime texture loads prefer supported packed variants from those manifests and fall back to raw automatically

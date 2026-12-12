@@ -43,9 +43,9 @@ function activate(context) {
 				return;
 			}
 
-			const generatedXml = path.join(workspaceRoot, ".graphaxe-project.xml");
+			const generatedXml = path.join(workspaceRoot, ".aedifex", "graphaxe", "project.xml");
 			if (!fs.existsSync(generatedXml)) {
-				vscode.window.showWarningMessage("No generated .graphaxe-project.xml found yet. Run Graphaxe: Export Generated XML first.");
+				vscode.window.showWarningMessage("No generated .aedifex/graphaxe/project.xml found yet. Run Graphaxe: Export Generated XML first.");
 				return;
 			}
 
@@ -195,7 +195,7 @@ function createDebugConfiguration(workspaceRoot, target) {
 
 function readAppFileStem(workspaceRoot) {
 	const candidates = [
-		path.join(workspaceRoot, ".graphaxe-project.xml"),
+		path.join(workspaceRoot, ".aedifex", "graphaxe", "project.xml"),
 		path.join(workspaceRoot, "project.xml")
 	];
 

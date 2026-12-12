@@ -129,19 +129,24 @@ class FontToolProvisioner
 			return;
 		}
 
+		// Under another name until it is whole: what is at `destination` is taken for the archive from then on
+		var partial = destination + ".part";
 		var curlCommand = resolveCurlCommand();
 		if (curlCommand != null)
 		{
-			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", destination, url]);
+			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", partial, url]);
 			if (exitCode != 0)
 			{
+				if (FileSystem.exists(partial)) FileSystem.deleteFile(partial);
 				throw new BuildError("Failed to download `" + url + "` with " + curlCommand + ".");
 			}
-			return;
 		}
-
-		var bytes = requestBytes(url);
-		File.saveBytes(destination, bytes);
+		else
+		{
+			File.saveBytes(partial, requestBytes(url));
+		}
+		if (FileSystem.exists(destination)) FileSystem.deleteFile(destination);
+		FileSystem.rename(partial, destination);
 	}
 
 	private static function requestString(url:String):String

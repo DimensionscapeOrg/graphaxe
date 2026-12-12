@@ -1,30 +1,79 @@
 package gx.tools.build.internal;
 
-import sys.io.Process;
+import eval.NativeString;
+import eval.luv.Handle;
+import eval.luv.Loop;
+import eval.luv.Pipe;
+import eval.luv.Process as LuvProcess;
+import eval.luv.Stream;
+import haxe.io.BytesBuffer;
 import gx.tools.build.internal.BuildError;
 
 @:dox(hide)
 class ProcessTools
 {
+	/**
+	 * Runs a program to its end and gives what it wrote.
+	 *
+	 * Its output and its errors are read at the same time: a program that finds one of the two full waits for it to be read,
+	 * so reading one to the end first can wait for ever.
+	 */
 	public static function capture(command:String, args:Array<String>, ?cwd:String):ProcessResult
 	{
-		var previousCwd = cwd != null ? Sys.getCwd() : null;
-		if (cwd != null) Sys.setCwd(cwd);
-		try
+		var loop = Loop.init().resolve();
+		var stdout = Pipe.init(loop).resolve();
+		var stderr = Pipe.init(loop).resolve();
+		var output = new BytesBuffer();
+		var errors = new BytesBuffer();
+		var code = 0;
+		var words:Array<NativeString> = [command];
+		if (args != null) for (arg in args) words.push(arg);
+
+		var spawned = LuvProcess.spawn(loop, command, words, {
+			workingDirectory: cwd != null ? cwd : Sys.getCwd(),
+			redirect: [
+				LuvProcess.toParentPipe(LuvProcess.stdout, stdout, false, true, false),
+				LuvProcess.toParentPipe(LuvProcess.stderr, stderr, false, true, false)
+			],
+			windowsHide: true,
+			onExit: function(process, status, _)
+			{
+				code = status.toInt();
+				Handle.close(process, () -> {});
+			}
+		});
+
+		var failure = switch (spawned)
 		{
-			var process = new Process(command, args != null ? args : []);
-			var stdout = process.stdout.readAll().toString();
-			var stderr = process.stderr.readAll().toString();
-			var code = process.exitCode();
-			process.close();
-			if (previousCwd != null) Sys.setCwd(previousCwd);
-			return new ProcessResult(code, stdout, stderr);
+			case Ok(_): null;
+			case Error(error): error.toString();
 		}
-		catch (error:Dynamic)
+		if (failure == null)
 		{
-			if (previousCwd != null) Sys.setCwd(previousCwd);
-			throw error;
+			collect(stdout, output);
+			collect(stderr, errors);
 		}
+		else
+		{
+			Handle.close(stdout, () -> {});
+			Handle.close(stderr, () -> {});
+		}
+		loop.run(DEFAULT);
+		loop.close();
+		if (failure != null) throw new BuildError("Failed to run `" + command + "`: " + failure);
+		return new ProcessResult(code, output.getBytes().toString(), errors.getBytes().toString());
+	}
+
+	private static function collect(pipe:Pipe, into:BytesBuffer):Void
+	{
+		Stream.readStart(pipe, function(result)
+		{
+			switch (result)
+			{
+				case Ok(buffer): into.add(buffer.toBytes());
+				case Error(_): Handle.close(pipe, () -> {}); // its end, as a rule
+			}
+		});
 	}
 
 	public static function run(command:String, args:Array<String>, ?cwd:String):Int

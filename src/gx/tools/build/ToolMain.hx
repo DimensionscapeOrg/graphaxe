@@ -45,6 +45,7 @@ class ToolMain
 	private static inline final GRAPHAXE_VERSION:String = "1.0.0-rc.1";
 	private static inline final ASSET_PREP_LOCK_TIMEOUT_SECONDS:Float = 120.0;
 	private static inline final ASSET_PREP_LOCK_POLL_SECONDS:Float = 0.1;
+	private static inline final ASSET_PREP_LOCK_REFRESH_SECONDS:Float = 10.0;
 	private static inline final CLEAN_CACHE_FLAG:String = "--cache";
 	private static inline final CLEAN_ALL_CACHE_FLAG:String = "--all-cache";
 	private static inline final CLEAN_PURGE_CACHE_FLAG:String = "--purge-cache";
@@ -143,24 +144,24 @@ class ToolMain
 					var force = passthrough.indexOf("--force") >= 0;
 					var report = TextureToolProvisioner.provision(ToolEnvironment.getGraphaxeRoot(), force);
 					describeProvision(report);
-					return 0;
+					return provisionExitCode([for (outcome in report.outcomes) outcome.action]);
 				case "provision-font-tools":
 					var force = passthrough.indexOf("--force") >= 0;
 					var report = FontToolProvisioner.provision(ToolEnvironment.getGraphaxeRoot(), force);
 					describeFontProvision(report);
-					return 0;
+					return provisionExitCode([for (outcome in report.outcomes) outcome.action]);
 				case "provision-shader-tools":
 					var force = passthrough.indexOf("--force") >= 0;
 					var report = ShaderToolProvisioner.provision(ToolEnvironment.getGraphaxeRoot(), force);
 					describeShaderProvision(report);
-					return 0;
+					return provisionExitCode([for (outcome in report.outcomes) outcome.action]);
 				case "setup":
 					if (isVulkanSetup(passthrough))
 					{
 						var force = passthrough.indexOf("--force") >= 0;
 						var report = ShaderToolProvisioner.provision(ToolEnvironment.getGraphaxeRoot(), force);
 						describeShaderProvision(report);
-						return 0;
+						return provisionExitCode([for (outcome in report.outcomes) outcome.action]);
 					}
 					return CliSetup.run(passthrough);
 				case "rebuild":
@@ -362,17 +363,56 @@ class ToolMain
 	private static function withAssetPreparationLock<T>(cwd:String, action:()->T):T
 	{
 		var lockDirectory = acquireAssetPreparationLock(cwd);
+		var stopKeeping = keepAssetPreparationLock(lockDirectory, ASSET_PREP_LOCK_REFRESH_SECONDS);
 		try
 		{
 			var result = action();
+			stopKeeping();
 			releaseAssetPreparationLock(lockDirectory);
 			return result;
 		}
 		catch (error:Dynamic)
 		{
+			stopKeeping();
 			releaseAssetPreparationLock(lockDirectory);
 			throw error;
 		}
+	}
+
+	/**
+	 * Writes the lock's owner file again and again on a thread, so a lock is stale only when its owner is gone, however long
+	 * it works: the first compression of a large project's textures takes longer than any fixed time.
+	 *
+	 * @return Ends it. Returns once no write is under way.
+	 */
+	private static function keepAssetPreparationLock(lockDirectory:String, everySeconds:Float):()->Void
+	{
+		var ownerPath = PathTools.join(lockDirectory, "owner.txt");
+		var ended = false;
+		var finished = new sys.thread.Lock();
+		sys.thread.Thread.create(function():Void
+		{
+			var next = Sys.time() + everySeconds;
+			while (true)
+			{
+				// Short sleeps, not a wait on a lock: on the interpreter only the first of those times out
+				Sys.sleep(ASSET_PREP_LOCK_POLL_SECONDS);
+				if (ended) break;
+				if (Sys.time() < next) continue;
+				next = Sys.time() + everySeconds;
+				try
+				{
+					if (FileSystem.exists(ownerPath)) File.saveContent(ownerPath, buildLockOwnerText());
+				}
+				catch (_:Dynamic) {}
+			}
+			finished.release();
+		});
+		return function():Void
+		{
+			ended = true;
+			finished.wait();
+		};
 	}
 
 	private static function acquireAssetPreparationLock(cwd:String):String
@@ -916,7 +956,7 @@ class ToolMain
 		if (supportsProfilerTarget(target)) return;
 		if (explicit)
 		{
-			throw new BuildError("Graphaxe profiler currently supports native targets only. Use `telemetry` builds freely, but `--profiler` / `graphaxe profile` are reserved for native targets right now.");
+			throw new BuildError("The Graphaxe profiler needs a target, for example `graphaxe profile html5`.");
 		}
 	}
 
@@ -1170,6 +1210,13 @@ class ToolMain
 		return count;
 	}
 
+	/** 1 when none of the tools is there now, so a script that needs one stops; one that isn't made for this system is fine. */
+	private static function provisionExitCode(actions:Array<String>):Int
+	{
+		for (action in actions) if (action != "warning") return 0;
+		return 1;
+	}
+
 	private static function describeProvision(report:gx.tools.build.internal.TextureToolProvisionReport):Void
 	{
 		Sys.println("Texture tools for " + report.host.platform + " " + report.host.architecture + ":");
@@ -1201,6 +1248,7 @@ class ToolMain
 			var archive = outcome.archive != null ? " [" + outcome.archive + "]" : "";
 			Sys.println("  " + outcome.id + ": " + outcome.action + " - " + outcome.message + archive + suffix);
 		}
+		if (provisionExitCode([for (outcome in report.outcomes) outcome.action]) != 0) return;
 		Sys.println("");
 		Sys.println("Graphaxe Vulkan shader builds will use this compiler automatically when a static GLSL ShaderEffect needs SPIR-V.");
 	}
@@ -1421,6 +1469,7 @@ class ToolMain
 		{
 			deletePathIfExists(PathTools.join(cwd, ResolvedProject.FONT_BUILD_PATH));
 			deletePathIfExists(PathTools.join(cwd, ResolvedProject.MANIFEST_BUILD_PATH));
+			deletePathIfExists(PathTools.join(cwd, ResolvedProject.PICTURE_BUILD_PATH));
 			deletePathIfExists(PathTools.join(cwd, ResolvedProject.TEXTURE_BUILD_PATH));
 
 			if (all)

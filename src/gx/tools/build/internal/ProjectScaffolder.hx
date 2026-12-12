@@ -32,22 +32,25 @@ class ProjectScaffolder
 	private static function scaffold(targetDirectory:String, force:Bool):String
 	{
 		var model = buildModel(targetDirectory);
-		prepareTargetDirectory(targetDirectory, force);
-
-		writeFile(targetDirectory, ".gitignore", gitIgnoreSource());
-		writeFile(targetDirectory, "Graphaxe.hx", graphaxeSource(model));
-		writeFile(targetDirectory, "project.xml", projectXmlSource());
-		writeFile(targetDirectory, "README.md", readmeSource(model));
-		writeFile(targetDirectory, ".vscode/extensions.json", extensionsSource());
-		writeFile(targetDirectory, ".vscode/settings.json", settingsSource());
-		writeFile(targetDirectory, ".vscode/tasks.json", tasksSource());
-		writeFile(targetDirectory, ".vscode/launch.json", launchSource());
-		writeFile(targetDirectory, "src/Main.hx", mainSource(model));
+		var files:Array<{path:String, content:String}> = [
+			{path: ".gitignore", content: gitIgnoreSource()},
+			{path: "Graphaxe.hx", content: graphaxeSource(model)},
+			{path: "project.xml", content: projectXmlSource()},
+			{path: "README.md", content: readmeSource(model)},
+			{path: ".vscode/extensions.json", content: extensionsSource()},
+			{path: ".vscode/settings.json", content: settingsSource()},
+			{path: ".vscode/tasks.json", content: tasksSource()},
+			{path: ".vscode/launch.json", content: launchSource()},
+			{path: "src/Main.hx", content: mainSource(model)}
+		];
+		prepareTargetDirectory(targetDirectory, [for (file in files) file.path], force);
+		for (file in files) writeFile(targetDirectory, file.path, file.content);
 
 		return targetDirectory;
 	}
 
-	private static function prepareTargetDirectory(targetDirectory:String, force:Bool):Void
+	/** Makes the folder, or checks that nothing in it would be written over: a new repository has a `.git`, and maybe a licence. */
+	private static function prepareTargetDirectory(targetDirectory:String, paths:Array<String>, force:Bool):Void
 	{
 		if (FileSystem.exists(targetDirectory))
 		{
@@ -56,9 +59,10 @@ class ProjectScaffolder
 				throw new BuildError("Target path `" + targetDirectory + "` already exists and is not a directory.");
 			}
 
-			if (!force && FileSystem.readDirectory(targetDirectory).length > 0)
+			var taken = [for (path in paths) if (FileSystem.exists(PathTools.join(targetDirectory, path))) path];
+			if (!force && taken.length > 0)
 			{
-				throw new BuildError("Target directory `" + targetDirectory + "` already exists and is not empty. Use `--force` to scaffold into it anyway.");
+				throw new BuildError("`" + targetDirectory + "` already has " + taken.join(", ") + ". Move them away first, or use `--force` to replace them.");
 			}
 		}
 		else
@@ -172,7 +176,7 @@ class ProjectScaffolder
 
 	private static function gitIgnoreSource():String
 	{
-		return ".graphaxe-project.xml\n**/.graphaxe/\n**/bin/\n**/lib/\n**/obj/\n";
+		return "**/.aedifex/\n**/.graphaxe/\n**/graphaxe-build/\n**/bin/\n**/lib/\n**/obj/\n";
 	}
 
 	private static function extensionsSource():String
@@ -189,14 +193,13 @@ class ProjectScaffolder
 	// Workspace contract:
 	// - F5 should go through the Graphaxe toolchain, not raw Lime
 	// - telemetry-enabled projects should automatically launch the profiler through `graphaxe test`
-	// - keep `project.xml` refreshed so legacy Lime/editor integrations still have a stable entrypoint
+	// - `project.xml` is only what Lime's editor integration is pointed at: it runs `lime.executable`, which is Graphaxe
 	// - keep Graphaxe-specific tasks as support utilities
 	private static function settingsSource():String
 	{
 		return '{\n'
-			+ '    // Graphaxe refreshes `project.xml` during build/sync so legacy Lime/editor integrations keep a stable entrypoint.\n'
+			+ '    // The Lime extension wants a project file. The project is `Graphaxe.hx`, which `lime.executable` builds.\n'
 			+ '    "lime.projectFile": "project.xml",\n'
-			+ '    // New projects use the installed CLI by default.\n'
 			+ '    "lime.executable": "haxelib run graphaxe",\n'
 			+ '    "lime.defaultTargetConfiguration": "HTML5",\n'
 			+ '    "gx.defaultBuildTarget": "html5",\n'
@@ -289,9 +292,8 @@ class ProjectScaffolder
 	private static function projectXmlSource():String
 	{
 		return '<?xml version="1.0" encoding="utf-8"?>\n'
-			+ '<!-- ' + ResolvedProject.GENERATED_XML_MARKER + ' -->\n'
-			+ '<!-- Graphaxe refreshes this file so Lime and VS Code can use the default project.xml entrypoint. -->\n'
-			+ '<!-- The real generated project still lives at `.graphaxe-project.xml`; this bridge exists to keep the editor workflow stable. -->\n'
+			+ '<!-- Only here for editors that look for a Lime project. The project is Graphaxe.hx, and the Lime project made from it is -->\n'
+			+ '<!-- ' + ResolvedProject.GENERATED_XML_PATH + ', which each build writes. -->\n'
 			+ '<project />\n';
 	}
 

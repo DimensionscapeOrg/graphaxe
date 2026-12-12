@@ -16,18 +16,18 @@ class CliSetup
 	public static function run(args:Array<String>):Int
 	{
 		var action = normalizeAction(args);
-		var haxeRoot = resolveHaxeRoot();
+		var directory = resolveInstallDirectory();
 
 		return switch (action)
 		{
 			case "status":
-				printStatus(haxeRoot);
+				printStatus(directory);
 				0;
 			case "remove":
-				remove(haxeRoot);
+				remove(directory);
 				0;
 			default:
-				install(haxeRoot);
+				install(directory);
 				maybeRegisterCurrentCheckout();
 				0;
 		};
@@ -40,6 +40,10 @@ class CliSetup
 		for (entry in buildEntries())
 		{
 			var targetPath = Path.join([targetDirectory, entry.name]);
+			if (FileSystem.exists(targetPath) && FileSystem.isDirectory(targetPath))
+			{
+				throw new BuildError("The Graphaxe command cannot be installed: `" + targetPath + "` is a folder.");
+			}
 			writeIfChanged(targetPath, entry.content);
 			if (entry.executable) ensureExecutable(targetPath);
 			Sys.println("Installed " + targetPath);
@@ -50,8 +54,13 @@ class CliSetup
 		Sys.println((profiler.rebuilt ? "Built" : "Validated") + " Graphaxe profiler tool cache:");
 		Sys.println("  " + profiler.launchPath);
 		Sys.println("");
-		Sys.println("Graphaxe CLI is now available from the Haxe tool directory:");
+		Sys.println("The Graphaxe CLI is installed in:");
 		Sys.println("  " + targetDirectory);
+		if (searchPath().indexOf(normalizeDirectory(targetDirectory)) < 0)
+		{
+			Sys.println("That folder is not on your PATH yet. Add it, for example in your shell's profile:");
+			Sys.println("  export PATH=\"" + targetDirectory + ":$PATH\"");
+		}
 		Sys.println("");
 		Sys.println("You can now run:");
 		Sys.println("  graphaxe build windows");
@@ -147,48 +156,63 @@ class CliSetup
 		};
 	}
 
-	private static function resolveHaxeRoot():String
+	private static function resolveInstallDirectory():String
 	{
-		var programPath = try FileSystem.fullPath(Sys.programPath()) catch (_:Dynamic) Sys.programPath();
-		if (programPath != null && programPath.length > 0)
-		{
-			var directory = Path.directory(programPath);
-			if (directory != null && directory.length > 0)
-			{
-				var haxeExecutable = Path.join([directory, executableName("haxe")]);
-				var haxelibExecutable = Path.join([directory, executableName("haxelib")]);
-				if (FileSystem.exists(haxeExecutable) || FileSystem.exists(haxelibExecutable))
-				{
-					return directory;
-				}
-			}
-		}
-
-		var haxelibConfig = try captureSingleLine("haxelib", ["config"]) catch (_:Dynamic) null;
-		if (haxelibConfig != null && haxelibConfig.length > 0)
-		{
-			var normalized = StringTools.replace(haxelibConfig, "\\", "/");
-			while (normalized.length > 0 && StringTools.endsWith(normalized, "/"))
-			{
-				normalized = normalized.substr(0, normalized.length - 1);
-			}
-			if (StringTools.endsWith(normalized, "/lib"))
-			{
-				normalized = normalized.substr(0, normalized.length - 4);
-			}
-			return normalized;
-		}
-
-		throw new BuildError("Unable to determine the local Haxe tool directory.");
+		var home = Sys.getEnv("HOME");
+		var directory = chooseInstallDirectory(searchPath(), isWindowsHost(), home != null ? normalizeDirectory(home) : null, FileSystem.exists, isWritableDirectory);
+		if (directory == null) throw new BuildError("Unable to find a folder for the Graphaxe command: `haxe` is not on your PATH.");
+		if (!FileSystem.exists(directory)) FileSystem.createDirectory(directory);
+		return directory;
 	}
 
-	private static function executableName(base:String):String
+	/**
+	 * Where the command goes: where it is already, else next to the `haxe` that the PATH finds. Haxe's folder is the
+	 * system's on Linux and macOS as a rule, `/usr/bin`, and then it is the user's own `~/.local/bin`.
+	 */
+	private static function chooseInstallDirectory(path:Array<String>, windows:Bool, home:Null<String>, exists:String->Bool, writable:String->Bool):Null<String>
 	{
-		if (isWindowsHost())
+		var suffix = windows ? ".exe" : "";
+		var command = windows ? CLI_NAME + ".cmd" : CLI_NAME;
+		var own = !windows && home != null ? home + "/.local/bin" : null;
+		for (directory in (own != null ? path.concat([own]) : path))
 		{
-			return base + ".exe";
+			if (exists(directory + "/" + command) && writable(directory)) return directory;
 		}
-		return base;
+		for (directory in path)
+		{
+			if (!exists(directory + "/haxe" + suffix)) continue;
+			if (windows || writable(directory)) return directory;
+			break;
+		}
+		return own;
+	}
+
+	private static function searchPath():Array<String>
+	{
+		var value = Sys.getEnv("PATH");
+		if (value == null) return [];
+		return [for (entry in value.split(isWindowsHost() ? ";" : ":")) if (StringTools.trim(entry).length > 0) normalizeDirectory(entry)];
+	}
+
+	private static function normalizeDirectory(path:String):String
+	{
+		return Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(path), "\\", "/"));
+	}
+
+	private static function isWritableDirectory(path:String):Bool
+	{
+		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path)) return false;
+		var probe = Path.join([path, ".graphaxe-setup-" + Std.random(0x3fffffff)]);
+		try
+		{
+			File.saveContent(probe, "");
+			FileSystem.deleteFile(probe);
+			return true;
+		}
+		catch (_:Dynamic)
+		{
+			return false;
+		}
 	}
 
 	private static function isWindowsHost():Bool
@@ -219,22 +243,6 @@ class CliSetup
 			Sys.command("chmod", ["+x", path]);
 		}
 		catch (_:Dynamic) {}
-	}
-
-	private static function captureSingleLine(command:String, args:Array<String>):String
-	{
-		var process = new Process(command, args);
-		try
-		{
-			var output = StringTools.trim(process.stdout.readAll().toString());
-			process.close();
-			return output;
-		}
-		catch (error:Dynamic)
-		{
-			try process.close() catch (_:Dynamic) {}
-			throw error;
-		}
 	}
 
 	private static function maybeRegisterCurrentCheckout():Void

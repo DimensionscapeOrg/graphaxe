@@ -129,19 +129,24 @@ class ShaderToolProvisioner
 			return;
 		}
 
+		// Under another name until it is whole: what is at `destination` is taken for the archive from then on
+		var partial = destination + ".part";
 		var curlCommand = resolveCurlCommand();
 		if (curlCommand != null)
 		{
-			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", destination, url]);
+			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", partial, url]);
 			if (exitCode != 0)
 			{
+				if (FileSystem.exists(partial)) FileSystem.deleteFile(partial);
 				throw new BuildError("Failed to download `" + url + "` with " + curlCommand + ".");
 			}
-			return;
 		}
-
-		var bytes = requestBytes(url);
-		File.saveBytes(destination, bytes);
+		else
+		{
+			File.saveBytes(partial, requestBytes(url));
+		}
+		if (FileSystem.exists(destination)) FileSystem.deleteFile(destination);
+		FileSystem.rename(partial, destination);
 	}
 
 	private static function requestString(url:String):String
@@ -224,8 +229,9 @@ class ShaderToolProvisioner
 
 	private static function installGlslang(host:ShaderToolHost, extractRoot:String, installBin:String):Void
 	{
-		var source = findFile(extractRoot, host.platform == "windows" ? "glslangValidator.exe" : "glslangValidator");
-		if (source == null) source = findFile(extractRoot, host.platform == "windows" ? "glslang.exe" : "glslang");
+		// `glslangValidator` is the old name of `glslang`, and only a link to it in the archives for Linux and macOS
+		var source = findFile(extractRoot, host.platform == "windows" ? "glslang.exe" : "glslang");
+		if (source == null) source = findFile(extractRoot, host.platform == "windows" ? "glslangValidator.exe" : "glslangValidator");
 		if (source == null)
 		{
 			throw new BuildError("Unable to find glslangValidator or glslang in the downloaded archive.");
@@ -459,11 +465,12 @@ private class ShaderToolSpec
 		return switch (id)
 		{
 			case "glslang":
+				// The names had no processor in them before, and "osx" for "macos-universal"
 				switch (host.platform)
 				{
-					case "windows": "glslang-(main|master)-windows-Release\\.zip";
-					case "linux": "glslang-(main|master)-linux-Release\\.zip";
-					case "mac": "glslang-(main|master)-osx-Release\\.zip";
+					case "windows": host.architecture == "arm64" ? "glslang-(main|master)-windows-aarch64-Release\\.zip" : "glslang-(main|master)-windows-(x86_64-)?Release\\.zip";
+					case "linux": host.architecture == "x64" ? "glslang-(main|master)-linux-(x86_64-)?Release\\.zip" : null;
+					case "mac": "glslang-(main|master)-(macos-universal|osx)-Release\\.zip";
 					default: null;
 				}
 			default:

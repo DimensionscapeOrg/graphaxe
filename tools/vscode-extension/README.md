@@ -70,9 +70,10 @@ raw Lime launch.
   projects automatically get profiler startup behavior
 - an optional legacy `type: "lime"` config may remain for extension debugging or
   parity checks
-- `lime.projectFile` should point at `project.xml`
-- Graphaxe still generates `.graphaxe-project.xml`, but it also refreshes
-  `project.xml` as a compatibility bridge for Lime and editor integrations
+- `lime.projectFile` should point at `project.xml`, a placeholder that only tells
+  the Lime extension there is a project; the project itself is `Graphaxe.hx`
+- the Lime project that Graphaxe makes from it on each build is
+  `.aedifex/graphaxe/project.xml`
 - Graphaxe-specific tasks remain maintenance helpers like `sync` and
   `export-xml`
 

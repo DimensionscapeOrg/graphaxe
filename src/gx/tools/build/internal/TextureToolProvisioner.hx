@@ -130,19 +130,24 @@ class TextureToolProvisioner
 			return;
 		}
 
+		// Under another name until it is whole: what is at `destination` is taken for the archive from then on
+		var partial = destination + ".part";
 		var curlCommand = resolveCurlCommand();
 		if (curlCommand != null)
 		{
-			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", destination, url]);
+			var exitCode = ProcessTools.run(curlCommand, ["--fail", "--location", "--silent", "--show-error", "-o", partial, url]);
 			if (exitCode != 0)
 			{
+				if (FileSystem.exists(partial)) FileSystem.deleteFile(partial);
 				throw new BuildError("Failed to download `" + url + "` with " + curlCommand + ".");
 			}
-			return;
 		}
-
-		var bytes = requestBytes(url);
-		File.saveBytes(destination, bytes);
+		else
+		{
+			File.saveBytes(partial, requestBytes(url));
+		}
+		if (FileSystem.exists(destination)) FileSystem.deleteFile(destination);
+		FileSystem.rename(partial, destination);
 	}
 
 	private static function requestString(url:String):String
@@ -462,7 +467,8 @@ class TextureToolProvisionOutcome
 	}
 }
 
-private class TextureToolHost
+@:dox(hide)
+class TextureToolHost
 {
 	public var architecture:String;
 	public var platform:String;
@@ -571,7 +577,7 @@ private class TextureToolSpec
 				switch (host.platform)
 				{
 					case "windows": host.architecture == "x64" ? "compressonatorcli-.*-win64\\.zip" : null;
-					case "linux": host.architecture == "x64" ? "compressonatorcli-.*-Linux\\.tar\\.gz" : null;
+					case "linux": host.architecture == "x64" ? "compressonatorcli(-.*-Linux|_linux_x86_64_.*)\\.tar\\.gz" : null;
 					default: null;
 				}
 			default:
