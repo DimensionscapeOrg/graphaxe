@@ -25,8 +25,8 @@ tools instead of forcing a separate rendering system.
 
 ### Gradient fills
 
-`beginLinearGradientFill` and `beginRadialGradientFill` fill a path with a two-stop ramp, and are
-used exactly where `beginFill` would be:
+`beginLinearGradientFill` and `beginRadialGradientFill` fill a path with a ramp, and are used exactly
+where `beginFill` would be:
 
 ```haxe
 graphics.beginLinearGradientFill(0, 0, 96, 96, 0xC98A4E, 0x7A4A1E)
@@ -39,16 +39,36 @@ graphics.beginRadialGradientFill(48, 48, 0, 48, 0xF5C77E, 0x3E301E)
     .endFill();
 ```
 
-Both take a trailing alpha per stop, so a ramp can fade out as well as change colour.
+Both take an alpha for each end, so a ramp can fade out as well as change colour, and then stops
+between the ends:
 
-Two stops, not an arbitrary list, because two is what every backend supports natively: NanoVG's
-`nvgLinearGradient` and `nvgRadialGradient` take an inner and an outer colour, and Cairo and the
-browser canvas both take stops. Keeping the shape to two means a gradient renders the same
-everywhere rather than being emulated on whichever backend cannot express it.
+```haxe
+graphics.beginLinearGradientFill(0, 0, 96, 0, 0xF5C77E, 0x3E301E, 1.0, 1.0, [
+    {offset: 0.4, color: 0xC98A4E, alpha: 1.0}
+]).drawRect(0, 0, 96, 24).endFill();
+```
+
+An offset lies between 0 and 1, without either, and each is larger than the one before; anything else
+throws. A radial gradient also takes a `Matrix` before its stops, to squash or turn it. Pass `null`
+for none.
 
 The coordinates are in the canvas' own space, the same space the drawing commands use. They
 describe the ramp, not the shape, so a gradient under `drawRect` and a gradient under `drawCircle`
 with the same numbers ramp identically.
+
+### Pictures and holes
+
+`beginBitmapFill(bitmap, transform, alpha, repeat)` fills with a `BitmapData`, once or as a repeating
+tile.
+
+`drawContour(coordinates, hole)` adds a closed polygon to the fill, or cuts one out of it:
+
+```haxe
+graphics.beginFill(0xC98A4E)
+    .drawContour([0, 0, 96, 0, 96, 96, 0, 96])
+    .drawContour([32, 32, 64, 32, 64, 64, 32, 64], true)
+    .endFill();
+```
 
 ### Rounded rectangles
 
@@ -79,12 +99,21 @@ out.
 
 ### Checking two backends agree
 
-A native build draws through NanoVG and keeps Cairo as a fallback, so the Cairo path can go a long
-way without being looked at. Build with `-Dgx_canvas_cairo` to force it and render the same scene
-both ways.
+A Windows build draws through NanoVG and keeps Cairo as a fallback. Other native targets draw through
+Cairo, and HTML5 through the browser's canvas. Build for Windows with `-Dgx_canvas_cairo` to force
+Cairo and compare the two.
 
 `samples/canvas-fills` exists for this: it draws the gradients, the per-corner radii, an
 over-radiused box, and a row of flat alpha swatches, so the two can be compared pixel for pixel.
+
+### How sharp a canvas is
+
+A canvas is drawn at the scale of the window's contents. Set `resolution` to fix its pixels to a unit,
+or `resolutionScale` to multiply them, for a canvas that is zoomed into. It is as large as what is
+drawn in it, unless `rasterBounds` gives it a rectangle to keep to.
+
+For a plain circle, ellipse, rounded rectangle or polygon that needs no canvas, there is
+`gx.display.Shape`, which draws them as geometry.
 
 ## Mesh And MeshBatch
 

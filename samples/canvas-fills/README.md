@@ -1,11 +1,11 @@
 # Canvas Fills
 
-A parity check for the canvas fill and path work: two-stop gradients, per-corner rounded
-rectangles, and flat alpha.
+A parity check for the canvas fill and path work: gradients, per-corner rounded rectangles, and flat
+alpha.
 
-It exists because a native build draws through NanoVG and only falls back to Cairo, so the Cairo
-path can drift without anyone noticing. Rendering the same scene through both and comparing is the
-only way a claim that they agree can be checked rather than assumed.
+It exists because a Windows build draws through NanoVG, the other native targets through Cairo and HTML5
+through the browser's canvas, so one of them can drift without anyone noticing. Rendering the same scene
+through them and comparing is the only way a claim that they agree can be checked rather than assumed.
 
 ```bash
 graphaxe build windows
