@@ -13,7 +13,8 @@ Used well, it covers an enormous amount of production-facing work:
 
 ## What It Actually Is
 
-`gx.particles.ParticleEmitter` extends `MeshBatch` and implements `IAdvanceable`.
+`gx.particles.ParticleEmitter` extends `ParticleBatch`, which is a `MeshBatch`, and implements
+`IAdvanceable`.
 
 That combination explains most of its behavior:
 
@@ -33,17 +34,17 @@ look best with additive blending.
 
 ## Draw Mode
 
-`ParticleEmitter` now supports two rendering strategies behind one display object:
+`drawMode` says how the particles are drawn:
 
-- `ParticleEmitterDrawMode.AUTO`
-- `ParticleEmitterDrawMode.INSTANCED`
-- `ParticleEmitterDrawMode.BATCHED`
+- `ParticleEmitterDrawMode.AUTO`: as instances where the runtime and the textures allow it, as meshes
+  otherwise
+- `ParticleEmitterDrawMode.INSTANCED`: the same, for an emitter whose code should say that instances are meant
+- `ParticleEmitterDrawMode.BATCHED`: always as meshes, which can share a draw with what is round them
 
-Use `AUTO` by default. It keeps the current efficient instanced path when the runtime and texture
-setup support it.
+Use `AUTO` by default.
 
-Use `BATCHED` for lighter decorative effects when you explicitly want the emitter to participate in
-ordinary scene batching instead of the dedicated particle-instancing path.
+Use `BATCHED` for lighter decorative effects, when you want the emitter to share draws with the scene
+round it.
 
 ```haxe
 sparks.drawMode = ParticleEmitterDrawMode.BATCHED;
@@ -187,15 +188,16 @@ These are the fields you will reach for constantly:
 - `emissionRate`
 - `lifeMin`, `lifeMax`
 - `speedMin`, `speedMax`
-- `scaleMin`, `scaleMax`
+- `scaleMin`, `scaleMax`, `scaleEnd`
 - `rotationMin`, `rotationMax`
 - `spinMin`, `spinMax`
 - `alignToVelocity`
 - `gravityX`, `gravityY`
 - `drag`
 - `angle`, `spread`
-- `alphaStart`
-- `emitColor`
+- `alphaStart`, `alphaEnd`, `fadeIn`
+- `emitColor`, `endColor`
+- `emissionShape`
 
 Here is a practical way to think about them:
 
@@ -208,6 +210,28 @@ Here is a practical way to think about them:
 
 If an effect feels wrong, it is often not because you need a new renderer feature. It is usually one
 of those values fighting the texture choice.
+
+## Change Over A Particle's Life
+
+A particle can fade in, change colour and shrink or grow as it ages, and start anywhere in a shape:
+
+```haxe
+var fire = new ParticleEmitter(sparkTexture, 240);
+fire.emitColor = 0xFFD27A;
+fire.colorOverLife = true;
+fire.endColor = 0xB3261E;
+fire.fadeIn = 0.1;      // the first tenth of its life
+fire.fadeCurve = 1.0;   // even; 2, the default, drops quickly and lingers
+fire.scaleEnd = 0.3;
+fire.gravityY = -60.0;  // the default is 24, downwards
+fire.emissionShape = ParticleEmissionShape.ELLIPSE; // or RECTANGLE, RING
+fire.emissionAreaWidth = 40.0;
+fire.emissionAreaHeight = 10.0;
+fire.emissionRate = 90.0;
+```
+
+`alphaEnd` is what it fades to. `scaleVelocityMin` and `scaleVelocityMax` give each particle a size drift
+of its own.
 
 ## Which Way Particles Face
 
