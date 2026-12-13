@@ -56,7 +56,11 @@ The main properties you will care about are:
 - `videoHeight`
 - `volume`
 - `muted`
+- `audioGroup`
 - `isPlaying`
+
+`audioGroup` is the mixer group the video's sound plays under, on native targets. `null` is the engine's master. In a
+browser the mixer doesn't reach a video, so set `volume` and `muted`.
 
 Passing `0` for width or height in the constructor enables natural-size behavior until metadata is
 available, which is very useful when you want the source dimensions first.
@@ -69,7 +73,9 @@ The lifecycle methods are:
 - `reload(path, preservePlaybackState)`
 - `play()`
 - `pause()`
+- `stop()`
 - `close()`
+- `dispose()`
 
 And on native targets:
 
@@ -79,7 +85,7 @@ The distinction between `stop()`, `close()`, and `dispose()` matters:
 
 - `stop()` pauses and seeks back to the start
 - `close()` unloads the source and releases backend resources
-- `dispose()` removes the object and performs cleanup
+- `dispose()` closes the video and drops its listeners; `removeFromParent(true)` also takes it off the stage
 
 If you create videos dynamically, treat them like real resources.
 
@@ -105,7 +111,7 @@ rest of the rendering pipeline can build on top of it.
 
 Video is platform-sensitive, and the framework is honest about that.
 
-Today:
+By target:
 
 - HTML5 uses a browser video element path
 - native targets use a thin `NativeVideo` adapter over Lime 8.4's `VideoSource`
@@ -118,17 +124,18 @@ On the web, remember browser autoplay rules too. A `play()` call may still requi
 unless the video is muted.
 
 On native targets Lime owns codecs, audio output and playback timing. OpenGL borrows
-Lime's GPU frame textures; GX never owns or deletes them. Other render paths can
+Lime's GPU frame textures; Graphaxe never owns or deletes them. Other render paths can
 request byte frames. Natural dimensions account for video rotation and pixel aspect
-ratio. GX keeps playback positions and durations in seconds.
+ratio. Graphaxe keeps playback positions and durations in seconds.
 
-There is no GX hardware-decoding switch: Lime chooses its decoding strategy. The old
-platform decoder sources and separate `graphaxe_video` HashLink build are no longer
-required; use the native library matching your Lime source.
+Lime chooses the decoding strategy; there is no switch for it.
 
-Listen for `Event.COMPLETE` when non-looping playback ends, and `Video.ERROR` for a
-decode failure (the event data is an error message). A decode error does not count as
-completion. A failed synchronous `load` throws `NotSupportedError` and leaves no source.
+Listen for `Event.COMPLETE` when non-looping playback ends, and `Video.ERROR` for a video that
+can't be loaded or decoded (the event data is an error message). An error does not count as
+completion.
+
+A file that can't be opened shows up differently by target. On native targets `load` throws
+`NotSupportedError` and leaves no source. In a browser `load` returns, and `Video.ERROR` comes later.
 
 ## Native Attachment
 

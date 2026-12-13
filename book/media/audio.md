@@ -55,6 +55,22 @@ var click = runtime.assets.get(Assets.sound.ui.click);
 runtime.audio.playEffect(click);
 ```
 
+## Long Tracks
+
+`load(...)` decodes the whole file into memory. For music, `stream(...)` decodes a little at a time as it plays:
+
+```haxe
+runtime.audio.stream("assets/audio/theme.ogg", function(sound)
+{
+	music = runtime.audio.playMusic(sound, new PlaybackOptions().withLoops(-1));
+});
+```
+
+For a sound in the catalog, set the `cacheHint` of its rule to `AssetCacheHint.STREAM`.
+
+In a browser a streamed sound plays through an audio element. It has no pan or position, it loops with a short gap, and
+its samples can't be read.
+
 ## Mixer Groups
 
 The default groups are:
@@ -87,6 +103,8 @@ Useful helpers include:
 - `withPan(...)`
 - `withPitch(...)`
 - `withLoops(...)`
+- `from(seconds)`, to start partway in
+- `withRange(start, end)`, to play or loop one part of the sound
 - `inGroup(...)`
 - `at(...)`
 
@@ -112,6 +130,28 @@ musicVoice = runtime.audio.playMusic(trackSound, options);
 
 That is a good pattern to copy for long-running score or ambience. Keep the returned `AudioVoice`
 when the playback state matters after launch.
+
+The voice dispatches `Event.SOUND_COMPLETE` when the sound reaches its end. You can tween it like anything else:
+
+```haxe
+runtime.juggler.tween(musicVoice, 1.5, Ease.QUAD_OUT).animate(VOLUME, 0);
+```
+
+## Many Voices At Once
+
+`runtime.audio.pauseAll(?group)`, `resumeAll(?group)` and `stopAll(?group)` act on every voice, or on those of one group
+and the groups in it. `getVoices()` returns the voices that are playing or paused.
+
+Two sounds started one after the other can be some milliseconds apart. To start them on the same sample, as a song's
+instrumental and vocals need:
+
+```haxe
+runtime.audio.startTogether(function()
+{
+	runtime.audio.playMusic(instrumental);
+	runtime.audio.playMusic(vocals);
+});
+```
 
 ## Spatial Audio
 
@@ -144,6 +184,35 @@ the samples the browser plays from, so:
 - a sound whose samples are never read costs nothing for it, and one whose samples are read costs no more memory
 - the browser decodes every sound to its own sample rate, so use `Sound.sampleRate` rather than the file's
 - a sound the browser plays through an audio element has no samples to read
+
+## Sound You Make Yourself
+
+`AudioStream` plays samples your code makes while it runs: a synthesizer, an emulator, voice chat. Samples are signed
+16-bit, left then right for stereo.
+
+```haxe
+var stream = new AudioStream(32000, 2, runtime.audio.soundEffects);
+stream.play();
+
+// each frame:
+while (stream.queuedFrames < 1600)
+{
+	if (stream.push(synth.render(512), 512) < 512) break;
+}
+```
+
+`push(...)` returns how many frames it took. It takes none when there is no audio device, so leave the loop when it takes
+fewer than you gave.
+
+Pass a group of `runtime.audio`. Without one the stream plays through `AudioEngine.shared`, which has a volume of its own.
+
+## When The Audio Device Goes Away
+
+On native targets that support it, Graphaxe opens the audio again when the device is lost, as when headphones are
+unplugged, and voices play on. `AudioEngine.autoRecoverOnDeviceLoss = false` turns that off. To do it yourself, call
+`AudioEngine.recoverDevice()`: it rebuilds every engine.
+
+An engine you give to `runtime.setAudioEngine(...)` stays yours: dispose it when you are done with it.
 
 ## Picking The Right Level
 
