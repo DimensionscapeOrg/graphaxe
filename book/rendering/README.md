@@ -10,15 +10,16 @@ profiling before you reach for them by habit.
 
 - what usually breaks a batch
 - when to use materials, shader materials, filters, or SDF rendering
-- how render textures and `GPUView` fit into the scene
+- how render textures and `RenderView` fit into the scene
 - which counters and capability checks are worth watching
 
 ## Suggested Order
 
 - [Batching](./batching.md)
 - [Materials, Shaders, And Filters](./materials-shaders-and-filters.md)
-- [Render Textures And GPU Views](./render-textures-and-gpu-views.md)
+- [Render Textures And Render Views](./render-textures-and-render-views.md)
 - [Performance And Capabilities](./performance-and-capabilities.md)
+- [Telemetry And Profiler](./telemetry-and-profiler.md)
 
 ## Read Next
 

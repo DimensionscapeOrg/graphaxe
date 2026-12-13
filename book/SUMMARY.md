@@ -35,7 +35,7 @@
 - [Rendering](rendering/README.md)
   - [Batching](rendering/batching.md)
   - [Materials, Shaders, And Filters](rendering/materials-shaders-and-filters.md)
-  - [Render Textures And GPU Views](rendering/render-textures-and-gpu-views.md)
+  - [Render Textures And Render Views](rendering/render-textures-and-render-views.md)
   - [Performance And Capabilities](rendering/performance-and-capabilities.md)
   - [Telemetry And Profiler](rendering/telemetry-and-profiler.md)
 - [Media](media/README.md)

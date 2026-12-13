@@ -1,10 +1,10 @@
-# Render Textures And GPU Views
+# Render Textures And Render Views
 
 Graphaxe has several ways to do offscreen rendering, but the two public building blocks you will
 reach for directly are:
 
 - `RenderTexture`
-- `GPUView`
+- `RenderView`
 
 Use them when your code should explicitly own the offscreen work instead of relying on Graphaxe's
 built-in caching or filter systems.
@@ -62,12 +62,16 @@ Graphaxe tracks offscreen work in runtime metrics, including:
 That is worth remembering because render textures, filters, flattening, and source caching all show
 up in the same general budget conversation.
 
-## GPUView
+## RenderView
 
-`gx.display.GPUView` is the display-list bridge for custom GPU drawing.
+`gx.display.RenderView` is the display-list bridge for custom GPU drawing. `GPUView` is its old name, and
+is deprecated.
 
-It renders custom GPU work into an internal render texture and then draws that texture back through
-the normal scene.
+By default it renders your GPU work into a render texture of its own and draws that texture through the
+normal scene. `renderViewMode` changes that: `RenderViewMode.AUTO` draws straight into the current target
+where the state is simple enough, and uses the texture otherwise. `DIRECT` does the same, for a view whose
+code should say that it is meant to be direct. A view with an `antialiasMode` of its own always uses the
+texture.
 
 Use it when:
 
@@ -75,7 +79,7 @@ Use it when:
 - you still want it to live in the scene tree
 - you want invalidation or continuous redraw behavior on the object itself
 
-The showcase shell and FX demos both use `GPUView` for backdrop-style rendering that still behaves
+The showcase shell and FX demos both use `RenderView` for backdrop-style rendering that still behaves
 like ordinary scene content.
 
 ## A Real Example
@@ -83,7 +87,7 @@ like ordinary scene content.
 From the showcase shell:
 
 ```haxe
-backgroundGpu = new GPUView(STAGE_WIDTH, STAGE_HEIGHT, function(context)
+backgroundGpu = new RenderView(STAGE_WIDTH, STAGE_HEIGHT, function(context)
 {
 	var t = shimmerTime;
 	var red = Std.int(4 + (Math.sin(t * 0.23) * 0.5 + 0.5) * 10);
@@ -94,12 +98,12 @@ backgroundGpu = new GPUView(STAGE_WIDTH, STAGE_HEIGHT, function(context)
 backgroundGpu.continuous = true;
 ```
 
-That is a great example of using GPUView for something custom without tearing a hole in the normal
+That is a great example of using `RenderView` for something custom without tearing a hole in the normal
 display model.
 
-## GPUView Lifecycle
+## RenderView Lifecycle
 
-`GPUView` is invalidation-driven.
+`RenderView` is invalidation-driven.
 
 It will:
 
@@ -109,18 +113,25 @@ It will:
 
 That makes it much easier to reason about than a free-floating render callback.
 
+Other settings:
+
+- `clear`, `clearColor` and `clearAlpha`: whether the view is cleared before each callback, and to what
+- `resolution`: its pixels to a unit. A negative one, the default, follows the window's content scale
+- `antialiasMode`: antialiasing for this view alone
+- `hitTestPassthrough`: lets clicks through to what is behind it
+
 ## Offscreen Ownership Matters
 
 This is one of the places where Graphaxe is pleasantly explicit.
 
-`GPUView` owns its internal render texture. When the view is disposed, its backing texture is
+`RenderView` owns its internal render texture. When the view is disposed, its backing texture is
 disposed too.
 
 `RenderTexture` is different. If your code created it directly, your code owns it directly.
 
 That is the rule to build habits around:
 
-- `GPUView` is a managed offscreen surface
+- `RenderView` is a managed offscreen surface
 - `RenderTexture` is an explicit offscreen resource
 
 The same mental model also helps with flattening and source caching:
@@ -130,11 +141,13 @@ The same mental model also helps with flattening and source caching:
 
 ## Backend Support
 
-`GPUView` is backend-dependent.
+`RenderView` is backend-dependent.
 
-In the current implementation:
+On each target:
 
 - `supported` is `true` only when the active backend is known and usable
+- `directSupported` tells whether it can draw without the texture, and `effectiveRenderViewMode` which of
+  the two you get
 - calling `sync()` on an unsupported backend throws a `StateError`
 
 This is good API behavior. You can feature-gate it honestly instead of pretending every target has
@@ -168,7 +181,7 @@ Use `RenderTexture` when:
 - you are capturing display-list content
 - you want an explicit reusable offscreen texture
 
-Use `GPUView` when:
+Use `RenderView` when:
 
 - the content starts as custom GPU logic
 - you still want it to behave like a display object
@@ -177,7 +190,7 @@ Use `GPUView` when:
 
 - Treat offscreen rendering as a visible cost and a powerful tool, not as an invisible trick.
 - Use `RenderTexture` when you want explicit ownership of the captured result.
-- Use `GPUView` when the thing you are drawing really is a custom GPU surface in scene clothing.
+- Use `RenderView` when the thing you are drawing really is a custom GPU surface in scene clothing.
 - Dispose custom `RenderTexture` instances deliberately when their owner dies.
 - Profile offscreen pass count when render textures and filters start piling up.
 
