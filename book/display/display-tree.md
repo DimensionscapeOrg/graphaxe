@@ -77,6 +77,9 @@ These are always drawn, as where they draw isn't known beforehand:
 `RenderStats.drawnObjects` and `RenderStats.skippedObjects` count both kinds each frame, and the
 [profiler](../rendering/telemetry-and-profiler.md) shows them.
 
+When the stage is drawn smaller than the screen or antialiased, `nativeResolution` keeps a layer such as a HUD
+[at the screen's own size](../rendering/performance-and-capabilities.md#slow-graphics-cards-and-smooth-edges).
+
 ## Stage, Root, And Runtime
 
 `GraphaxeRuntime` creates the `Stage`, builds your root, and adds that root to the stage.
@@ -103,6 +106,10 @@ The most useful ones are:
 - `getLocalBounds(...)`
 - `getTransformationMatrix(...)`
 - `alignPivot(...)`
+
+`x` and `y` are where an object's pivot is in its parent, or its own origin while it has no pivot, however it is
+scaled, turned or skewed. `width` and `height` are the size of the box round it there, its own scale counted,
+whether it has a parent yet or not. Setting one changes the scale.
 
 `alignPivot(...)` is especially handy for centering art, rotating around a chosen edge, or turning a
 plain `Image` into something that behaves like a card, dial, or floating badge.
@@ -168,6 +175,10 @@ Hit testing respects:
 That makes composition much easier. If you clip or mask a subtree visually, interaction follows the
 same rules instead of needing extra special-case code.
 
+`showsPoint(stageX, stageY)` tells whether an object could be seen at a point: that it and all it is in are
+visible, and the point is inside every clip and mask of theirs. A list can ask it whether the pointer is over the
+part that shows. Whether the object itself reaches there is for `hitTest(...)`.
+
 ## Sprite And Local 3D State
 
 `Sprite` is the default everyday container, but it also exposes optional 3D transform state such as:
@@ -219,6 +230,9 @@ This is different from flattening:
 
 Source caching is often the better first choice for UI panels, decorated containers, or any subtree
 that changes occasionally but not every frame.
+
+For a cached container much larger than the screen, such as a long list, set `cacheClipsToTarget = true`:
+only the part in view is kept.
 
 ## Practical Guidance
 
