@@ -5,7 +5,7 @@
 If you need to put one texture or subtexture on stage, transform it, tint it, animate it, or use it
 as part of a larger scene, `Image` is usually the first thing to try.
 
-That sounds simple, but it is worth saying clearly: a lot of Graphaxe scenes are built from
+That sounds simple, but it is worth saying clearly: a lot of Graphaxe scenes go
 surprisingly far with just `Sprite`, `Image`, `TextField`, and a few controls.
 
 ## Image
@@ -26,16 +26,18 @@ workflow is clear.
 
 `Image` also supports alternate mesh generation through `gridMode`.
 
-The current modes are:
+The modes are:
 
 - `GridMode.None`
 - `GridMode.Scale9(grid)`
+- `GridMode.Scale9Tiled(grid, repeatCenterX, repeatCenterY)`
 - `GridMode.Tile(tileGrid)`
 
 Use them like this:
 
 - `None` for a normal textured quad
 - `Scale9` for stretchable UI chrome, panels, and frames
+- `Scale9Tiled` for frames whose edges and centre should repeat instead of stretch
 - `Tile` for repeated fills anchored in local image space
 
 `Scale9` is a great fit for UI skins that need to stretch without distorting corners. `Tile` is
