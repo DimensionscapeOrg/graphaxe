@@ -151,8 +151,9 @@ Studio names properties, never numbers, and binds them once when it loads. A sub
 from its parent's, so they never collide; a field with a setter is written through it.
 
 Nothing here reflects or boxes: a frame writes each property through one virtual call, a built-in
-`Ease` is one switch, and callbacks take no arguments. A tween with no target moves nothing and
-gives its eased `progress` (or `value(from, to)`) to `onUpdate`, for code that places things itself.
+`Ease` is one switch, and callbacks take no arguments, except `onUpdate`,
+which is given the tween. A tween with no target moves nothing and gives its eased `progress` (or
+`value(from, to)`) to `onUpdate`, for code that places things itself.
 
 Other things worth knowing:
 
@@ -188,6 +189,22 @@ rowMotion.tween(row, 0.2, Ease.QUAD_OUT).animate(X, 90);
 // The row leaves the list:
 rowMotion.purge();
 ```
+
+## Timelines From A File
+
+A `MotionDocument` is a JSON file of named timelines, each of them tracks of keys for the properties of
+named things. A `TimelinePlayer` plays one of them on yours:
+
+```haxe
+var document = MotionDocument.parse(json, "menu.timeline.json");
+var arrive = new TimelinePlayer(document.get("arrive"), id -> parts.get(id)); // name to Tweenable
+arrive.onEvent = name -> if (name == "cameraSettled") startInput();
+runtime.juggler.add(arrive);
+arrive.play(); // or play("settle"), from a label
+```
+
+It also has `stop()`, `seek(seconds)`, `time`, `duration`, `timeScale`, `loop` and `onComplete`. Both are in
+`gx.motion.timeline`, and the documentation of `MotionDocument` describes the JSON.
 
 ## Scheduler Sequences
 
