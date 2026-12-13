@@ -99,21 +99,50 @@ That helps with:
 - batch compatibility
 - clearer reasoning about shader identity
 
+An effect is one GLSL function. It is given the texture's color, already sampled, and the vertex's, and
+gives back what is drawn:
+
+```haxe
+class PulseEffect extends ShaderEffect
+{
+	public function new()
+	{
+		super("mygame.PulseEffect");
+	}
+
+	public override function getFragmentSource():String
+	{
+		return "
+uniform float u_time;
+
+vec4 graphaxeEffectFragment(vec2 texCoord, vec4 vertexColor, vec4 sampledColor, float textureIndex) {
+	float glow = 0.75 + 0.25 * sin(u_time * 4.0);
+	return vec4(sampledColor.rgb * glow, sampledColor.a) * vertexColor;
+}";
+	}
+}
+
+var material = image.useShaderEffect(new PulseEffect());
+material.setUniform1("u_time", time); // also setUniform2, setUniform4, setMatrix4, setTextureInput
+```
+
+Declare the uniforms you use, and set them on the material. Both colors have their alpha multiplied in, so
+scale `rgb` freely and leave `a` alone unless the effect should fade.
+
 ## SDFMaterial
 
 `SDFMaterial` is the signed-distance-field material path for text and art that wants effects like:
 
-- basic edge rendering
-- outlines
-- glow
-- shadow
+- basic edge rendering: `setupBasic()`
+- outlines: `setupOutline(width, color, alpha)`
+- glow: `setupGlow(blur, color, alpha)`
+- shadow: `setupDropShadow(blur, offsetX, offsetY, color, alpha)`
 
 This is often a better choice than a post-process filter when the effect belongs to the glyph or
 shape itself rather than to the whole rendered subtree.
 
-One especially important detail from the current implementation: SDF batching depends on compatible
-render scale as well as compatible material state. That is worth remembering if you are mixing SDF
-content across different effective scales.
+One important detail: SDF batching depends on compatible render scale as well as compatible material
+state. That is worth remembering if you are mixing SDF content across different effective scales.
 
 ## Filters Live On Display Objects
 
@@ -131,6 +160,75 @@ Good filter cases:
 
 Filters use offscreen work. That does not mean "do not use them." It just means treat them as a
 real rendering cost, not a cosmetic freebie.
+
+These come with Graphaxe:
+
+```haxe
+title.filter = new GlowFilter(0x5DE2E7, 0.8, 2, 2);                       // color, alpha, blurX, blurY
+card.filter = new DropShadowFilter(6, Math.PI / 2, 0x000000, 0.4, 2);     // distance, angle, color, alpha, blur
+photo.filter = ColorMatrixFilter.grayscale();
+stage.filter = new BloomFilter(0.6, 0.2, 1.2, 6);                         // threshold, knee, intensity, blur
+stage.filter = new ColorGradeFilter(Texture.fromFile("grade.png"), 32);   // a strip of 32 slices of 32 x 32
+```
+
+There are also [`BlurFilter`](#blurfilter), `CompositeFilter`, and `FXAAFilter` and `SMAAFilter` for the edges
+of one object.
+
+### A Filter Of Your Own
+
+Extend `FragmentFilter`, and give it a shader and its uniforms:
+
+```haxe
+class FadeToGrey extends FragmentFilter
+{
+	private var amount = new FilterUniform("u_amount", FilterUniformType.FLOAT1, [0.0]);
+	private var uniforms:Array<FilterUniform>;
+
+	public function new()
+	{
+		super();
+		uniforms = [amount];
+	}
+
+	public function setAmount(value:Float):Void
+	{
+		amount.values[0] = value;
+		setRequiresRedraw();
+	}
+
+	public override function getUniforms():Array<FilterUniform>
+	{
+		return uniforms;
+	}
+
+	public override function getFragmentShaderSource():String
+	{
+		return "
+#ifdef GL_ES
+precision mediump float;
+#endif
+varying vec2 v_texCoord;
+varying vec4 v_color;
+uniform sampler2D u_texture;
+uniform float u_texturePma;
+uniform float u_amount;
+void main() {
+	vec4 color = texture2D(u_texture, v_texCoord);
+	color.rgb = mix(color.rgb * color.a, color.rgb, u_texturePma);
+	float grey = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+	gl_FragColor = vec4(mix(color.rgb, vec3(grey), u_amount), color.a) * v_color;
+}";
+	}
+}
+```
+
+`u_texture` is what the object drew. `u_texturePma` is 1 where its alpha is already multiplied into its colors,
+which is what a filter has to give back, so the `mix` line is the one to copy. Call `setRequiresRedraw()` when a
+uniform changes, or the old picture may stay.
+
+On Vulkan the same shader is compiled as the application is built. For that it must be returned as one string, use
+only `v_texCoord` and `v_color` as varyings, and only `float`, `vec2`, `vec4`, `mat4` and `sampler2D` uniforms.
+Without a compiled program the filter does nothing there.
 
 ### Texture Coordinates In A Filter Shader
 
@@ -181,11 +279,26 @@ job, that simpler route will usually be easier to maintain and easier to batch a
 
 ## BlurFilter
 
-`BlurFilter` is a good example of Graphaxe being honest about cost. The implementation can use a
-direct pass in simpler cases and fall back to heavier multi-pass work when the blur mode needs it.
+`blurX` and `blurY` are Graphaxe blur units, not pixels. Convert from pixels:
 
-That is a healthy design principle to keep in mind for your own features too: prefer the simplest
-path that achieves the look.
+```haxe
+var css = BlurFilter.blurForSigma(8);        // CSS blur(8px)
+var flash = BlurFilter.blurForOpenFL(8, 2);  // an OpenFL or Flash blur of 8 at quality 2
+photo.filter = new BlurFilter(css, css);
+```
+
+It blurs across and then down, with more passes the larger the blur. `FilterSettings.useMultiPass = false`
+makes the blur of `BlurFilter`, `GlowFilter` and `DropShadowFilter` one cheaper, rougher pass.
+
+## Blend Modes
+
+`blendMode` says how an object's colors go together with what is behind it. The common ones are done by the
+graphics card as it draws, and cost no more than [a batch of their own](./batching.md#what-usually-breaks-a-batch):
+`NORMAL`, `ADD`, `MULTIPLY`, `SCREEN`, `ERASE`, `MASK`, `BELOW`, `SUBTRACT`, `LIGHTEN`, `DARKEN` and `NONE`.
+
+`OVERLAY`, `HARDLIGHT`, `SOFTLIGHT`, `DIFFERENCE`, `EXCLUSION`, `INVERT`, `COLOR_DODGE` and `COLOR_BURN` have to read
+what is behind the object first. Each object with one costs extra passes, as a filter does.
+`BlendMode.requiresBackdrop(mode)` tells which kind a mode is.
 
 ## Practical Strategy
 
