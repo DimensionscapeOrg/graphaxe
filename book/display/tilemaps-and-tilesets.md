@@ -92,8 +92,20 @@ Each layer has its own presentation controls, including:
 
 That makes one tilemap root enough for background, gameplay, overlay, and decoration layers.
 
-The MegaWorld showcase scene is a strong reference here. It uses one tilemap with cloud, backdrop,
-water, ground, pickup, prop, and debug layers, then changes parallax and shader state per layer.
+Scroll the map with `scrollX` and `scrollY`; each layer moves by its own parallax.
+
+```haxe
+map.scrollX = cameraX;
+map.scrollY = cameraY;
+
+var hit = map.pickTileAtGlobal(event.globalX, event.globalY); // layer, tileX, tileY, tileId
+```
+
+`pickTileAtGlobal` finds the topmost tile under a point of the stage, or `null`. `globalToTile`,
+`localToTile`, `tileToGlobal`, `tileToLocal` and `getTileBounds` convert between places and tiles.
+
+The MegaWorld showcase scene is a strong reference here. It uses one tilemap with cloud, two
+backdrop, water, ground, pickup and prop layers, then changes parallax and shader state per layer.
 
 ## A Real Example From The Showcase
 
@@ -120,6 +132,9 @@ tileset.addAnimation(TILE_WATER_TOP_A, [TILE_WATER_TOP_A, TILE_WATER_TOP_B], 2.6
 
 That is a very "Graphaxe" workflow: tile data stays simple, while the higher-level texture system
 does the heavy lifting.
+
+To animate one cell its own way, call `setAnimationOverride(tileX, tileY, animationId, phaseOffset, speedScale)`
+on its layer.
 
 ## TileMap Views
 
