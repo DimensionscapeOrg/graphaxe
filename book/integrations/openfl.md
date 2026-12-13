@@ -21,6 +21,12 @@ into an OpenFL display object and hoping for the best.
 
 ## Construction
 
+Add Graphaxe to the OpenFL project:
+
+```xml
+<haxelib name="graphaxe" />
+```
+
 The constructor shape is intentionally small:
 
 ```haxe
@@ -32,8 +38,15 @@ var view = new gx.compat.openfl.GraphaxeView(function()
 addChild(view);
 ```
 
-You can also pass an explicit `GraphaxeConfig` when the host app needs tighter control over stage
-size or runtime defaults.
+Without a config, the stage takes the size your root has when the factory returns, or 320x480 when it is
+still empty. Pass a `GraphaxeConfig` if your root builds itself later, in `ADDED_TO_STAGE`:
+
+```haxe
+var view = new gx.compat.openfl.GraphaxeView(function()
+{
+	return new Main();
+}, new gx.GraphaxeConfig(640, 360));
+```
 
 ## Runtime Behavior
 
@@ -49,6 +62,17 @@ size or runtime defaults.
 - deactivate and mouse-leave edge cases
 
 That covers the core interaction and lifecycle seams you would expect from a serious host view.
+
+A few things differ from an app of its own:
+
+- Taking the view off the stage only pauses it. Call `view.dispose()` when you are done with it, which disposes its
+  runtime too.
+- `view.stop()` and `view.start()` pause and resume it. While it is stopped, you can drive it by hand with
+  `advanceTime(...)` and `renderNow(...)`.
+- It draws through OpenFL's OpenGL renderer, so OpenFL has to be running on that.
+- `scaleMode` and `stageAlign` have no effect. Place and scale the view itself.
+- There is no `gx.runtime.Window`, so don't use `runtime.window`. The factory runs before the runtime exists; use
+  `runtime` from `ADDED_TO_STAGE` on.
 
 ## When To Use It
 
