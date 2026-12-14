@@ -2,14 +2,13 @@
 
 Graphaxe telemetry is meant to be useful without becoming permanent code soup.
 
-That is the guiding rule for the current system:
+That is the guiding rule:
 
 - telemetry must compile out cleanly when it is not requested
 - runtime code should touch telemetry through narrow internal seams
 - profiler transport and viewer concerns should stay outside normal app logic
 
-This chapter describes how the current system works and what shape we are trying to preserve as it
-grows.
+This chapter shows how to profile an app, and how telemetry works underneath.
 
 ## Compile-Time Gating First
 
@@ -22,28 +21,8 @@ In practice that means:
 - render provenance capture only exists in telemetry builds
 - non-telemetry builds should not pay for telemetry state, record generation, or transport work
 
-This is why Graphaxe still uses explicit `#if telemetry` at important seams. That is not an
-accident. It is how we keep the non-telemetry path honest.
-
-## Why Not Hide Everything Behind Macros?
-
-Macros may become more useful later, especially for timing annotations such as `@:profile` or other
-instrumentation helpers.
-
-But today the main goal is not "telemetry should be invisible." The main goal is:
-
-- no runtime overhead when telemetry is off
-- no accidental expensive argument evaluation in non-telemetry builds
-- a clear, maintainable pattern in hot renderer code
-
-So the current architecture prefers:
-
-- `#if telemetry` around genuinely expensive capture seams
-- internal hook classes that provide real behavior in telemetry builds
-- inline no-op hook implementations in non-telemetry builds
-
-That gives us a cleaner renderer without pretending compile-time instrumentation can magically erase
-every concern.
+This is why Graphaxe uses explicit `#if telemetry` at important seams. That is not an accident. It is
+how the non-telemetry path stays honest.
 
 ## The Hook Pattern
 
@@ -54,18 +33,14 @@ The core pattern is:
 - the helper has a real implementation in telemetry builds
 - the helper becomes an inline no-op implementation otherwise
 
-Current examples include:
+Examples are:
 
 - `gx.rendering._internal.PainterTelemetryHooks`
 - `gx.rendering._internal.BatchProcessorTelemetryHooks`
 - `gx.runtime._internal.GraphaxeRuntimeTelemetryHooks`
 
-This pattern matters because it lets us:
-
-- keep telemetry logic cohesive
-- avoid polluting the public API surface
-- keep the engine code readable
-- preserve zero-cost or near-zero-cost non-telemetry builds
+It keeps telemetry logic in one place and the engine code readable, and a build without telemetry pays
+next to nothing for it.
 
 ## Public Surface vs Internal Plumbing
 
@@ -74,8 +49,16 @@ The runtime-facing public API is intentionally small:
 - `runtime.telemetry`
 - `gx.telemetry.RuntimeTelemetry`
 - `gx.telemetry.RuntimeTelemetryBinding`
+- `gx.telemetry.Profile`, for [zones](#zones) of your own
 
-That public surface is for attaching telemetry outputs.
+`runtime.telemetry` is there in telemetry builds, and is for attaching outputs:
+
+- `addNdjsonSink(writer)` gives each record to a function, as a line of JSON
+- `addNdjsonFileSink(path, append)` writes them to a file, on native targets
+- `addBroadcastChannelSink(channelName)` sends them to other tabs, on the web
+- `clearSinks()` and `flush()`
+
+Each `add` gives back a `RuntimeTelemetryBinding`, whose `close()` takes that output off again.
 
 The lower-level machinery is internal:
 
@@ -87,8 +70,7 @@ The lower-level machinery is internal:
 
 Those live under `gx.telemetry._internal`.
 
-This split is intentional. Applications should not need to know how Graphaxe routes telemetry
-internally in order to use it.
+You don't need to know how Graphaxe routes telemetry to use it.
 
 ## What Happens In A Telemetry Build
 
@@ -99,15 +81,15 @@ When Graphaxe is built with `telemetry`:
 3. the runtime telemetry router can attach one or more sinks
 4. those sinks export telemetry records for profiler tooling
 
-The current system also samples expensive draw-call provenance instead of capturing it every single
-frame, which keeps telemetry useful without crushing runtime performance.
+What went into each draw call is expensive to record, so it is sampled instead of captured every single
+frame. That keeps telemetry useful without crushing runtime performance.
 
 ## Render Telemetry Model
 
 The render telemetry path is centered around Graphaxe-owned information, not generic browser or VM
 profiling.
 
-The most important record today is the per-frame render payload, which includes:
+The most important record is the per-frame render payload, which includes:
 
 - draw calls
 - quads
@@ -118,14 +100,13 @@ The most important record today is the per-frame render payload, which includes:
 - update metrics
 - optional draw-call groups with object provenance
 
-Those draw-call groups are now represented internally with typed telemetry models rather than raw
-anonymous `Dynamic` blobs:
+The draw-call groups have types of their own:
 
 - `RenderBatchSourceTelemetry`
 - `RenderBatchGroupTelemetry`
 - `RenderFrameTelemetryPayload`
 
-That typing matters because the profiler view is not just showing counters anymore. It can inspect:
+So the profiler does more than show counters. In it you can look at:
 
 - each draw-call group
 - the textures and material involved
@@ -147,7 +128,7 @@ viewer in your browser. The app connects to the companion by itself and streams 
 - html5 apps over WebSocket, to `ws://127.0.0.1:17456/profiler`
 
 The live link is built on the `crossbyte` haxelib, which the CLI adds to profiler builds only. Graphaxe
-itself, and every build without `--profiler`, still depends on Lime alone.
+itself, and every build without `--profiler`, depends only on Lime and Emitter.
 
 For native targets the companion is compiled with hxcpp the first time you profile, which takes a minute or
 two, and cached under Graphaxe's `.graphaxe/tools/profiler/companion`. Later runs reuse it until Graphaxe's
@@ -266,6 +247,9 @@ allocations, or a GC that frees more than about 500,000 objects, keeps the first
 as truncated; the live totals then start over from that frame. The option is greyed out when the companion
 runs on the interpreter, which cannot keep up with an allocation stream.
 
+For a run with nobody at the viewer, start the app with `GRAPHAXE_PROFILER_ALLOCATIONS=1` in its environment. It then
+tracks allocations from the start.
+
 ### When something does not connect
 
 - `The Graphaxe live profiler needs the crossbyte haxelib`: run `haxelib install crossbyte`.
@@ -274,57 +258,18 @@ runs on the interpreter, which cannot keep up with an allocation stream.
 - A native app crashes at startup with `Could not find primitive lime_...`: Lime's native library is older
   than Lime's Haxe sources. Run `lime rebuild windows`.
 
-## Build Ownership
+## Where The Tools Live
 
-Profiler and telemetry tooling should be built once at the framework level and cached there.
-
-That is why the direction is:
-
-- `graphaxe rebuild tools`
-- `graphaxe setup`
-- cached profiler assets in the Graphaxe repo/tool cache
-
-and not:
-
-- rebuilding a profiler into every project output
-- copying viewer bundles into sample or user project bins by default
-
-Telemetry belongs to the framework. Projects opt into it, but they do not own the profiler tool.
-
-## Logging And Connection Lifecycle
-
-For native profiling, the server side should be explicit about lifecycle state.
-
-Even with polling or file-following, the profiler should still surface:
-
-- viewer connected
-- runtime connected
-- viewer disconnected
-- runtime disconnected
-
-Those are operational lifecycle logs for the profiler/server terminal. They are not meant to spam
-per-poll noise into telemetry output.
-
-This matters because a profiler that silently sits there is hard to trust.
-
-## Where This Will Likely Grow
-
-Natural next steps:
-
-- macro-assisted instrumentation (`@:profile` on a method) where zones by hand get repetitive
-- JavaScript stack sampling through the Chrome DevTools Protocol
-- GPU timer queries next to the CPU zones
-
-The implementation plan and the reasoning behind the current design are in
-`docs/profiler/built-in-profiler-design.md`.
+The viewer and companion are built once and cached with Graphaxe, not in your project. `graphaxe rebuild tools`
+builds them again. How they work inside is described in
+[the profiler's design](../../docs/profiler/built-in-profiler-design.md).
 
 ## Tips
 
 - Treat `telemetry` as a real build flavor, not as something to casually leave on everywhere.
 - Keep expensive telemetry capture behind explicit compile-time or helper seams.
-- Prefer the hook pattern over sprinkling profiler logic through hot engine code.
-- Keep internal telemetry types internal unless applications genuinely need them.
-- Document the architecture as it changes. Telemetry gets messy quickly if the intent is not written down.
+- Prefer the hook pattern over sprinkling profiler logic through hot code.
+- Put a zone round your own heavy work before you guess at it.
 
 For the broader metrics and capability story, also read
 [Performance And Capabilities](performance-and-capabilities.md).
