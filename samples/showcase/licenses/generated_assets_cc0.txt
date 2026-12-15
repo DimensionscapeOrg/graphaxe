@@ -1,7 +1,8 @@
 Graphaxe Showcase generated assets
 ================================
 
-Files in shell/, ui/, world/, fx/, and sound/ were generated for this sample.
+Files in shell/, ui/, world/, fx/, sound/ui/, and sound/music/ambient_loop.wav were generated for this sample.
+The other music, and the video, have notices of their own in this folder.
 
 Fleet Conduit now uses a normalized orbital-defense art set that is imported into swarm/ and baseline_raw/swarm/ by:
 
@@ -16,6 +17,6 @@ That generated art set is built from these CC0 sources:
 - the local explosion frame sequence in fx/explosion
 
 See the specific source license files in licenses/ for the imported packs and backdrop.
-All generated derivatives committed for this showcase are intended to remain under CC0 1.0.
+These generated files, and only these, are under CC0 1.0.
 
 https://creativecommons.org/publicdomain/zero/1.0/

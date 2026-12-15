@@ -2,6 +2,8 @@ package gx.utils;
 
 /**
  * Earcut polygon triangulation helper used by shape and canvas geometry builders.
+ *
+ * A port of [mapbox/earcut](https://github.com/mapbox/earcut); see THIRD-PARTY-NOTICES.md.
  */
 class Earcut
 {

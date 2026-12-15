@@ -4,6 +4,8 @@ import gx.errors.ArgumentError;
 
 /**
  * Factory for CSS-style cubic Bezier easing functions.
+ *
+ * Based on [gre/bezier-easing](https://github.com/gre/bezier-easing); see THIRD-PARTY-NOTICES.md.
  */
 class BezierEasing
 {

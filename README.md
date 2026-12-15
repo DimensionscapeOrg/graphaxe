@@ -70,21 +70,24 @@ haxelib run graphaxe build windows
 
 ## Testing
 
-The repository includes a headless unit test suite based on `utest`, in two halves:
+The repository includes a headless test suite based on `utest`, in two halves:
 
 - `haxe test-tools.hxml`: the build tools, on the Haxe interpreter.
 - `haxe test-runtime.hxml`: the runtime, compiled to JavaScript and run in headless Chrome or Edge by
   `tests/run-browser.js`. It needs Node 22 or later; set `CHROME_PATH` if the browser is not found.
 
-`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4.0, Emitter 2.0 and
-`utest`:
+`haxe test-logic.hxml` runs the part of the runtime tests that needs no browser (events, geometry, motion, math), on
+Neko, in a second.
+
+`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4.0 (from Lime's git
+`develop` branch until it is on haxelib), Emitter 2.0 and `utest`:
 
 ```bash
 haxelib --always install emitter
 haxelib --always install utest
 ```
 
-GitHub Actions runs both halves and the profiler tests in [.github/workflows/unit-tests.yml](./.github/workflows/unit-tests.yml) on every push and pull request.
+GitHub Actions runs these and the profiler tests in [.github/workflows/unit-tests.yml](./.github/workflows/unit-tests.yml) on every push and pull request.
 
 For broader smoke coverage of the docs toolchain and sample builds, run:
 
@@ -96,8 +99,6 @@ The smoke workflow lives in [.github/workflows/smoke-tests.yml](./.github/workfl
 
 How the tests of textures, batching and drawing work, native runs with a real graphics driver, comparing two checkouts and
 mutation testing are described in [docs/testing/graphics-tests.md](./docs/testing/graphics-tests.md).
-
-The public API backlog for follow-up test coverage lives in [docs/testing/public-api-test-todo.md](./docs/testing/public-api-test-todo.md).
 
 ## Quick Start
 
@@ -227,7 +228,7 @@ The repo also includes curated sample projects under [samples](./samples/README.
 - [samples/canvas-fills](./samples/canvas-fills/README.md)
   Canvas gradients and rounded rectangles, to compare how each canvas backend draws them.
 - [samples/showcase](./samples/showcase/README.md)
-  Flagship feature tour using curated CC0 art and audio.
+  Flagship feature tour. Its art and audio come with licences of their own, in `licenses/`.
 
 ## Book
 
@@ -468,4 +469,5 @@ These are tool outputs, not hand-edited source files.
 
 ## License
 
-Graphaxe is licensed under the Mozilla Public License 2.0. See [LICENSE](./LICENSE).
+Graphaxe is licensed under the Mozilla Public License 2.0. See [LICENSE](./LICENSE). Some parts come from Starling, OpenFL
+and others, under licences of their own: see [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).

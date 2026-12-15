@@ -1,10 +1,11 @@
 // =================================================================================================
 //
-//	Graphaxe Framework
+//	Starling Framework
 //	Copyright Gamua GmbH. All Rights Reserved.
 //
 //	This program is free software. You can redistribute and/or modify it
-//	in accordance with the terms of the accompanying license agreement.
+//	in accordance with the terms of the accompanying license agreement,
+//	which is in THIRD-PARTY-NOTICES.md.
 //
 // =================================================================================================
 
@@ -28,7 +29,7 @@ import gx.textures.TextureOptions;
  *  by a single pixel, which is lost when letters are turned or smoothed, as along a curve.</p>
  *
  *  <p>You can download a zip-file containing the bitmap font (with both XML and PNG files)
- *  <a href="http://gamua.com/media/graphaxe/misc/bitmapfont-mini.zip">here</a>.</p>
+ *  <a href="http://gamua.com/media/starling/misc/bitmapfont-mini.zip">here</a>.</p>
  */
 class MiniBitmapFont
 {

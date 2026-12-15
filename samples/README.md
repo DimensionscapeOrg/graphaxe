@@ -33,5 +33,6 @@ haxe -cp src --run gx.tools.Run build --cwd samples/showcase windows
 
 ## Notes
 
-- `showcase` includes curated CC0 art and audio from Kenney. The source license texts are kept in that sample folder.
+- `showcase` has art from Kenney and beren77 (CC0), music by Trevor Lentz (CC BY-SA 3.0) and ElectronicFreaker (CC0), and the
+  Sintel trailer of the Blender Foundation (CC BY 3.0). Their licences are in its `licenses` folder.
 - Sample build output is intentionally ignored; the sample folders are meant to stay source-first.
