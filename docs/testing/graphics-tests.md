@@ -5,6 +5,10 @@ library sees: the same pixels, no two pictures on one place, handles that stay v
 number, and memory that is given back. Where something lies on a page isn't pinned, with one exception:
 `DynamicTextureAtlasTest` has a test that equal squares land in rows, because a minimap was built on that.
 
+How the parts under test work is in [Geometry Uploads](../geometry-uploads.md),
+[Regional Texture Uploads](../regional-texture-uploads.md), [Glyph Pages](../glyph-pages.md) and
+[Text Updates](../text-updates.md).
+
 ## Running them
 
 | What | Command |

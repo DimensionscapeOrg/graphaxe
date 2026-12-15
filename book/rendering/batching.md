@@ -8,29 +8,8 @@ because they happen to be next to each other in the tree. It batches compatible 
 That is why batching work is usually about textures, materials, filters, and scene structure, not
 just object count.
 
-## Regional geometry uploads
-
-`GeometryStream` is a backend-neutral shadow of final baked float data. `update(source, count)`
-compares it bit for bit with what the slot last held and tells what differs as up to 16 ranges
-(`ranges`, `rangeStart`, `rangeEnd`), so two sprites moving at either end of a batch don't send what
-lies between them. Changes with less than 2 KB between them are one range. It does not assume mesh
-identity or source revisions. `invalidate()` forces the next active range to upload.
-Callers must upload a new storage allocation in full and consume the ranges before the next update.
-It handles shrink/regrowth and reordered/replaced sources without stale destinations.
-
-OpenGL uses bounded persistent submission slots for ordinary merged 2D batches, not a text-only
-or standalone-only shortcut. Unchanged slots skip uploads; local edits use byte-offset subuploads
-directly from native typed-array memory. Fully changed slots orphan their GPU storage before writing,
-while partial writes preserve the untouched bytes. Standalone mesh batches use the same primitive.
-Transforms, alpha, custom vertex attributes and reordered source objects are already baked into the
-compared stream. Texture selectors are compared the same way, in streams of their own. Canonical
-indices are shared by every quad and by meshes of many quads; one mesh in another order has the
-whole batch upload its indices each frame.
-
-At most 64 shared slots retain shadows, of any size a batch can have, and all together no more than
-16 MiB each of CPU shadow and GPU storage. Larger/later submissions keep the original streaming path.
-This is bounded transport reuse, not asset residency policy or GXE's adaptive manager. Upload-byte
-metrics report actual transfers of vertices and selectors. Vulkan transport is unchanged.
+Graphaxe compares each batch with what it sent last time and, on OpenGL and WebGL, uploads only the parts that
+changed. There is nothing to set. [Geometry Uploads](../../docs/geometry-uploads.md) says how.
 
 ## What Usually Breaks A Batch
 
@@ -109,21 +88,9 @@ is still rejected. Shader/sampler/blend compatibility and the limit of 65,535 ve
 `false` means no state or geometry was changed. Retain the existing `addMeshAt` path for grids,
 arbitrary transforms, custom attributes or material copy hooks.
 
-The descriptor and texture are borrowed during append; batch/packet bindings clone material state
-as needed and do not transfer texture ownership. Co-resident views remain merged; different texture
-payloads retain their packet order. Clear, prefix trim, reappend and mixed mesh/quad appends share
-the same reusable buffers. This saves CPU emission work, not GPU draws or backing/upload policy.
-
-### Retaining baked quad ranges
-
-`canAddQuadRange(sourceBatch, firstQuad, count)` validates an append without mutation;
-`addQuadRange(sourceBatch, firstQuad, count, dx, dy)` copies existing baked standard quads,
-translating positions only and preserving UVs, RGBA and ordered packet bindings. Canonical indices
-are rebased to their new destination. Both source and destination enforce normal material/sampler/
-blend compatibility and capacity; materials must opt into direct standard writing. Self-copy,
-invalid ranges and incompatible batches return `false` before mutation. Source textures remain
-borrowed. This is useful for localized text updates and generated UI geometry, not arbitrary mesh
-copy hooks or a guarantee that retained CPU vertices remain resident on the GPU.
+This saves work on the processor, not draws. `addQuadRange(sourceBatch, firstQuad, count, dx, dy)` copies quads that
+another batch has already, moved by `dx` and `dy`, and returns `false` too where they don't fit.
+[Geometry Uploads](../../docs/geometry-uploads.md#quads-written-into-a-meshbatch) has the details of both.
 
 ## Flattening
 
@@ -275,14 +242,8 @@ see [font ownership and setup](../text/fonts-and-glyphs.md).
 and UVs stable while replacing a same-sized packed bitmap. Retained entries cannot be evicted,
 their pages are skipped by compaction, and destructive clearing/disposal requires releasing
 leases first. This is useful for other live bitmap producers as well as fonts.
-`updateBitmapDataRegion(id, bitmap, rect)` accepts an integer, entry-local native-pixel dirty
-rectangle. Interior changes replace only that region; boundary changes refresh the entry's
-extrusion. OpenGL and Vulkan can refresh compatible raw, unmipmapped CPU-backed layers without
-rebuilding their array family. Source journals are non-consuming; each GPU consumer keeps its own
-revision cursor. A member that is new or replaced is sent whole, by itself; other storage and missing history retain the full
-path. Vulkan packs dirty regions into fence-lived staging storage and scopes barriers/copies to
-each affected layer, preserving neighboring pixels and bindings. Initial residency still uploads
-the complete resource; regional writes reduce update bytes, not draw calls or packing-policy cost.
+`updateBitmapDataRegion(id, bitmap, rect)` replaces only a rectangle of it, in whole native pixels from the entry's own
+corner, and [sends little more than that](../../docs/regional-texture-uploads.md) to the graphics card.
 
 A small opaque white patch in an existing managed sprite page can supply tinted solid UI fills.
 Images and textured geometry then share the sprite page rather than alternating textured and
