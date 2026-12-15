@@ -340,10 +340,10 @@ The generated output includes:
 - `Bundles`
 - `AssetCatalogGenerated`
 
-`Bundles.all` is always there and holds everything in the catalog.
-
 That means the catalog is not just a tree of asset ids. It is also where you describe preload
 groups and higher-level decoded content.
+
+`Bundles.all` is always generated and holds everything in the catalog.
 
 Manifest-backed roots also appear in `Assets`, but as one root handle instead of thousands of leaf
 handles.
