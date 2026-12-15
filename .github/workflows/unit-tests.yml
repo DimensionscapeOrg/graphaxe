@@ -44,5 +44,8 @@ jobs:
       - name: Run build tool unit tests
         run: haxe test-tools.hxml
 
+      - name: Run the runtime tests that need no browser
+        run: haxe test-logic.hxml
+
       - name: Run runtime unit tests
         run: haxe test-runtime.hxml

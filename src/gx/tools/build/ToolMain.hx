@@ -42,7 +42,6 @@ import gx.tools.internal.CliSetup;
 @:dox(hide)
 class ToolMain
 {
-	private static inline final GRAPHAXE_VERSION:String = "1.0.0-rc.1";
 	private static inline final ASSET_PREP_LOCK_TIMEOUT_SECONDS:Float = 120.0;
 	private static inline final ASSET_PREP_LOCK_POLL_SECONDS:Float = 0.1;
 	private static inline final ASSET_PREP_LOCK_REFRESH_SECONDS:Float = 10.0;
@@ -1166,7 +1165,7 @@ class ToolMain
 		Sys.println(" | |_| | | | (_| | |_) | | | | (_| |>  <  __/");
 		Sys.println("  \\____|_|  \\__,_| .__/|_| |_|\\__,_/_/\\_\\___|");
 		Sys.println("                 |_|                         ");
-		Sys.println("  Framework v" + GRAPHAXE_VERSION);
+		Sys.println("  Framework v" + graphaxeVersion());
 		Sys.println("");
 	}
 
@@ -1182,11 +1181,18 @@ class ToolMain
 		return limeCommandAvailable ? ProcessTools.run("lime", args, cwd) : ProcessTools.run("haxelib", ["run", "lime"].concat(args), cwd);
 	}
 
+	/** What haxelib.json says, so a release changes it in one place. */
+	private static function graphaxeVersion():String
+	{
+		var meta:{version:String} = haxe.Json.parse(File.getContent(PathTools.join(ToolEnvironment.getGraphaxeRoot(), "haxelib.json")));
+		return meta.version;
+	}
+
 	private static function printGraphaxeVersion():Void
 	{
 		var lime = tryCaptureVersion("lime", ["-version"]);
 		if (lime == null) lime = tryCaptureVersion("haxelib", ["run", "lime", "-version"]);
-		Sys.println("Graphaxe " + GRAPHAXE_VERSION + (lime != null ? " (Lime " + lime + ")" : ""));
+		Sys.println("Graphaxe " + graphaxeVersion() + (lime != null ? " (Lime " + lime + ")" : ""));
 	}
 
 	private static function printLimeCompatibleVersion():Void

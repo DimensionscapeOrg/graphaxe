@@ -4,71 +4,23 @@
 # .gitignore rules apply: a leading or inner "/" anchors a pattern to the repository root, otherwise it matches at
 # any depth; a trailing "/" matches folders only.
 
-# Dev/editor/release automation
+# Repository files
 /.github/
-/.vscode/
+/.gitattributes
+/.gitignore
+/.haxelibignore
 
-# Local build state and scratch files
-.graphaxe/
-.graphaxe-project.xml
-.graphaxe_tmp_ProbeProgramPath.hx
-filter-debug.log
-project.video-temp.xml
-tmp_check.hx
-
-# Repo-only sample project surface and tests (samples/ ships with its own project files)
-/Assets/
-/demo/
-/examples/
+# Tests, and how they are run
 /tests/
-/Graphaxe.hx
-/project.xml
-/test.hxml
-/test-profiler.hxml
+/test*.hxml
+/hxmutate*.json
+/docs/testing/
 
-# Generated/native build output
-lib/
-obj/
+# The showcase is 18 MB of pictures, sound and video. The smaller samples are in the package.
+/samples/showcase/
 
-# Repo-only docs, editor integration and maintainer scripts
+# What maintainers use
 /tools/vscode-extension/
-/tools/build-docs.hxml
-/tools/build-docs.n
-/tools/BuildDocs.hx
-/tools/rebuild-docs.ps1
-/tools/package-haxelib.hxml
-/tools/PackageHaxelib.hx
-/tools/profiler-link-smoke.hxml
-/tools/ProfilerLinkSmoke.hx
-/tools/profile-zone-bench.hxml
-/tools/ProfileZoneBench.hx
-/tools/event-bench.hxml
-/tools/event-bench-js.hxml
-/tools/EventEmitterBench.hx
-/tools/run-smoke-tests.ps1
-/tools/generate-public-api-test-todo.ps1
-
-# Keep the asset/font pipeline tools, but trim non-essential vendor docs/samples
-/tools/texture-tools/compressonator/bin/documents/
-/tools/texture-tools/compressonator/bin/images/
-
-# Keep the default icon used by ProjectResolver, but not the extra branding exports
-/templates/ico/graphaxe-icon-*.png
-
-# Generated API docs, doc archives, and maintainer-only fix notes
-/docs/api/
-/docs/api.zip
-/docs/fixes/
-/graphaxe-docs.zip
-
-# Native build output and local run artifacts
-/out-cpp/
-/results/
-.tmp/
-
-# Root-level scratch: showcase screenshots, logs, and one-off probes
-/showcase-vulkan-*.png
-/tmp-*.png
-/tmp-*.txt
-/tmp_*.hx
-*.log
+/tools/*.hxml
+/tools/*.hx
+/tools/*.ps1

@@ -1,6 +1,5 @@
 bin/
 graphaxe-build/
-.graphaxe-project.xml
 project.xml
 .graphaxe/cache/
 .graphaxe/locks/

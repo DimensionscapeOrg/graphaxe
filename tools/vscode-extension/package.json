@@ -7,13 +7,13 @@
   "license": "Apache-2.0",
   "pricing": "Free",
   "icon": "icon.png",
-  "homepage": "https://github.com/graphaxe/graphaxe/tree/main/tools/vscode-extension",
+  "homepage": "https://github.com/DimensionscapeOrg/graphaxe/tree/main/tools/vscode-extension",
   "bugs": {
-    "url": "https://github.com/graphaxe/graphaxe/issues"
+    "url": "https://github.com/DimensionscapeOrg/graphaxe/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/graphaxe/gx.git"
+    "url": "https://github.com/DimensionscapeOrg/graphaxe.git"
   },
   "galleryBanner": {
     "color": "#08131d",

@@ -82,5 +82,5 @@ telemetry, and profiler orchestration actually live.
 
 ## Support
 
-- Issues: <https://github.com/graphaxe/graphaxe/issues>
-- Source: <https://github.com/graphaxe/graphaxe>
+- Issues: <https://github.com/DimensionscapeOrg/graphaxe/issues>
+- Source: <https://github.com/DimensionscapeOrg/graphaxe>

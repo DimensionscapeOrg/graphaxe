@@ -17,7 +17,7 @@
       "\t\t.identity(\"${2:my-app}\", \"${3:My App}\")",
       "\t\t.source(\"${4:src}\")",
       "\t\t.assets([",
-      "\t\t\tAssetRule.texture(\"${5:Assets/textures}\", AssetTextureMode.PACKED)",
+      "\t\t\tAssetRule.texture(\"${5:assets/textures}\", AssetTextureMode.PACKED)",
       "\t\t])",
       "\t\t.library(LibrarySpec.haxelib(\"graphaxe\"))",
       "\t\t.done();",

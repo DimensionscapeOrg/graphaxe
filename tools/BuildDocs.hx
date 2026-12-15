@@ -108,7 +108,7 @@ class BuildDocs {
 		var pendingError:Dynamic = null;
 		Sys.setCwd(doxInstall.root);
 
-		var website = "https://github.com/graphaxe/graphaxe";
+		var website = "https://github.com/DimensionscapeOrg/graphaxe";
 		var args = [
 			doxInstall.runPath,
 			"-i", xmlPath,

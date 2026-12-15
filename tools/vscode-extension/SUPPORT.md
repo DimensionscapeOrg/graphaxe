@@ -2,8 +2,8 @@
 
 ## Getting Help
 
-- Bug reports: <https://github.com/graphaxe/graphaxe/issues>
-- Source code: <https://github.com/graphaxe/graphaxe>
+- Bug reports: <https://github.com/DimensionscapeOrg/graphaxe/issues>
+- Source code: <https://github.com/DimensionscapeOrg/graphaxe>
 
 ## Before Filing an Issue
 

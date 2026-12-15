@@ -1,12 +1,13 @@
 {
   "name": "graphaxe",
-  "url": "https://github.com/graphaxe/graphaxe",
+  "url": "https://github.com/DimensionscapeOrg/graphaxe",
   "license": "MPL-2.0",
   "tags": ["graphaxe", "haxe", "lime", "openfl", "rendering", "ui", "text", "assets"],
   "description": "Graphaxe is a standalone Haxe framework for rendering, UI, text, and typed assets on top of Lime, with optional OpenFL embedding compatibility.",
   "version": "1.0.0-rc.1",
   "main": "gx.tools.Run",
   "classPath": "src",
+  "contributors": ["Dimensionscape"],
   "releasenote": "Graphaxe 1.0.0 release candidate 1: unified runtime, text/UI stack, typed asset pipeline, and Graphaxe CLI/workspace tooling.",
   "dependencies": {
     "lime": "8.4.0",
