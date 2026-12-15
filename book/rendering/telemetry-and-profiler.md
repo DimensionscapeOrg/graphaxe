@@ -261,8 +261,7 @@ tracks allocations from the start.
 ## Where The Tools Live
 
 The viewer and companion are built once and cached with Graphaxe, not in your project. `graphaxe rebuild tools`
-builds them again. How they work inside is described in
-[the profiler's design](../../docs/profiler/built-in-profiler-design.md).
+builds them again.
 
 ## Tips
 

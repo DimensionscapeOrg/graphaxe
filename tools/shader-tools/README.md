@@ -1,64 +1,20 @@
-# Shader Tools Workspace
+# Shader Tools
 
-This directory is the Graphaxe workspace for optional GLSL-to-SPIR-V compiler tools used by the Vulkan shader pipeline.
+A Vulkan build compiles the GLSL of your shader effects and filters to SPIR-V with
+[glslang](https://github.com/KhronosGroup/glslang). It is not part of this repository; `graphaxe setup vulkan` (or
+`graphaxe provision-shader-tools`) downloads it to `glslang/bin/`. Apps don't need it to run: they ship the compiled
+shaders.
 
-The important boundary is:
+A build looks for a compiler in this order:
 
-- Graphaxe owns shader authoring rules, build orchestration, artifact metadata, and runtime loading.
-- External tools do the actual GLSL-to-SPIR-V compilation.
+1. `GRAPHAXE_SHADER_COMPILER`, `GRAPHAXE_GLSLANG_VALIDATOR` or `GRAPHAXE_GLSLC`, as environment variables or defines
+2. `glslang/bin/glslangValidator` and `shaderc/bin/glslc` in this folder
+3. the Vulkan SDK
+4. `glslangValidator` or `glslc` on the `PATH`
+5. the copy that comes with RenderDoc
 
-Graphaxe should not require shader compiler tools at runtime. Games should ship with generated or precompiled Vulkan shader artifacts.
+The download is glslang's `main-tot` release, its newest build, so two downloads can differ. Use the variables above to
+build with a version of your choice.
 
-## Intended Workflow
-
-The normal developer path should stay single-source:
-
-1. Run `haxelib run graphaxe setup vulkan` once for the checkout.
-2. Write a `ShaderEffect` in GLSL.
-3. Build for GL, WebGL, or Vulkan from the same source code.
-4. Let Graphaxe generate Vulkan SPIR-V artifacts at build time when needed.
-
-Advanced users can bypass the generated path and provide precompiled Vulkan artifacts explicitly through:
-
-- `@:graphaxeVulkanFragment(...)`
-- `@:graphaxeVulkanVertex(...)`
-- `ShaderEffect.getVulkanShaderArtifact()`
-- `VulkanShaderRegistry`
-
-## Discovery Order
-
-The Vulkan shader macro currently searches for compilers in this order:
-
-1. Explicit paths through `GRAPHAXE_SHADER_COMPILER`, `GRAPHAXE_GLSLANG_VALIDATOR`, `GRAPHAXE_GLSLC`, or matching Haxe defines.
-2. Vendored/provisioned paths under this workspace.
-3. Vulkan SDK tools.
-4. System `glslangValidator` or `glslc`.
-5. RenderDoc's bundled `glslangValidator` as a local-development fallback.
-
-Expected future provisioned paths:
-
-- `tools/shader-tools/glslang/bin/glslangValidator(.exe)`
-- `tools/shader-tools/shaderc/bin/glslc(.exe)`
-
-## Provisioning
-
-The recommended command is:
-
-```text
-haxelib run graphaxe setup vulkan
-```
-
-There is also a lower-level alias:
-
-```text
-haxelib run graphaxe provision-shader-tools
-```
-
-The provisioner downloads the current host's supported prebuilt Khronos glslang release archive,
-extracts `glslangValidator` into the vendored `bin` directory, and writes a small
-`graphaxe-tool.json` stamp.
-
-The current source is Khronos glslang's `main-tot` binary release because tagged Khronos glslang
-releases do not currently publish command-line binary assets. Before Graphaxe treats this as a
-stable release dependency, we should pin or mirror a known package and include redistributed license
-notices deliberately.
+You can also give compiled shaders yourself, with `@:graphaxeVulkanFragment(...)` and `@:graphaxeVulkanVertex(...)`,
+`ShaderEffect.getVulkanShaderArtifact()` or `VulkanShaderRegistry`.

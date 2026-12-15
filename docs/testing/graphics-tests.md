@@ -14,6 +14,7 @@ How the parts under test work is in [Geometry Uploads](../geometry-uploads.md),
 | What | Command |
 | --- | --- |
 | All tests | `haxe test.hxml` |
+| What needs neither a browser nor a graphics card, in a second | `haxe test-logic.hxml` |
 | Only some of the runtime tests | `haxe test-runtime.hxml -D UTEST_PATTERN=TileMap` |
 | Faults that are known and not mended yet; it fails while there are any | `haxe test-faults.hxml` |
 | With the PC's own OpenGL driver, as a program | `haxelib run lime test tests/native/graphics hl`, or `windows` for C++ |
@@ -67,7 +68,9 @@ to `tests/cases`. There are none now. One that shows only with Vulkan is run wit
 A change no test notices is one a mistake could make too. `hxmutate.json` has it set up for the runtime tests, and
 `tests/mutation/prepare.js` writes the build it needs before each run.
 
-- One file at a time: 10 to 20 changes a minute with 4 workers on a busy PC. `--shard 1/12` takes every twelfth.
+- For events, geometry, motion, math and utilities, use `--config hxmutate-logic.json`. It runs `test-logic.hxml` on Neko
+  and tries several hundred changes a minute.
+- One file at a time otherwise: 10 to 20 changes a minute with 4 workers on a busy PC. `--shard 1/12` takes every twelfth.
 - `--incremental` keeps the results that still hold. `--only ID` tries one change again.
 - Never run it twice at once in one folder, `--list` included: the runs overwrite each other's build and then seem to notice
   nothing.

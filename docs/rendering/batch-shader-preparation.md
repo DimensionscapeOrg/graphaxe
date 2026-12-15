@@ -38,8 +38,6 @@ Built-in SDF/MSDF multi-sampler draws also reuse compatible capacity buckets
 internally, while preserving their effect and source-sampling contracts. This does
 not add SDF descriptions to `BatchShaderVariant`. SDF/filter preparation uses the
 separate optional [UI shader capability](ui-shader-preparation.md).
-See [UI shader reuse validation](ui-shader-reuse-validation-2026-11-03.md) for the
-separate lazy-path changes and pixel controls.
 
 Rich texture-pressure observations carry `TextureBatchCapabilities.standardBatchShaders`.
 The batcher sets this only for the exact standard `Material` path; SDF/custom paths

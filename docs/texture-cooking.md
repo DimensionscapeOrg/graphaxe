@@ -78,8 +78,8 @@ metadata-only discovery, selected-level reads, caller-owned row buffers, and nat
 legacy backends, streaming level changes, eviction/reload, cancellation, and failed-load retry.
 Queue tests cover shared budgets/reservations, one-row minimums, errors, generation changes and
 resource retirement. A virtual 1 MiB RGBA source is read with a 4 KiB strip cap, with no complete
-payload buffer in the source or completed texture. This is a transport-bound check, not a process
-heap benchmark.
+payload buffer in the source or completed texture. It checks what is asked of
+the source, not the size of the heap.
 
 With `GRAPHAXE_KTX` pointing to a native Khronos executable, the build suite additionally executes
 the actual cook, compares every RGBA fixture byte (including transparent RGB), verifies cache reuse
@@ -90,24 +90,21 @@ Interoperability was exercised with KTX-Software 4.4.2 on Linux/WSL. The native 
 ordinary build tests also run on Windows; browser runtime tests exercise the byte-source fallback.
 This is not native Windows encoder certification.
 
-The `TextureStripUploadGpuOracle` native GL suite is run through the existing compile-flagged
-application bridge. It compares actual strip-loaded pixels against an eager reference, verifies
+The `TextureStripUploadGpuOracle` needs a native GL context. It compares actual strip-loaded pixels against an eager reference, verifies
 partial-sampling/scope guards, checks the GPU allocation ledger, and exercises native file-backed
 streaming, manual and automatic runtime pumping, cancellation, retained-scene invalidation, and
 generation-driven reload. Generation invalidation is not certification of physical driver loss.
 
 `TextureBlockUploadGpuOracle` additionally exercises real native BC7 UNORM/sRGB uploads, known-color
 mode-six blocks, odd edge dimensions, caller-buffer offsets, partial cancellation, exact compressed
-GPU byte accounting, file-backed bounded reads, and generation-driven reload. The current native
-run passed 5,447 checks; the existing RGBA oracle passed 547. The supplied encoder-produced ASTC
-fixture was explicitly skipped because this GPU does not support ASTC. ASTC parsing, all LDR block
-layouts, shared block-row budgets and metadata are covered by ordinary tests, not claimed as ASTC
-GPU-render certification. Set `GX_TEST_ASTC_KTX2` for the native oracle on a supporting GPU.
+GPU byte accounting, file-backed bounded reads, and generation-driven reload. ASTC parsing, all LDR
+block layouts, shared block-row budgets and metadata are covered by ordinary tests. Drawing ASTC needs
+a GPU that supports it: set `GX_TEST_ASTC_KTX2` to a file to include it there.
 
 Browser runtime checks additionally initialize actual WebGL 1/2 contexts: WebGL 1 rejects bounded
 compressed allocation, while WebGL 2 BC7 uploads match an eager GPU-rendered reference. The browser
 suite reports missing contexts/extensions explicitly instead of claiming GPU coverage on them.
-The verified browser run exercised BC7 (not ASTC); descriptor/queue tests also run without a GPU.
+Descriptor/queue tests also run without a GPU.
 
 GXE's compressed admission uses the same optional array-preparation transport with frozen CPU
 block payloads, format/mip/alpha compatibility, exact block-byte budgets, cancellation and atomic
@@ -150,34 +147,15 @@ One row read and its matching upload stay together. Omit the deadline for explic
 non-finite supplied values are rejected. Custom `ITextureArrayPreparationContext` implementations
 need the additional optional argument. GXE supplies its existing whole-pass deadline for paced
 array promotion/migration, without increasing CPU/upload/memory budgets, and omits it for immediate
-promotion. The native deadline oracle verifies raw/BC7 expired/resumed allocation/upload accounting;
-runtime tests cover held-reader cancellation and resume without reopening. GXE's real-asset report
-records the focused peak reduction and remaining outliers; this is not a hard frame-time guarantee.
+promotion. This is not a hard frame-time guarantee.
 
 The source-backed WebGL 2 test forces two distinct array layers and verifies exact pixels and zero
 standalone replica GPU bytes. Its byte provider is a test fixture, not native file-RAM evidence.
 The native GXE oracle uses actual files, GPU-only streams, bounded reloads, cancellation, context
-recovery and compaction; see the engine's workload validation review for measured results.
+recovery and compaction.
 
-## Remaining work
+## Not supported
 
-1. The [opt-in native PNG row path](png-row-streaming.md) now has memory-accounted batching
-   reload recipes, paced admission and an optional bounded native worker executor for PNG reads/decode.
-   GXE's real-frame comparison shows lower owner work but longer completion under its one-worker
-   configuration. Opening/header probes remain synchronous. Broader workload/device/cold-IO
-   measurements and default selection remain open; preserve the [bounded-RAM invariants](texture-streaming-design.md).
-2. Optional compatible GPU-copy acceleration for reloadable compressed backings, if measurements
-   justify it. Bounded source reload is implemented; GPU-copy-only sources without a reload recipe
-   remain excluded. Do not fabricate CPU levels, perform full readbacks, or decompress for admission.
-3. Extend the single-device PNG/cooked/compressed baseline recorded in GXE's
-   `docs/texture-workload-benchmark-2026-10-15.md`: 109 project images, 280 warm-cache
-   native trials, encoded size, CPU submission, bounded staging/reads, retained
-   payloads, submitted bytes, GPU ledger and draws. Cooked loading reduced CPU work
-   here; compressed packaging was not always smaller than PNG. Cross-device results,
-   GPU timing/bandwidth, native peak memory and maintenance-overrun attribution
-   remain open. No unconditional performance or hitch-free claim.
-4. Authored raw GPU mip-chain integration and lossless per-level supercompression through a supported
-   codec boundary. Basis and Zstd require explicit dependencies, working-set accounting, and target
-   validation; they are not accepted by changing an extension or routing through PNG decode.
-
-The existing mixed-2D shader forecast issue remains separate. Vulkan remains last.
+- Basis and Zstd supercompression.
+- Raw mip chains that were authored by hand, uploaded as they are.
+- Making levels that a file doesn't have, reading textures back, or decompressing them, to fit a texture array.

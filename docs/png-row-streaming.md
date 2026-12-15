@@ -130,7 +130,7 @@ batching; without one, the GPU-only result cannot be promoted by this source-bas
 Without an executor, decoding and reads remain **synchronous on queue advancement**. Byte-bounded
 uploads do not bound decoder time, file latency or driver time. Neither path claims hitch-free loading.
 
-### Native worker execution (2026-10-17)
+### Native worker execution
 
 `TextureUploadQueue` accepts an optional final `pngExecutor:ITextureWorkExecutor`, followed by
 `workerStripBytes` (64 KiB default). One explicitly owned executor can serve several queues and
@@ -192,50 +192,27 @@ application callbacks remain on the owner. Worker mailbox locks never cover deco
 reservations are synchronized so worker cleanup cannot race aggregate admission. Cancellation
 and queue disposal never close a source being read or release its allowance prematurely.
 
-Validation added native worker tests for RGB/RGBA/filter/chunk parity, changing partial requests,
+The native worker tests cover RGB/RGBA/filter/chunk parity, changing partial requests,
 single-strip prefetch, bounded executor admission, concurrent reservations, queued cancellation,
 blocked-read cancellation, shutdown, corrupt final data, changed layout, late input, shared-budget
 reloads and array yields. Queue tests cover render-thread callbacks/GPU operations, generation
-loss during blocked IO, 36-request bursts and visible synchronous selection. The current native
-suite passed **267,000 checks** on Neko and C++ at this milestone; browser and tool regressions also passed.
+loss during blocked IO, 36-request bursts and visible synchronous selection.
 
-## Validation (2026-10-15)
+## Tests
 
-- `haxe test-png-streaming.hxml`: native Neko codec/queue tests, plus all existing cooked queue
-  tests. Filters, RGB/RGBA, alpha, 1-byte/17-byte/8-KiB IDAT splits, tiny/wide rows, a 32×8192
-  image, exact bytes, invalid ranges, CRC/Adler/truncation/expansion/trailing data, metadata caps,
-  unsupported features, shared decoder/upload admission, cancellation, late delivery, atomic
-  failure, eviction and context recovery, plus row recipes, shared budgets, metadata reentrancy,
-  async late delivery, changed layout and a deadline yield that keeps one reader and row position.
-  A 36-request burst under a one-decoder cap, default/custom startup quotas, bounded header reads,
-  shared-queue waiting, queued cancellation, startup cancellation without spurious errors,
-  deferred capability fallback and generation loss with waiting jobs are covered too.
-  **254,146 checks** pass on both Neko and C++.
-- `haxe test-runtime.hxml`: existing browser regression suite plus explicit PNG capability-miss
-  tests; this is **not browser PNG row decoding**.
-- Existing native `strip_upload` and `streamed_textures` GPU regression scenarios also pass.
-- `PngRowUploadGpuOracle`: called through the compile-flagged instance bridge (`png_rows`) at
-  a safe boundary. Generated RGB/RGBA fixtures and a game's own art: 32×32 shield impact,
-  256×256 crosshair, 102×102 armor icon and 1024×1024 stars. **2,254,344 checks**, exact rendered
-  eager/row pixels before and after GL generation loss, no retained decoded pixels, one-row
-  upload budget and clean GL state. Optional `GX_PNG_QA_PATHS` supplies semicolon-separated files.
-- The 1024×1024 background reserved **155,663 decoder bytes** plus a **4,096-byte upload row**,
-  versus its 4 MiB full decoded RGBA size. This is allocation-contract evidence, not native
-  peak-memory instrumentation or a decode-speed benchmark.
+- `haxe test-png-streaming.hxml` runs the codec and queue tests on Neko: filters, RGB and RGBA, alpha, split IDAT
+  chunks, tiny and wide rows, invalid ranges, checksums, truncated and trailing data, unsupported features, shared
+  budgets, cancellation, eviction, context recovery and reloads.
+- `haxe test-runtime.hxml` checks that a browser, which can't decode by rows, says so and loads the whole image.
+- `PngRowUploadGpuOracle` compares a picture loaded by rows with the same one loaded whole, pixel for pixel, before
+  and after the context is lost. It needs a native graphics driver. `GX_PNG_QA_PATHS` names more files to compare,
+  separated by semicolons.
 
-Native GPU QA used the existing isolated application and matching private Lime source/NDLL pair
-at `4929cc68`, as in the texture workload review. No installed or upstream Lime files were changed.
+A 1024x1024 picture reserves about 152 KiB for decoding and a 4 KiB row for uploading, where the whole decoded image
+is 4 MiB.
 
-## Next
+## Limits
 
-Memory-accounted reloads, paced admission and optional background decode are implemented. GXE's
-`PngRowFrameProfile` records real loading frames separately from correctness oracles. Its 37-image
-warm-cache comparison reduced owner queue p95 time from about 1.3 ms to 0.06–0.07 ms, but increased
-total completion from about 59–61 ms to 103 ms with one worker/64 KiB strips. See GXE's workload
-validation report for the full scope and tradeoffs. Opening/header latency, broader devices,
-cold IO, driver/GPU timing and default policy selection remain open. The 2026-10-18 worker/strip
-tuning follow-up in GXE compares 1/2/4 workers and 64/128/256 KiB strips, with warm files and
-explicit simulated payload-read latency. It recommends explicit workload settings, not a global
-policy change: default strip/worker counts and eager loading remain unchanged. Broader PNG
-coverage requires explicit pixel/integrity tests; do not expand the capability gate merely by
-accepting another IHDR value. Vulkan remains last.
+Finding, opening and reading the header of a file happens on the calling thread. A worker lowers the time spent
+there, and a load takes longer in total. Compare both on your own content before you change the number of workers or
+the size of a strip.

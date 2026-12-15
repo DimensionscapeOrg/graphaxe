@@ -135,7 +135,7 @@ bounded frame waits do not imply synchronous production decode. A separate
 live-context transport case checks deferred controls, playing intent, metadata,
 muted audio-state reopening and listener cleanup. It requires C++ Windows and
 the matching rebuilt Lime library with its owning-context texture-unlock guard;
-see `docs/rendering/native-context-ownership.md` for the tested commit and hash.
+see `docs/rendering/native-context-ownership.md`.
 This does not certify perceptual A/V sync, remote streams or audio-device loss.
 
 `context_lifecycle` checks primary/secondary loss/restore callbacks, suspension,
@@ -143,7 +143,7 @@ abandoned open bundles, one generation advance and recovered texture/cache/text
 pixels. It deliberately keeps the native GL context alive; its JSON explicitly
 reports `physicalContextLoss:false`. For real browser context loss, run the GX
 runtime suite's `ContextRestoreWebGlTest`. Neither test certifies native device loss
-or sleep/wake; see `docs/rendering/context-recovery-validation-2026-11-06.md`.
+or sleep/wake; see `docs/rendering/native-context-ownership.md`.
 
 `review.png` comes from the application's capture API, not desktop/window scraping.
 Inspect the JSON result as well as the image; process exit or window appearance

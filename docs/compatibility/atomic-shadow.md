@@ -95,28 +95,10 @@ For scriptable C++, repeat the native generation in a separate output directory
 with `-D scriptable`, then link and run it. Generating CPPIA alone does not prove
 execution in a compatible host.
 
-## Verification on 2026-10-06
+## What was checked
 
-- Stock Haxe 4.3.7 / installed hxcpp failed the native GC-lifetime baseline.
-- Managed shadows passed 16,414 native checks in each of five consecutive runs.
-- A separately compiled scriptable C++ build passed the same 16,414 checks.
-- Node and JVM passed 24 operation/aliasing checks each. These are not worker-thread
-  concurrency tests on those targets.
-- HL 1.13 bytecode and CPPIA generated successfully. No HL runtime was available;
-  CPPIA execution and C# runtime behavior have not been verified here.
-- The library display build and a client's native source generation passed.
-- Both clients were subsequently regenerated, natively linked, hash-verified,
-  and visibly launched on OpenGL. Resolution checks against the explicit library
-  source root pass in both consumer builds; generated video-thread atomic fields
-  use managed `Data` references rather than raw array pointers.
-- The instance's real GPU upload oracle passes 8,222 checks; native presentation
-  and incremental-edit checks pass 9,659 and 161,766 respectively. The final
-  running instance is the bridge-only release, without test/profiling helpers.
-  Captured text remains intact after 80 menu-section switches and immediate typing.
-- The Hub's login/settings captures retain their intended fonts after 40 settings
-  section switches; the audio test was exercised. Its local server is offline, so
-  authenticated Hub screens and Emi video playback were not verified in this pass.
-- A further native atomic regression run passed all 16,414 checks.
-- The broad Neko suite retained its prior 149,250 successes, six assertion failures,
-  and two text-input runtime errors. The Eval suite cannot currently typecheck
-  Lime's GL upload calls; neither result is a passing broad-suite claim.
+- The native garbage collection test fails with Haxe 4.3.7's own classes and passes with these, in plain and in
+  scriptable C++.
+- Node and the JVM pass the tests of the operations and of two references to one value. They don't test several
+  threads there.
+- HashLink bytecode and CPPIA are generated, but were not run.

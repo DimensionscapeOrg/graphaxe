@@ -84,11 +84,3 @@ It runs on native GL and real WebGL 1/2 through `UiShaderReuseWebGlTest`.
 GXE's `UiShaderWarmupGpuOracle` additionally exercises full compound processing in
 both filter modes and the engine's shared maintenance queue. These checks are
 CPU/program-cache and pixel validation, not GPU-time or cross-device certification.
-
-On 2026-11-03 the browser suite passed with 308,105 successes, one ignored test,
-zero errors/failures, and no WebGL 1/2 preparation skips. The native release run
-passed 222 GX preparation checks and 206 GXE checks across 18 full filter cases.
-Prepared first draws created zero additional programs and matched their lazy
-controls. Existing UI reuse, standard batch preparation, sampler capacity,
-first-use 3D, shader publication, managed-state and model-publication native
-regressions also passed in the same process with coordinator identity intact.
