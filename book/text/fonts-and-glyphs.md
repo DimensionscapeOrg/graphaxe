@@ -69,12 +69,13 @@ new TextFormat("fonts/Carlito-Regular.ttf", 15, 0xF2E9DC);
 
 This is worth calling out because the *generated Graphaxe catalog* lists a second, extension-less
 id beside it (`fonts/Carlito-Regular`, kind `font`). That one is for catalog lookups, **not** for
-font resolution, and passing it to a `TextFormat` silently fails.
+font resolution, and a `TextFormat` given it draws in the fallback face without a word.
 
-The failure mode deserves stating plainly: `resolve(...)` never throws for a source it cannot
-match: it walks assets, then files, then registered names, then device families, and finally
-returns a fallback face. Text keeps rendering, so a wrong source looks like "my font is being
-ignored" rather than like an error.
+What happens when nothing matches depends on what you asked for. A font file (a source ending in `.ttf`,
+`.otf`, `.ttc`, `.woff` or `.woff2`) that isn't there makes `resolve(...)` return `null`. A text format that
+names it still draws, in the fallback face, and logs `Font source "..." is not available` once. A name goes on
+through registered fonts, generic aliases and device families, and ends at the fallback face without a word, so
+a misspelled name looks like "my font is being ignored".
 
 To confirm what actually loaded on html5, ask the browser:
 
@@ -145,20 +146,22 @@ or asset name throughout the app. `enumerateFonts(false)` lists what is register
 quickest way to tell an embedded face from a device one: if it comes back empty, nothing was
 registered and every lookup is falling through to the system.
 
+A font embedded with the project already answers to its family name. `registerFont` is for one you load
+yourself, such as from bytes.
+
 ## When the font is only *nearly* working
 
-A face that resolves to the right *name* is not proof it came from your build. `Font.resolve`
-returns a `Font` whose `fontType` is either `embedded` or `device`, and the fallback chain reaches
-device fonts before it gives up:
+`Font.resolve` returns a `Font` whose `fontType` is `embedded` or `device`. Asked for a family name, it can
+answer with a device font that happens to be installed:
 
 ```haxe
-var face = Font.resolve("fonts/Carlito-Regular.ttf");
+var face = Font.resolve("Carlito");
 trace(face.fontName + " / " + face.fontType);   // want: Carlito / embedded
 ```
 
-`device` here means the file was never found and the system happened to have a face by that name
-installed. It looks perfect on the machine that has it and wrong everywhere else, which is the
-worst way for this to fail. Check `fontType`, not the picture.
+`device` means no font of your build answers to that name and the system has one that does. It looks right on
+that machine and wrong everywhere else, so check `fontType`, not the picture. Asked for a file, it returns
+`null` when the file isn't there, so check for that too.
 
 ## Prewarming
 
@@ -221,66 +224,17 @@ which is a few hundred kilobytes for most and tens of megabytes for some, such a
 Japanese and Korean. `enumerateFonts(true)` loads every one, hundreds of megabytes in all, so keep it
 for tools.
 
-## GPU Page Ownership And Batching
-
-Graphaxe text renderers share one GPU texture payload per `TextTileset`, rather than uploading
-the same font page once per field. Glyph handles borrow that payload. Each renderer holds a
-lease while its active images or mesh packets use the page; changing text releases unused leases,
-and disposing the final user releases the GPU payload. The lease pins the CPU atlas page so
-budget eviction cannot reuse an array layer while live text still draws from it.
+## Glyph Pages And Batching
 
 All fonts share one set of pages, 512 pixels a side: every size, weight, outline and subpixel phase is on them, in the
 order they were first wanted. A glyph too large for one goes on a larger page. The pages are one array family, whose layers come
 from one allocator, so two pages never claim the same layer even before either has been uploaded. A page goes when the last
 font with glyphs there is disposed or reset, or when it's the one least recently used and the budget is spent.
 
-Tracked raster writes refresh only the dirty region of an independently resident font page,
-keeping its existing CPU pixel storage and shared GPU payload. This applies to ordinary 2D font
-textures as well as font-array layers; no sprite tree or external residency manager is required.
-The existing low-level texture update journal lets compatible OpenGL textures upload that region
-without reallocating their storage. Replaced bitmaps, dimension/alpha changes and untracked
-revisions still request a full refresh. Vulkan also uses tracked regional writes
-for compatible CPU-backed 2D textures and array layers. Initial rasterization and newly resident
-pages still require pixel copies/uploads.
-
 Font pages do not need to live in an application's sprite `TextureTree`. Text shares a draw with pictures as it is, since a
 draw can have several textures and samples each in its own way: sharp letters and smooth art go together. MSDF text has a
 shader of its own, and doesn't. Group non-overlapping compatible labels when possible; do not reorder overlapping
 artwork just to reduce the draw count.
-
-`tests/cases/text/SharedGlyphTextureTest.hx` covers shared payloads, revisions, lease release,
-eviction, disposal, non-font tilesets, cross-subpixel layer allocation and regional updates for
-independent 2D/array pages, including transparent pixels and full-refresh cases. The focused
-runner is `TextResidencyTestMain`.
-
-### Page storage and backing lifetime
-
-Runtime glyphs remain packed into page-local atlases, not one array layer per glyph. Compatible
-pages share a `TextureArrayFamily`, which is drawn as an array from its fifth page on; before that, and on renderers
-without array support, the same pages go through ordinary texture/multi-texture paths. Array support changes binding/batching, not glyph coordinates,
-shaping or the amount of occupied page storage. Glyphs are never moved from one page to another.
-
-The font cache owns generated page `BitmapData`. Renderer cache entries own independent page
-payloads and borrow glyph handles; co-packed entries borrow the tree's backing via its leases.
-Live entries pin CPU pages against budget eviction. Font reset/retirement prevents new glyph
-lookups and disposes its owned CPU bitmaps, but existing text keeps its payload and array membership
-until its final renderer releases them. Layer reservations are not recycled while that backing
-is live. Prewarm pins are not backing leases. Manually constructed `AtlasObject` bitmaps are borrowed
-unless ownership is explicitly transferred; generic `TextTileset` bitmap ownership is unchanged.
-
-Both independent and co-packed pages use the bounded idle cache described below. Independent
-pages keep their payload/handles for reuse, without keeping the CPU eviction pin. Reopening them
-refreshes tracked pixel changes once for all users. Retiring a CPU page also retires its idle backing.
-This avoids repeated full-page pixel extraction/upload setup on stable menu reopening without GXE
-or a shared sprite tree. It does not remove the initial bitmap-to-payload copy or promise zero GPU
-uploads: a page that is new to an array and unavailable revision history still send whole pages.
-
-`GlyphBackingLifetimeTest` covers retirement with live users, owned versus borrowed CPU sources,
-unique layer reuse, direct eviction guards, bounded independent reuse and tree lease preservation.
-`support.GlyphStorageOracle` measures synthetic 12/24/40-pixel square-glyph packing and 200 reopen
-cycles with/without idle reuse. These are storage/copy probes, not representative font coverage,
-real GPU-memory measurements or whole-frame performance benchmarks. `GlyphBackingReview` supplies
-a native GPU regression specimen that retires two pages while keeping their existing text mesh.
 
 ### Opt-in shared sprite/glyph pages
 
@@ -311,14 +265,8 @@ independent font residency. The policy cannot be changed after raster caching st
 and configure a separate font instance when a different destination is needed. MSDF companion
 textures remain on their own shader/residency path.
 
-Live text retains a `TextureTreeLease` for each packed glyph block. A retained entry cannot be
-evicted; compaction skips its entire page (including compaction requested by another eviction).
-Clearing/disposal throws before mutation while relevant leases exist. Dispose text consumers
-before the tree. The final glyph user releases the lease and CPU-cache pin. Its packed block
-can remain in a bounded idle LRU cache, allowing another section to reuse it without repacking.
-Idle blocks are unretained: explicit eviction, compaction, tree clearing/disposal and CPU font
-retirement remain possible. Handles rebase after compaction; removed entries drop their caches.
-The tree alone owns the backing payload. Glyph CPU-cache pins still protect live font pages.
+Text that is on the screen keeps its pages in the tree: they can't be evicted, and clearing or disposing the
+tree throws. Dispose the text before the tree.
 
 `FontAtlas.maxIdleSharedGlyphBytes` defaults to 8 MiB of source glyph-page bytes across independent
 pages and all trees. Accounting uses immutable page sizes, including after source retirement.
@@ -331,29 +279,9 @@ This reduces texture bindings and permits sprite/text draws with compatible mate
 blend and clipping state to batch together. It does not change sampler state automatically or
 promise a fixed draw count for every scene. Whole raster-page packing can introduce padding and
 copies a source block on first residency; prewarm stable UI glyphs and measure startup/update cost.
-Later glyph writes record a bounded, coalesced dirty rectangle. Interior edits copy only that
-rectangle; source-boundary edits refresh the block and extrusion. Missing history or untracked
-bitmap revisions safely refresh the complete block. CPU updates replace pixels without blending.
 
-OpenGL updates existing 2D textures/array layers with subimage writes when dimensions, membership,
-alpha/mip policy and tracked history permit. Multiple contexts retain independent revision cursors;
-full replacement and mipmapped arrays keep the full-refresh path, and a page that is new to an array is sent whole, by itself. Changes far apart on a page are
-uploaded apart, not with everything that lies between them. Vulkan uses the same generic source journal with its own revision cursors. Compatible raw,
-unmipmapped 2D/array edits upload tightly packed regions into the existing image, preserving views,
-samplers and unaffected pixels/layers. Multiple dirty layers share one staging allocation; unchanged
-arrays do not allocate a new update list on each use. In-flight staging and replaced images survive
-until command completion. Changes to the storage or the number of layers, full replacement, mipmapped updates and
-missing history retain the existing full path; compressed and render-target array support is not
-extended. This is not font-specific backend policy, zero-copy rasterization or fewer GPU draws.
-
-`TextureRegionalUploadTest` covers independent consumers, sparse layers, full-path guards,
-captured-revision acknowledgement, family release and scoped Vulkan copy/barrier recording.
-The opt-in [native Vulkan oracle](../../tests/native/vulkan-regions/README.md) additionally checks
-real GPU bytes, active-pass ordering and deferred lifetimes. It does not certify validation-layer
-coverage or whole-frame performance.
-
-`GlyphTextureTreeTest` verifies co-residency, UV offsets, compatible batching, revision updates,
-transparent replacement, independent co-resident leases and destructive-operation guards.
+[Glyph Pages](../../docs/glyph-pages.md) and [Regional Texture Uploads](../../docs/regional-texture-uploads.md) say
+who owns a page, how long it lives, and what is sent to the graphics card when a letter is added to it.
 
 ## Tips
 

@@ -1,5 +1,9 @@
 # Borrowed texture placement
 
+What Graphaxe sends by itself when part of a texture changes is in
+[Regional Texture Uploads](regional-texture-uploads.md), and who owns the pages of fonts in
+[Glyph Pages](glyph-pages.md).
+
 ## External GPU sampling bindings
 
 `GPUContext.prepareTextureBinding(source, scratch, allowArrays, allowRegions, repeat)`
