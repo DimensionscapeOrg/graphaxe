@@ -224,6 +224,9 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	/** It is a mask, or in one: what that masks looks different when this does. */
 	private var _inMask:Bool = false;
 	private var _stage:Stage = null;
+	/** Whether it heard of the stage it is on: `ADDED_TO_STAGE` comes once, however its ancestors' listeners move it. */
+	@:allow(gx.display.DisplayObjectContainer)
+	private var _toldOfStage:Bool = false;
 	private var _hitTestMaskPointHelper:Point = new Point();
 	private var _hitTestMaskPointAltHelper:Point = new Point();
 	private var _transformationHelper:Matrix = new Matrix();
@@ -1552,6 +1555,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		{
 			previousStage.focus = null;
 		}
+		if (previousStage != value) _toldOfStage = false;
 		_stage = value;
 		if (_flattenTexture != null && value != null && _flattenTexture.runtime != value.graphaxeRuntime)
 		{

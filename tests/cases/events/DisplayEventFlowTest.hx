@@ -190,6 +190,51 @@ class DisplayEventFlowTest extends Test
 		Assert.same(["child removed", "child removedFromStage", "grandChild removedFromStage"], seen);
 	}
 
+	public function testAnObjectHearsOnceThatItReachedTheStage():Void
+	{
+		var stage = new Stage(100, 100);
+		var other = new Sprite();
+		stage.addChild(other);
+		var added = new Sprite();
+		added.name = "added";
+		for (object in [root, middle, leaf, added])
+		{
+			object.addEventListener(Event.ADDED_TO_STAGE, function(_:Event):Void log.push(object.name));
+		}
+		// What a screen does as it comes on the stage: makes its children, and moves one that was there
+		root.addEventListener(Event.ADDED_TO_STAGE, function(_:Event):Void
+		{
+			root.addChildAt(added, 0);
+			other.addChild(leaf);
+		});
+
+		stage.addChild(root);
+		Assert.same(["root", "added", "leaf", "middle"], log);
+
+		// Again when it comes back
+		log = [];
+		root.removeFromParent();
+		stage.addChild(root);
+		Assert.same(["root", "added", "middle"], log);
+	}
+
+	public function testAnObjectTakenOffAtOnceIsNotToldItReachedTheStage():Void
+	{
+		var stage = new Stage(100, 100);
+		root.addEventListener(Event.ADDED, function(_:Event):Void root.removeFromParent());
+		for (object in [root, middle, leaf]) object.addEventListener(Event.ADDED_TO_STAGE, function(_:Event):Void log.push(object.name));
+		stage.addChild(root);
+		Assert.isNull(root.stage);
+		Assert.same([], log);
+
+		// Nor one that the objects above it take off as they are told
+		var top = new Sprite();
+		top.addChild(middle);
+		top.addEventListener(Event.ADDED_TO_STAGE, function(_:Event):Void top.removeChildren());
+		stage.addChild(top);
+		Assert.same([], log);
+	}
+
 	public function testBroadcastReachesEveryListeningDescendant():Void
 	{
 		var received:Array<String> = [];

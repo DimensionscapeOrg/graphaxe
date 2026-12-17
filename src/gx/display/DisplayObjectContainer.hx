@@ -124,7 +124,7 @@ class DisplayObjectContainer extends DisplayObject
 		markOwnSourceCacheDirty();
 		invalidateRenderState();
 		child.dispatch(Event.ADDED);
-		if (stageRef != null) dispatchStageEventRecursive(child, Event.ADDED_TO_STAGE);
+		if (stageRef != null) dispatchAddedToStage(child, stageRef);
 		return child;
 	}
 
@@ -156,7 +156,7 @@ class DisplayObjectContainer extends DisplayObject
 		var stageRef = resolveStageReference();
 
 		child.dispatch(Event.REMOVED);
-		if (stageRef != null) dispatchStageEventRecursive(child, Event.REMOVED_FROM_STAGE);
+		if (stageRef != null) dispatchRemovedFromStage(child);
 
 		var currentIndex = children.indexOf(child);
 		if (currentIndex < 0) return child; // a REMOVED listener already detached it; don't double-run bookkeeping
@@ -636,16 +636,37 @@ class DisplayObjectContainer extends DisplayObject
 		}
 	}
 
-	private function dispatchStageEventRecursive(child:DisplayObject, type:String):Void
+	private static function dispatchAddedToStage(child:DisplayObject, stage:Stage):Void
 	{
-		child.dispatch(type);
+		// Listed first: the listeners add children, which are told as they are added, and move or remove others
+		var reached:Array<DisplayObject> = [];
+		collectSubtree(child, reached);
+		for (object in reached)
+		{
+			if (object._toldOfStage || object.stage != stage) continue;
+			object._toldOfStage = true;
+			object.dispatch(Event.ADDED_TO_STAGE);
+		}
+	}
+
+	private static function collectSubtree(object:DisplayObject, out:Array<DisplayObject>):Void
+	{
+		out.push(object);
+		var container:DisplayObjectContainer = Std.downcast(object, DisplayObjectContainer);
+		if (container == null) return;
+		for (child in container.children) collectSubtree(child, out);
+	}
+
+	private function dispatchRemovedFromStage(child:DisplayObject):Void
+	{
+		child.dispatch(Event.REMOVED_FROM_STAGE);
 
 		var container:DisplayObjectContainer = Std.downcast(child, DisplayObjectContainer);
 		if (container == null) return;
 
 		for (grandChild in container.children)
 		{
-			dispatchStageEventRecursive(grandChild, type);
+			dispatchRemovedFromStage(grandChild);
 		}
 	}
 
