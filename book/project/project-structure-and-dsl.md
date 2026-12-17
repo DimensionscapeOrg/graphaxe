@@ -220,7 +220,16 @@ This is especially nice in bigger projects because the build intent stays readab
 
 ## Libraries
 
-The dependencies in your project's `haxelib.json` are added as libraries, so you don't have to list them twice.
+Add a haxelib with `library(...)`:
+
+```haxe
+import gx.build.ProjectSpec.LibrarySpec;
+
+.library(LibrarySpec.haxelib("graphaxe-engine"))
+```
+
+It also takes a path to use in place of the installed one, a version, and a condition. If your project has a `haxelib.json`,
+its dependencies are added as libraries by themselves.
 
 ## Haxe Flags, Hooks, And Raw XML
 
