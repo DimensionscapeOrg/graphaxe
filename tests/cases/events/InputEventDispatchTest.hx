@@ -270,6 +270,22 @@ class InputEventDispatchTest extends Test
 		Assert.equals(0, processor.numCurrentPointers);
 	}
 
+	public function testACancelledPressIsNoClick():Void
+	{
+		for (type in [MouseEvent.MOUSE_DOWN, MouseEvent.MOUSE_UP, MouseEvent.CLICK, MouseEvent.DOUBLE_CLICK])
+			quad.addEventListener(type, function(event:MouseEvent):Void log.push(event.type));
+
+		// As when the window loses focus while the button is down
+		mouse(PointerPhase.BEGAN, 20, 20);
+		processor.cancelPointers();
+		Assert.same(["mouseDown", "mouseUp"], log);
+
+		log = [];
+		mouse(PointerPhase.BEGAN, 20, 20);
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.equals("click", log[2]);
+	}
+
 	public function testThePointerEventIsOneObjectAcrossPasses():Void
 	{
 		var kept:Array<PointerEvent> = [];

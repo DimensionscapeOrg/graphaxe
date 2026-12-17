@@ -665,7 +665,8 @@ class PointerProcessor
 						dispatchMouseEventIfNeeded(dispatchTarget, MouseEvent.RIGHT_MOUSE_UP, pointer, null, shift, ctrl, alt, command);
 					default:
 				}
-				dispatchMouseClickEvents(pointer, downTarget, currentHoverTarget, shift, ctrl, alt, command);
+				// Nobody let go of the button where the press was cancelled, as by the window losing focus
+				if (!pointer.cancelled) dispatchMouseClickEvents(pointer, downTarget, currentHoverTarget, shift, ctrl, alt, command);
 
 			default:
 		}
