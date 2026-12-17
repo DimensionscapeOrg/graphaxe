@@ -245,6 +245,31 @@ class InputEventDispatchTest extends Test
 		Assert.same(["out quad:quad>quad", "out container:quad>container"], log);
 	}
 
+	public function testAListenerThatThrowsLeavesTheInputAfterItWorking():Void
+	{
+		var clicks = 0;
+		quad.addEventListener(MouseEvent.CLICK, function(_:MouseEvent):Void
+		{
+			clicks++;
+			if (clicks == 1) throw "click";
+		});
+		quad.addEventListener(TouchEvent.TOUCH, function(event:TouchEvent):Void log.push(event.touches[0].phase));
+
+		mouse(PointerPhase.BEGAN, 20, 20);
+		processor.enqueue(0, PointerPhase.ENDED, 20, 20, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0);
+		processor.enqueue(0, PointerPhase.BEGAN, 20, 20, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0);
+		Assert.raises(() -> processor.advanceTime(0.016), String);
+		Assert.equals(0, processor.numCurrentPointers); // the one that ended is gone all the same
+
+		// What was queued behind it comes next, once
+		processor.enqueue(1, PointerPhase.BEGAN, 30, 30, PointerDeviceType.TOUCH);
+		mouse(PointerPhase.ENDED, 20, 20);
+		Assert.equals(2, clicks);
+		Assert.same(["began"], log);
+		processor.cancelPointers();
+		Assert.equals(0, processor.numCurrentPointers);
+	}
+
 	public function testThePointerEventIsOneObjectAcrossPasses():Void
 	{
 		var kept:Array<PointerEvent> = [];

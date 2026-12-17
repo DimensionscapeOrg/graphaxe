@@ -125,6 +125,34 @@ class PointerProcessor
 			tapIndex--;
 		}
 
+		try
+		{
+			processQueue();
+		}
+		catch (error:Dynamic)
+		{
+			endAdvance();
+			throw error;
+		}
+		endAdvance();
+
+		if (cancelAllRequested)
+		{
+			cancelAllRequested = false;
+			cancelRequestedDeviceType = null;
+			cancelPointers();
+		}
+		else if (cancelRequestedDeviceType != null)
+		{
+			var deviceType = cancelRequestedDeviceType;
+			cancelRequestedDeviceType = null;
+			cancelPointersByDevice(deviceType);
+			clearQueuedPointersByDevice(deviceType);
+		}
+	}
+
+	private function processQueue():Void
+	{
 		var numIterations = 0;
 		while (queueHead < queue.length || numIterations == 0)
 		{
@@ -162,21 +190,16 @@ class PointerProcessor
 			}
 
 			processPointers(updatedPointers, shiftDown, ctrlDown, altDown, commandDown);
-
-			var removeIndex = currentPointers.length - 1;
-			while (removeIndex >= 0)
-			{
-				var activePointer = currentPointers[removeIndex];
-				if (activePointer.phase == PointerPhase.ENDED
-					|| (activePointer.phase == PointerPhase.HOVER && activePointer.target == null && !isWithinStageBounds(activePointer.globalX, activePointer.globalY)))
-				{
-					removeCurrentPointerAt(removeIndex);
-				}
-				removeIndex--;
-			}
-
+			removeGonePointers();
 			updatedPointers.resize(0);
 		}
+	}
+
+	/** Leaves the processor ready for the next advance, after a listener that threw as well. */
+	private function endAdvance():Void
+	{
+		removeGonePointers();
+		updatedPointers.resize(0);
 
 		if (queueHead > 0)
 		{
@@ -197,18 +220,21 @@ class PointerProcessor
 		}
 
 		isProcessing = false;
-		if (cancelAllRequested)
+	}
+
+	/** Forgets the pointers that ended, and those that hover outside the stage. */
+	private function removeGonePointers():Void
+	{
+		var removeIndex = currentPointers.length - 1;
+		while (removeIndex >= 0)
 		{
-			cancelAllRequested = false;
-			cancelRequestedDeviceType = null;
-			cancelPointers();
-		}
-		else if (cancelRequestedDeviceType != null)
-		{
-			var deviceType = cancelRequestedDeviceType;
-			cancelRequestedDeviceType = null;
-			cancelPointersByDevice(deviceType);
-			clearQueuedPointersByDevice(deviceType);
+			var activePointer = currentPointers[removeIndex];
+			if (activePointer.phase == PointerPhase.ENDED
+				|| (activePointer.phase == PointerPhase.HOVER && activePointer.target == null && !isWithinStageBounds(activePointer.globalX, activePointer.globalY)))
+			{
+				removeCurrentPointerAt(removeIndex);
+			}
+			removeIndex--;
 		}
 	}
 
