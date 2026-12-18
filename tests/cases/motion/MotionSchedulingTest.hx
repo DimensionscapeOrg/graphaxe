@@ -2,7 +2,10 @@ package cases.motion;
 
 import gx.errors.ArgumentError;
 import gx.motion.IAdvanceable;
+import gx.motion.Juggler;
+import gx.motion.scheduler.SchedulerSequence;
 import gx.motion.scheduler.SchedulerTaskState;
+import gx.motion.scheduler.TimeDomain;
 import gx.motion.scheduler.TimeDomainID;
 import gx.motion.scheduler.TimeDomainMode;
 import gx.motion.tween.BezierEasing;
@@ -55,6 +58,20 @@ class MotionSchedulingTest extends Test
 			threw = error.message.indexOf("range [0, 1]") >= 0;
 		}
 		Assert.isTrue(threw);
+	}
+
+	public function testASequenceCancelledByAStepIsCancelled():Void
+	{
+		var domain = new TimeDomain("test", new Juggler()), log:Array<String> = [], sequence:SchedulerSequence = null;
+		sequence = domain.sequence().wait(0.5).call(function()
+		{
+			log.push("step");
+			sequence.cancel();
+		}).call(() -> log.push("next")).onComplete(() -> log.push("complete"));
+		for (_ in 0...4) domain.advanceTime(0.25);
+		Assert.same(["step"], log);
+		Assert.isTrue(sequence.isCanceled);
+		Assert.isFalse(sequence.isComplete);
 	}
 
 	public function testMotionIdentifiersAndAdvanceableContractStayStable():Void

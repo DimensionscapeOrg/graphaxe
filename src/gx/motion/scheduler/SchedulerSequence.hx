@@ -116,7 +116,8 @@ class SchedulerSequence extends MotionTask
 		if (state == SchedulerTaskState.PENDING) state = SchedulerTaskState.RUNNING;
 
 		rootNode.advance(time);
-		if (rootNode.isComplete)
+		// A step may have cancelled it, which leaves no steps to do
+		if (state != SchedulerTaskState.CANCELED && rootNode.isComplete)
 		{
 			state = SchedulerTaskState.COMPLETED;
 			var callback = completeCallback;
