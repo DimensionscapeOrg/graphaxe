@@ -319,18 +319,23 @@ class Animation extends Image implements IAdvanceable
 
 			if (currentFrameID == textures.length - 1)
 			{
+				var looped = loop;
+				// Before the listeners hear of it, so it is complete to them, and one that plays it again isn't undone
+				if (!looped) isPlaying = false;
 				if (hasEventListener(Event.COMPLETE))
 				{
 					dispatch(Event.COMPLETE);
+					// Disposed by a listener
+					if (material == null) return;
 				}
 				if (!loop)
 				{
-					isPlaying = false;
-					currentFrameID = textures.length - 1;
-					applyCurrentFrame();
-					break;
+					if (looped) isPlaying = false;
+					return;
 				}
 
+				// Made to loop by a listener
+				if (!looped) isPlaying = true;
 				currentFrameID = 0;
 			}
 			else
@@ -342,6 +347,13 @@ class Animation extends Image implements IAdvanceable
 			playFrameSound(currentFrameID);
 			runFrameAction(currentFrameID);
 		}
+	}
+
+	/** Stops playback and disposes the image. The textures and sounds of its frames are left as they are. */
+	public override function dispose():Void
+	{
+		isPlaying = false;
+		super.dispose();
 	}
 
 	/** Pauses playback without changing the current frame. */
