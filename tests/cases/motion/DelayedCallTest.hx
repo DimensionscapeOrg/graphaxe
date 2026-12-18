@@ -19,6 +19,8 @@ class DelayedCallTest extends Test
 		call.advanceTime(0.25);
 		Assert.equals(1, calls);
 		Assert.isTrue(call.isComplete);
+		call.advanceTime(5.0);
+		Assert.equals(1, calls);
 	}
 
 	public function testRepeatsAndCountsDown():Void
@@ -105,6 +107,30 @@ class DelayedCallTest extends Test
 		for (_ in 0...5) juggler.advanceTime(1.0);
 		Assert.same(["first", "second", "second", "second"], log);
 		Assert.isTrue(juggler.isEmpty);
+	}
+
+	public function testACallThatThrowsIsMadeOnce():Void
+	{
+		for (count in [1, 3, 0])
+		{
+			var juggler = new Juggler(), calls = 0, after = 0;
+			juggler.repeatCall(function()
+			{
+				calls++;
+				if (calls == 1) throw "call";
+			}, 1.0, count);
+			juggler.repeatCall(() -> after++, 0.25, 0);
+
+			Assert.raises(() -> juggler.advanceTime(1.0), String);
+			after = 0;
+			for (_ in 0...3) juggler.advanceTime(0.25);
+			Assert.equals(1, calls, 'repeats $count');
+			Assert.equals(3, after);
+			for (_ in 0...8) juggler.advanceTime(0.25);
+			Assert.equals(count == 1 ? 1 : 3, calls, 'repeats $count');
+			juggler.advanceTime(1.25);
+			Assert.equals(count == 0 ? 5 : count, calls, 'repeats $count');
+		}
 	}
 
 	public function testAPooledCallIsReusedAndOneMadeWithNewIsNot():Void

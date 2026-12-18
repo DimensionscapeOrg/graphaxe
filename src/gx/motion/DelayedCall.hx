@@ -22,6 +22,8 @@ class DelayedCall extends MotionTask
 	public var isComplete(get, never):Bool;
 
 	private var pooled:Bool = false;
+	/** Whether the current cycle's call was made. */
+	private var called:Bool = false;
 
 	/**
 	 * @param callback What to call.
@@ -40,6 +42,7 @@ class DelayedCall extends MotionTask
 		this.callback = callback;
 		totalTime = Math.max(delay, 0.0001);
 		currentTime = 0.0;
+		called = false;
 		this.repeatCount = repeatCount < 0 ? 0 : repeatCount;
 		return this;
 	}
@@ -72,9 +75,17 @@ class DelayedCall extends MotionTask
 		if (!pooled) return;
 		callback = null;
 		currentTime = 0.0;
+		called = false;
 		repeatCount = 1;
 		totalTime = 0.0001;
 		pool.push(this);
+	}
+
+	private function startNextCycle():Void
+	{
+		if (repeatCount > 1) repeatCount--;
+		currentTime = 0.0;
+		called = false;
 	}
 
 	/** Steps the call; `true` once its last call is made. */
@@ -83,6 +94,13 @@ class DelayedCall extends MotionTask
 		var remaining = time;
 		while (remaining > 0.0)
 		{
+			// The callback threw in an earlier step: the call was made all the same, so this cycle is over
+			if (called)
+			{
+				if (repeatCount == 1) return true;
+				startNextCycle();
+			}
+
 			var rest = totalTime - currentTime;
 			if (remaining < rest)
 			{
@@ -92,6 +110,7 @@ class DelayedCall extends MotionTask
 
 			remaining -= rest;
 			currentTime = totalTime;
+			called = true;
 
 			if (repeatCount == 1)
 			{
@@ -103,8 +122,7 @@ class DelayedCall extends MotionTask
 			if (callback != null) callback();
 			// The callback may have stopped this call, and its object may be running another one by now
 			if (cancelled || handle != running) return true;
-			if (repeatCount > 1) repeatCount--;
-			currentTime = 0.0;
+			startNextCycle();
 		}
 		return false;
 	}
