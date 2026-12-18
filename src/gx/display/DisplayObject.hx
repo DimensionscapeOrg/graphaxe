@@ -878,12 +878,12 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 
 	private inline function get_bounds():Rectangle
 	{
-		return getBounds(parent != null ? parent : this);
+		return getBounds(parent);
 	}
 
 	private function get_width():Float
 	{
-		return getBounds(parent != null ? parent : this, _boundsHelper).width;
+		return getBounds(parent, _boundsHelper).width;
 	}
 
 	private function set_width(value:Float):Float
@@ -908,7 +908,7 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 
 	private function get_height():Float
 	{
-		return getBounds(parent != null ? parent : this, _boundsHelper).height;
+		return getBounds(parent, _boundsHelper).height;
 	}
 
 	private inline function get_isFlattened():Bool

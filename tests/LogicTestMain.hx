@@ -13,6 +13,7 @@ class LogicTestMain
 	{
 		var runner = new Runner();
 		runner.addCase(new cases.display.ChildListTest());
+		runner.addCase(new cases.display.DisplayObjectSizeTest());
 		runner.addCase(new cases.display.HitTestScaleTest());
 		runner.addCase(new cases.display.LocalMatrixTest());
 		runner.addCases(cases.errors);
