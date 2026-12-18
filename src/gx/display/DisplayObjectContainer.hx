@@ -457,17 +457,18 @@ class DisplayObjectContainer extends DisplayObject
 
 			var matrix = child.transformationMatrix;
 			var determinant = matrix.a * matrix.d - matrix.b * matrix.c;
-			var childLocalX = localX;
-			var childLocalY = localY;
-
-			if (determinant != 0.0)
+			// Scaled to nothing, it is nowhere
+			if (determinant == 0.0)
 			{
-				var inverseDeterminant = 1.0 / determinant;
-				var dx = localX - matrix.tx;
-				var dy = localY - matrix.ty;
-				childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
-				childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
+				i--;
+				continue;
 			}
+
+			var inverseDeterminant = 1.0 / determinant;
+			var dx = localX - matrix.tx;
+			var dy = localY - matrix.ty;
+			var childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
+			var childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
 
 			var target = child.__hitTestLocal(childLocalX, childLocalY);
 			if (target != null) return _interactiveChildren ? target : this;
@@ -497,17 +498,18 @@ class DisplayObjectContainer extends DisplayObject
 
 			var matrix = child.transformationMatrix;
 			var determinant = matrix.a * matrix.d - matrix.b * matrix.c;
-			var childLocalX = localX;
-			var childLocalY = localY;
-
-			if (determinant != 0.0)
+			// Scaled to nothing, it is nowhere
+			if (determinant == 0.0)
 			{
-				var inverseDeterminant = 1.0 / determinant;
-				var dx = localX - matrix.tx;
-				var dy = localY - matrix.ty;
-				childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
-				childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
+				i--;
+				continue;
 			}
+
+			var inverseDeterminant = 1.0 / determinant;
+			var dx = localX - matrix.tx;
+			var dy = localY - matrix.ty;
+			var childLocalX = (matrix.d * dx - matrix.c * dy) * inverseDeterminant;
+			var childLocalY = (-matrix.b * dx + matrix.a * dy) * inverseDeterminant;
 
 			var target = child.__hitTestMaskLocal(childLocalX, childLocalY);
 			if (target != null) return target;

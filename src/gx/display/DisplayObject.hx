@@ -1441,7 +1441,10 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	{
 		// Those that mask each other come to an end, as they do when they are drawn
 		if (masksInHand.indexOf(_mask) >= 0) return true;
-		_mask.getLocalMatrix(_transformationHelperAlt).invert().transformPoint(localX, localY, _hitTestMaskPointHelper);
+		var matrix = _mask.getLocalMatrix(_transformationHelperAlt);
+		// Scaled to nothing, it covers nothing
+		if (matrix.a * matrix.d - matrix.b * matrix.c == 0.0) return false;
+		matrix.invert().transformPoint(localX, localY, _hitTestMaskPointHelper);
 		masksInHand.push(_mask);
 		var covers = _mask.__hitTestMaskLocal(_hitTestMaskPointHelper.x, _hitTestMaskPointHelper.y) != null;
 		masksInHand.pop();
