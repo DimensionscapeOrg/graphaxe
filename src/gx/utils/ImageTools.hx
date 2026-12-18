@@ -1,6 +1,5 @@
 package gx.utils;
 
-import haxe.ds.ObjectMap;
 import gx.display.GridMode;
 import gx.display.Image;
 import gx.math.Rectangle;
@@ -15,15 +14,13 @@ import gx.textures.Texture;
  */
 class ImageTools
 {
-	private static var nextAsyncToken:Int = 1;
-	private static var asyncTokens:ObjectMap<Image, Int> = new ObjectMap();
-
 	/**
 	 * Binds an image to an asynchronously requested texture.
 	 *
 	 * If the same image receives another async bind before the previous request completes,
 	 * stale completions are ignored. The optional `prepare` hook may swap or register the
-	 * loaded texture before it is assigned to the image.
+	 * loaded texture before it is assigned to the image. Nothing comes of a request whose image was
+	 * disposed meanwhile: none of the callbacks is called.
 	 *
 	 * @param image Target image.
 	 * @param assetId Logical asset identifier to request.
@@ -46,7 +43,7 @@ class ImageTools
 			return image;
 		}
 
-		var token = issueAsyncToken(image);
+		var token = ++image.asyncRequest;
 		if (image.texture != placeholder)
 		{
 			image.texture = placeholder;
@@ -54,13 +51,13 @@ class ImageTools
 
 		request(assetId, function(texture:Texture):Void
 		{
-			if (asyncTokens.get(image) != token) return;
+			if (!isAwaited(image, token)) return;
 			var resolved = prepare != null ? prepare(texture) : texture;
 			image.texture = resolved;
 			if (onReady != null) onReady(resolved);
 		}, function(error:Dynamic):Void
 		{
-			if (asyncTokens.get(image) != token) return;
+			if (!isAwaited(image, token)) return;
 			if (onError != null) onError(error);
 		});
 
@@ -77,7 +74,7 @@ class ImageTools
 	public static function clearAsync(image:Image, ?placeholder:Texture):Image
 	{
 		if (image == null) return null;
-		issueAsyncToken(image);
+		image.asyncRequest++;
 		if (image.texture != placeholder)
 		{
 			image.texture = placeholder;
@@ -249,10 +246,9 @@ class ImageTools
 		return wrapped;
 	}
 
-	private static function issueAsyncToken(image:Image):Int
+	/** Whether an image still waits for a request: it asked for nothing since, and wasn't disposed. */
+	private static function isAwaited(image:Image, token:Int):Bool
 	{
-		var token = nextAsyncToken++;
-		asyncTokens.set(image, token);
-		return token;
+		return image.asyncRequest == token && image.material != null;
 	}
 }

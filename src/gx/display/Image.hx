@@ -19,6 +19,9 @@ class Image extends Quad
 	private var buildIndexCount:Int = 0;
 	private var buildVertexCount:Int = 0;
 	private var gridModeValue:GridMode = GridMode.None;
+	/** Counts what was asked of `ImageTools.loadAsync` for this image: only the last counts when it comes. */
+	@:allow(gx.utils.ImageTools)
+	private var asyncRequest:Int = 0;
 
 	/**
 	 * Creates an image from a texture.
