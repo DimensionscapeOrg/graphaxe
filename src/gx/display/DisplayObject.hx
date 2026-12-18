@@ -711,12 +711,12 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 	}
 
 	/**
-	 * Dispatches a bubbling event with a plain payload.
+	 * Dispatches a bubbling event with a plain payload. As with `dispatch`, only the types of plain events compile.
 	 *
 	 * @param type Event type name.
 	 * @param data Optional event payload.
 	 */
-	public function dispatchBubble<T:Event>(type:EventType<T>, data:Dynamic = null):Void
+	public function dispatchBubble(type:EventType<Event>, data:Dynamic = null):Void
 	{
 		var event = new Event(type, true, data);
 		dispatchBubbleEvent(event);

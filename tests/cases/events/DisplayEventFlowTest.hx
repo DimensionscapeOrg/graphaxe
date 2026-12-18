@@ -5,7 +5,9 @@ import gx.display.Sprite;
 import gx.display.Stage;
 import gx.events.Event;
 import gx.events.FocusEvent;
+import gx.events.MouseEvent;
 import gx.events.ResizeEvent;
+import support.Typing;
 import utest.Assert;
 import utest.Test;
 
@@ -289,6 +291,18 @@ class DisplayEventFlowTest extends Test
 		source.dispatchEvent(event);
 		Assert.same(["leaf:leaf>leaf", "after:source>source"], log);
 		Assert.isTrue(event.defaultPrevented);
+	}
+
+	public function testOnlyTypesOfPlainEventsAreDispatchedByType():Void
+	{
+		var sprite = new Sprite();
+		var custom = "custom";
+		Assert.isTrue(Typing.compiles(sprite.dispatch(Event.CHANGE)));
+		Assert.isTrue(Typing.compiles(sprite.dispatch(custom, 5, true)));
+		Assert.isTrue(Typing.compiles(sprite.dispatchBubble(Event.TRIGGERED, "row")));
+		// Their listeners read what a plain event doesn't have
+		Assert.isFalse(Typing.compiles(sprite.dispatch(MouseEvent.CLICK)));
+		Assert.isFalse(Typing.compiles(sprite.dispatchBubble(MouseEvent.CLICK)));
 	}
 
 	public function testFocusEventsNameTheOtherObject():Void

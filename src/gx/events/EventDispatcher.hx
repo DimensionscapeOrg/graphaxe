@@ -78,14 +78,15 @@ class EventDispatcher extends Emitter
 	}
 
 	/**
-	 * Dispatches a new {@link Event} made from a type and a payload.
+	 * Dispatches a new {@link Event} made from a type and a payload. The types of other events (`MouseEvent.CLICK`) don't
+	 * compile here: what listens for those reads more than an `Event` has, so make the event and use `dispatchEvent`.
 	 *
 	 * @param type Event type.
 	 * @param data Optional event payload.
 	 * @param bubbles Whether the event should bubble.
 	 * @return Whether anything on the way listened for it.
 	 */
-	public inline function dispatch<T:emitter.Event>(type:EventType<T>, data:Dynamic = null, bubbles:Bool = false):Bool
+	public inline function dispatch(type:EventType<Event>, data:Dynamic = null, bubbles:Bool = false):Bool
 	{
 		return events.dispatch(new Event(type, bubbles, data));
 	}
