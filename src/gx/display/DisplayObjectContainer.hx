@@ -96,6 +96,7 @@ class DisplayObjectContainer extends DisplayObject
 	 * @param child Child to add.
 	 * @param index Destination index. Values outside the valid range are clamped.
 	 * @return The added child.
+	 * @throws ArgumentError If the child is this container, or one that this container is in.
 	 */
 	public function addChildAt(child:DisplayObject, index:Int):DisplayObject
 	{
@@ -109,6 +110,13 @@ class DisplayObjectContainer extends DisplayObject
 		{
 			setChildIndex(child, index);
 			return child;
+		}
+
+		var ancestor:DisplayObject = this;
+		while (ancestor != null)
+		{
+			if (ancestor == child) throw new gx.errors.ArgumentError("An object can't be added to itself or to something in it.");
+			ancestor = ancestor.parent;
 		}
 
 		child.removeFromParent();

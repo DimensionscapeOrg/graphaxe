@@ -12,6 +12,7 @@ class LogicTestMain
 	public static function main():Void
 	{
 		var runner = new Runner();
+		runner.addCase(new cases.display.ChildListTest());
 		runner.addCase(new cases.display.LocalMatrixTest());
 		runner.addCases(cases.errors);
 		runner.addCases(cases.events);
