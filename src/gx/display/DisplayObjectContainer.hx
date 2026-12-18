@@ -532,7 +532,9 @@ class DisplayObjectContainer extends DisplayObject
 	}
 
 	/**
-	 * Broadcasts a non-bubbling event instance to all descendants with a matching listener.
+	 * Broadcasts a non-bubbling event instance to all descendants with a matching listener. Each is given this event, with
+	 * itself as the `target`, and one that stops it stops it for its own listeners only. If any of them prevents its
+	 * default action, it is prevented afterwards.
 	 *
 	 * @param event Event to broadcast.
 	 * @throws StateError If the event bubbles.
@@ -545,10 +547,18 @@ class DisplayObjectContainer extends DisplayObject
 		var listeners:Array<DisplayObject> = [];
 		collectEventTargets(this, event.type, listeners);
 
+		// It may be one a listener was given and hands on, whose dispatch goes on after this
+		var target = event.target, currentTarget = event.currentTarget, prevented = event.defaultPrevented;
 		for (listener in listeners)
 		{
-			listener.dispatchEvent(new Event(event.type, false, event.data));
+			event.reuse();
+			listener.dispatchEvent(event);
+			if (event.defaultPrevented) prevented = true;
 		}
+		event.reuse();
+		event.setTarget(target);
+		event.setCurrentTarget(currentTarget);
+		if (prevented) event.preventDefault();
 	}
 
 	/**

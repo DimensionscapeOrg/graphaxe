@@ -5,6 +5,7 @@ import gx.display.Sprite;
 import gx.display.Stage;
 import gx.events.Event;
 import gx.events.FocusEvent;
+import gx.events.ResizeEvent;
 import utest.Assert;
 import utest.Test;
 
@@ -253,6 +254,41 @@ class DisplayEventFlowTest extends Test
 		root.broadcast(Event.CHANGE, "all");
 		Assert.same(["root", "leaf"], received);
 		Assert.same(["all", "all"], payloads);
+	}
+
+	public function testABroadcastEventIsTheOneEachListenerIsGiven():Void
+	{
+		var event = new ResizeEvent(320, 200);
+		var received:Array<Event> = [];
+		for (object in [root, leaf])
+		{
+			object.addEventListener(ResizeEvent.RESIZE, function(event:ResizeEvent):Void
+			{
+				received.push(event);
+				var target:DisplayObject = event.target;
+				log.push(target.name + " " + event.width);
+				event.stopImmediatePropagation(); // here only
+			});
+		}
+		root.broadcastEvent(event);
+		Assert.same(["root 320", "leaf 320"], log);
+		for (one in received) Assert.isTrue(one == event);
+		Assert.isFalse(event.propagationStopped);
+	}
+
+	public function testAnEventHandedOnToABroadcastGoesOnAsItWas():Void
+	{
+		var source = new Sprite();
+		source.name = "source";
+		source.addEventListener(Event.CHANGE, function(event:Event):Void root.broadcastEvent(event));
+		source.addEventListener(Event.CHANGE, record("after"));
+		leaf.addEventListener(Event.CHANGE, record("leaf"));
+		leaf.addEventListener(Event.CHANGE, function(event:Event):Void event.preventDefault());
+
+		var event = new Event(Event.CHANGE, false, null, true);
+		source.dispatchEvent(event);
+		Assert.same(["leaf:leaf>leaf", "after:source>source"], log);
+		Assert.isTrue(event.defaultPrevented);
 	}
 
 	public function testFocusEventsNameTheOtherObject():Void
