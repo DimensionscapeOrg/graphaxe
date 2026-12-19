@@ -94,6 +94,7 @@ class DropDown<T> extends Control
 		// removed before we tear anything down.
 		close();
 		removeEventListener(KeyboardEvent.KEY_DOWN, onKeyDownDropDown);
+		if (dataProviderValue != null) dataProviderValue.removeEventListener(Event.CHANGE, onDataProviderChange);
 		button.removeEventListener(Event.TRIGGERED, onButtonTriggered);
 		// popupList is never a child of this DropDown (it is only parented to the
 		// stage while open), so the container dispose path will not reach it.
@@ -328,6 +329,18 @@ class DropDown<T> extends Control
 		}
 	}
 
+	private function onDataProviderChange(event:Event):Void
+	{
+		// As in a list, the selection stays on its item, and goes with it. The popup's list sees to its own.
+		var change:DataProviderChange = event != null ? Std.downcast(event.data, DataProviderChange) : null;
+		var nextIndex = DataProviderChange.followIndex(selectedIndexValue, change, dataProviderValue.length);
+		var itemReplaced = change != null && change.kind == REPLACED && change.index == selectedIndexValue;
+		if (nextIndex == selectedIndexValue && !itemReplaced) return;
+		selectedIndexValue = nextIndex;
+		button.text = resolveButtonText();
+		dispatchEventWith(Event.CHANGE);
+	}
+
 	private function get_dataProvider():DataProvider<T>
 	{
 		return dataProviderValue;
@@ -335,7 +348,9 @@ class DropDown<T> extends Control
 
 	private function set_dataProvider(value:DataProvider<T>):DataProvider<T>
 	{
+		if (dataProviderValue != null) dataProviderValue.removeEventListener(Event.CHANGE, onDataProviderChange);
 		dataProviderValue = value;
+		if (dataProviderValue != null) dataProviderValue.addEventListener(Event.CHANGE, onDataProviderChange);
 		popupList.dataProvider = value;
 		if (selectedIndexValue >= (value != null ? value.length : 0)) selectedIndexValue = -1;
 		invalidate();

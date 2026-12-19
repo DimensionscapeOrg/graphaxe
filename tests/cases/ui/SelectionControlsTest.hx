@@ -26,6 +26,7 @@ import utest.Test;
  * - RadioButton kept a group that had dropped it, so assigning that group again did nothing.
  */
 @:access(gx.ui.List)
+@:access(gx.ui.DropDown)
 class SelectionControlsTest extends Test
 {
 	public function testALabelFunctionIsOnlyAskedAboutItems():Void
@@ -99,6 +100,37 @@ class SelectionControlsTest extends Test
 		Assert.equals(0, picker.selectedIndex);
 		Assert.equals(1, changes);
 		stage.dispose();
+	}
+
+	public function testADropDownsSelectionFollowsItsItem():Void
+	{
+		var data = new DataProvider(["a", "b", "c"]);
+		var picker = new DropDown(data);
+		picker.selectedIndex = 1;
+		var changes = 0;
+		picker.addEventListener(Event.CHANGE, function(_) changes++);
+
+		data.addItemAt("z", 0);
+		Assert.equals("b", picker.selectedItem);
+		Assert.equals(2, picker.selectedIndex);
+		Assert.equals("b", picker.button.text);
+		data.setItemAt(2, "B");
+		Assert.equals("B", picker.button.text);
+		data.removeItemAt(2);
+		Assert.equals(-1, picker.selectedIndex);
+		Assert.equals(picker.prompt, picker.button.text);
+		Assert.equals(3, changes);
+
+		// It hears no more of a collection it no longer shows
+		picker.dataProvider = new DataProvider(["x", "y"]);
+		picker.selectedIndex = 1;
+		changes = 0;
+		data.addItemAt("first", 0);
+		Assert.equals(1, picker.selectedIndex);
+		var last = picker.dataProvider;
+		picker.dispose();
+		last.addItemAt("first", 0);
+		Assert.equals(0, changes);
 	}
 
 	private static function press(control:Control, key:KeyCode):Void
