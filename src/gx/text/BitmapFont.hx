@@ -28,7 +28,9 @@ class BitmapFont
 	private static inline var CHAR_TAB:Int = 9;
 
 	private static var sDefaultOptions:TextOptions = new TextOptions();
+	/** The lines `arrangeChars` last laid out, and the scale of their characters. */
 	private static var sLines:Array<Array<BitmapCharLocation>> = [];
+	private static var sScale:Float = 1.0;
 
 	/** Baseline position in font-space pixels. */
 	public var baseline(get, set):Float;
@@ -243,6 +245,7 @@ class BitmapFont
 			else finished = true;
 		}
 
+		sScale = scale;
 		var finalLocations = BitmapCharLocation.vectorFromPool();
 		var bottom = currentY + _lineHeight;
 		var yOffset = 0;
@@ -276,6 +279,31 @@ class BitmapFont
 		}
 
 		return finalLocations;
+	}
+
+	/** The lines that text is laid out in, as `TextField.getLineMetrics` tells of them. */
+	@:allow(gx.text.TextField)
+	private function measureLines(width:Float, height:Float, text:String, format:TextFormat, options:TextOptions):Array<TextLineMetrics>
+	{
+		sLines.resize(0);
+		arrangeChars(width, height, text, format, options);
+		var leading:Float = format.leading != null ? format.leading : 0.0;
+		var metrics:Array<TextLineMetrics> = [];
+		for (line in sLines)
+		{
+			var left = _padding * sScale, right = left;
+			if (line.length > 0)
+			{
+				// Where the pen was before the first character, and after the last
+				var first = line[0], last = line[line.length - 1];
+				left = first.x - (first.char.xOffset + _offsetX) * sScale;
+				right = last.x + (last.char.xAdvance - last.char.xOffset - _offsetX) * sScale;
+			}
+			metrics.push(new TextLineMetrics(left, right - left, (_lineHeight + leading) * sScale, _baseline * sScale, (_lineHeight - _baseline) * sScale,
+				leading * sScale));
+		}
+		BitmapCharLocation.rechargePool();
+		return metrics;
 	}
 
 	/**

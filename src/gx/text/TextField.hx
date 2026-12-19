@@ -38,6 +38,8 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private var _antiAliasType:AntiAliasType = AntiAliasType.NORMAL;
 	private var _batchable:Bool = true;
 	private var _bitmapGeometry:gx.text._internal.BitmapTextGeometry;
+	/** The lines of what is drawn with a bitmap font, none for a field without text; `null` until they are asked for. */
+	private var _bitmapLines:Array<TextLineMetrics>;
 	@:allow(gx.text.RichTextField)
 	private var _format:TextFormat;
 	@:allow(gx.text.RichTextField)
@@ -446,7 +448,13 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		// measurement here has to follow the text to wherever it actually
 		// got laid out, the way `textBounds` already does.
 		if (_richProxy != null) return _richProxy.getLineMetrics(lineIndex);
-		if (_sharedTextLayout == null || lineIndex < 0) throw new RangeError();
+		if (lineIndex < 0) throw new RangeError();
+		if (!_usingSharedTextRenderer)
+		{
+			var measured = _getBitmapLines()[lineIndex];
+			if (measured == null) throw new RangeError();
+			return new TextLineMetrics(_renderer.x + measured.x, measured.width, measured.height, measured.ascent, measured.descent, measured.leading);
+		}
 
 		var line = _sharedTextLayout.getLine(lineIndex);
 		if (line == null) throw new RangeError();
@@ -457,19 +465,48 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private function get_textWidth():Float
 	{
 		if (_richProxy != null) return _richProxy.textWidth;
-		return _sharedTextLayout == null ? 0.0 : _sharedTextLayout.textWidth;
+		if (_usingSharedTextRenderer) return _sharedTextLayout.textWidth;
+		var widest = 0.0;
+		for (line in _getBitmapLines()) if (line.width > widest) widest = line.width;
+		return widest;
 	}
 
 	private function get_textHeight():Float
 	{
 		if (_richProxy != null) return _richProxy.textHeight;
-		return _sharedTextLayout == null ? 0.0 : _sharedTextLayout.getReportedTextHeightValue();
+		if (_usingSharedTextRenderer) return _sharedTextLayout.getReportedTextHeightValue();
+		// As with other fonts, without the leading below the last line
+		var height = 0.0, leading = 0.0;
+		for (line in _getBitmapLines())
+		{
+			height += line.height;
+			leading = line.leading;
+		}
+		return height - leading;
 	}
 
 	private function get_numLines():Int
 	{
 		if (_richProxy != null) return _richProxy.numLines;
-		return _sharedTextLayout == null ? 1 : _sharedTextLayout.getLineCount();
+		if (_usingSharedTextRenderer) return _sharedTextLayout.getLineCount();
+		var count = _getBitmapLines().length;
+		return count > 0 ? count : 1;
+	}
+
+	private function _getBitmapLines():Array<TextLineMetrics>
+	{
+		if (_bitmapLines == null)
+		{
+			// All of them, as other fonts' are, though the field may be too low to show each; it is what text is scaled to fit in
+			_bitmapLines = _hasNothingToDraw() ? [] : _resolvedTextFace.bitmapFont.measureLines(isHorizontalAutoSize ? 100000.0 : _hitArea.width,
+				isVerticalAutoSize || !_options.autoScale ? 100000.0 : _hitArea.height, _text, _renderFormat, _options);
+		}
+		return _bitmapLines;
+	}
+
+	private inline function _hasNothingToDraw():Bool
+	{
+		return _text == null || _text == "" || _resolvedTextFace == null;
 	}
 
 	public function setRequiresRecomposition():Void
@@ -504,21 +541,16 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		}
 		if (!_incrementalSharedText) _clearSharedTextRenderer();
 		_textBounds.setTo(0.0, 0.0, 0.0, 0.0);
+		_bitmapLines = null;
 
-		if (_text == null || _text == "")
+		if (_hasNothingToDraw())
 		{
 			_renderer.clear();
 			if (_bitmapGeometry != null) _bitmapGeometry.invalidate();
 			_clearSharedTextRenderer();
 			_incrementalSharedText = false;
-			updateBorder();
-			_composedFormatLayoutRevision = _format.__layoutRevision;
-			return;
-		}
-
-		if (_resolvedTextFace == null) {
-			_clearSharedTextRenderer();
-			_incrementalSharedText = false;
+			if (isHorizontalAutoSize) _hitArea.width = 0.0;
+			if (isVerticalAutoSize) _hitArea.height = 0.0;
 			updateBorder();
 			_composedFormatLayoutRevision = _format.__layoutRevision;
 			return;

@@ -1,8 +1,14 @@
 package cases.text;
 
+import gx.errors.RangeError;
+import gx.text.BitmapFont;
 import gx.text.RichTextField;
+import gx.text.TextField;
+import gx.text.TextFieldAutoSize;
 import gx.text.TextFieldType;
+import gx.text.TextFormat;
 import gx.ui.Label;
+import gx.utils.Align;
 import utest.Assert;
 import utest.Test;
 
@@ -102,6 +108,72 @@ class TextFieldSizingTest extends Test {
 		field.text = "One line";
 		Assert.floatEquals(oneLine, field.height, 0.5);
 		field.dispose();
+	}
+
+	public function testABitmapFontsLinesAreMeasured():Void {
+		// Twice the font's own 8 pixels
+		var format = new TextFormat(BitmapFont.MINI, 16, 0, Align.LEFT, Align.TOP);
+		var field = new TextField(200, 100, "AB", format);
+		var pair = field.textWidth;
+		Assert.isTrue(pair > field.textBounds.width - 4 && pair < field.textBounds.width + 4, '$pair measured, ${field.textBounds.width} drawn');
+		Assert.equals(1, field.numLines);
+		Assert.equals(16.0, field.textHeight);
+
+		field.text = "AB\n\nABAB";
+		Assert.equals(3, field.numLines);
+		Assert.equals(48.0, field.textHeight);
+		Assert.equals(pair * 2, field.textWidth);
+		var line = field.getLineMetrics(0);
+		Assert.same([0.0, pair, 16.0, 14.0, 2.0, 0.0], [line.x, line.width, line.height, line.ascent, line.descent, line.leading]);
+		Assert.equals(0.0, field.getLineMetrics(1).width);
+		Assert.raises(() -> field.getLineMetrics(3), RangeError);
+		Assert.raises(() -> field.getLineMetrics(-1), RangeError);
+
+		field.format.leading = 3;
+		Assert.equals(3 * 22.0 - 6.0, field.textHeight);
+		Assert.equals(6.0, field.getLineMetrics(0).leading);
+		field.format.horizontalAlign = Align.RIGHT;
+		line = field.getLineMetrics(2);
+		Assert.floatEquals(200.0, line.x + line.width, 2.0);
+		// What there is no room for in the field is measured as well, so the field can be made to fit
+		field.height = 20;
+		Assert.equals(3 * 22.0 - 6.0, field.textHeight);
+
+		field.text = "AB AB AB";
+		field.wordWrap = true;
+		field.width = pair * 1.5;
+		Assert.equals(3, field.numLines);
+		Assert.equals(pair, field.textWidth);
+		field.dispose();
+	}
+
+	public function testAFieldWithoutTextHasNothingToMeasure():Void {
+		#if (js && html5)
+		var fonts = [BitmapFont.MINI, "_sans"];
+		#else
+		var fonts = [BitmapFont.MINI];
+		#end
+		for (font in fonts) {
+			var field = new TextField(200, 100, "", new TextFormat(font, 16));
+			var measured = () -> [field.width, field.height, field.textWidth, field.textHeight, field.numLines];
+			Assert.same([200.0, 100, 0, 0, 1], measured(), true, font);
+			field.text = "Some\ntext";
+			Assert.equals(2, field.numLines, font);
+			field.text = "";
+			Assert.same([200.0, 100, 0, 0, 1], measured(), true, font);
+			Assert.raises(() -> field.getLineMetrics(0), RangeError);
+
+			field.autoSize = TextFieldAutoSize.LEFT;
+			Assert.same([0.0, 0, 0, 0, 1], measured(), true, font);
+			field.text = "Some\ntext";
+			var full = measured();
+			Assert.isTrue(field.width > 0 && field.height > 0, font);
+			field.text = "";
+			Assert.same([0.0, 0, 0, 0, 1], measured(), true, font);
+			field.text = "Some\ntext";
+			Assert.same(full, measured(), true, font);
+			field.dispose();
+		}
 	}
 
 	public function testWrappingLabelStaysInsideItsWidth():Void {
