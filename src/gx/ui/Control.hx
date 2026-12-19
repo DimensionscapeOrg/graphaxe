@@ -430,6 +430,8 @@ class Control extends Sprite implements IFocusable
 		refreshThemeBranchRecursive(this);
 	}
 
+	/** Applies the theme anew to every control from `target` down, those included that a container keeps for itself. */
+	@:allow(gx.runtime.GraphaxeRuntime)
 	private static function refreshThemeBranchRecursive(target:DisplayObject):Void
 	{
 		if (target == null) return;
@@ -442,9 +444,8 @@ class Control extends Sprite implements IFocusable
 
 		var container:DisplayObjectContainer = Std.downcast(target, DisplayObjectContainer);
 		if (container == null) return;
-		for (index in 0...container.numChildren)
-		{
-			refreshThemeBranchRecursive(container.getChildAt(index));
-		}
+		// Not by `getChildAt`: a scroll container's names what it scrolls, and not its bars
+		var children = container.children, index = 0;
+		while (index < children.length) refreshThemeBranchRecursive(children[index++]);
 	}
 }

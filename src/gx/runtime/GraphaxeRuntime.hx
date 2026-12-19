@@ -728,7 +728,7 @@ class GraphaxeRuntime extends EventDispatcher
 	 */
 	public function reapplyTheme():Void
 	{
-		applyThemeRecursive(stage);
+		Control.refreshThemeBranchRecursive(stage);
 	}
 
 	private inline function get_viewport():Viewport
@@ -2623,25 +2623,6 @@ class GraphaxeRuntime extends EventDispatcher
 		if (resolved <= 0.0) resolved = pixelRatio > 0.0 ? pixelRatio : 1.0;
 		return resolved;
 	}
-
-	private function applyThemeRecursive(target:DisplayObject):Void
-	{
-		if (target == null) return;
-
-		var control:Control = Std.downcast(target, Control);
-		if (control != null)
-		{
-			control.__refreshCurrentTheme(true);
-		}
-
-		var container:DisplayObjectContainer = Std.downcast(target, DisplayObjectContainer);
-		if (container == null) return;
-		for (index in 0...container.numChildren)
-		{
-			applyThemeRecursive(container.getChildAt(index));
-		}
-	}
-
 }
 
 private class RenderTextureBundleFrame

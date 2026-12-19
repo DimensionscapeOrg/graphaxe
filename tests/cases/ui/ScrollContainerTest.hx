@@ -4,6 +4,7 @@ import gx.display.Quad;
 import gx.display.DisplayObject;
 import gx.display.Stage;
 import gx.events.Event;
+import gx.ui.Control;
 import gx.ui.List;
 import gx.ui.ListItemRenderer;
 import gx.ui.DataProvider;
@@ -58,6 +59,24 @@ class ScrollContainerTest extends Test
 			bar.validate();
 			Assert.equals(1, bar.numChildren);
 		}
+	}
+
+	public function testANewThemeReachesTheScrollBars():Void
+	{
+		var stage = new Stage(400, 400);
+		var container = new ScrollContainer();
+		container.verticalScrollBar = new ScrollBar(Orientation.VERTICAL);
+		container.horizontalScrollBar = new ScrollBar(Orientation.HORIZONTAL);
+		var inside = new ScrollBar(Orientation.VERTICAL);
+		container.addChild(inside);
+		stage.addChild(container);
+
+		var theme = new ListingTheme();
+		container.theme = theme;
+		Assert.equals(4, theme.styled.length);
+		for (control in [container, container.verticalScrollBar, container.horizontalScrollBar, inside])
+			Assert.isTrue(theme.styled.contains(control));
+		stage.dispose();
 	}
 
 	public function testReplacedScrollBarsLeaveTheContainer():Void
@@ -117,5 +136,15 @@ class ScrollContainerTest extends Test
 			Assert.notNull(renderer);
 			if (renderer != null) Assert.equals(["a", "b", "c"][row], renderer.data);
 		}
+	}
+}
+
+private class ListingTheme extends Theme
+{
+	public var styled:Array<Control> = [];
+
+	public override function styleControl(control:Control):Void
+	{
+		styled.push(control);
 	}
 }
