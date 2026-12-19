@@ -2,6 +2,8 @@ package cases.ui;
 
 import gx.display.Quad;
 import gx.display.DisplayObject;
+import gx.display.Stage;
+import gx.events.Event;
 import gx.ui.List;
 import gx.ui.ListItemRenderer;
 import gx.ui.DataProvider;
@@ -14,6 +16,36 @@ import utest.Test;
 
 class ScrollContainerTest extends Test
 {
+	public function testAScrollIsHeardOnce():Void
+	{
+		var stage = new Stage(400, 400);
+		var container = new ScrollContainer();
+		container.verticalScrollBar = new ScrollBar(Orientation.VERTICAL);
+		container.horizontalScrollBar = new ScrollBar(Orientation.HORIZONTAL);
+		container.setContentSize(500.0, 500.0);
+		container.setSize(100.0, 100.0);
+		stage.addChild(container);
+		var heard:Array<Float> = [];
+		container.addEventListener(Event.SCROLL, function(_) heard.push(container.verticalScrollPosition + container.horizontalScrollPosition / 1000));
+
+		container.verticalScrollPosition = 50.0;
+		Assert.same([50.0], heard);
+		Assert.equals(50.0, container.verticalScrollBar.value);
+		container.verticalScrollBar.value = 80.0;
+		Assert.same([50.0, 80.0], heard);
+		Assert.equals(80.0, container.verticalScrollPosition);
+		container.horizontalScrollPosition = 200.0;
+		container.horizontalScrollBar.value = 100.0;
+		Assert.same([50.0, 80.0, 80.2, 80.1], heard);
+
+		// Less to scroll through takes the position with it, which is no scroll of anybody's
+		container.setContentSize(500.0, 120.0);
+		Assert.equals(container.verticalScrollBar.maximum, container.verticalScrollPosition);
+		Assert.equals(container.verticalScrollPosition, container.verticalScrollBar.value);
+		Assert.equals(4, heard.length);
+		stage.dispose();
+	}
+
 	public function testReplacedScrollBarsLeaveTheContainer():Void
 	{
 		var list = new List<String>();

@@ -461,13 +461,14 @@ class ScrollContainer extends Control
 
 	private function onVerticalScroll(_):Void
 	{
-		if (verticalScrollBarValue == null) return;
+		// The bar tells of it as well when it is put where the content already is
+		if (verticalScrollBarValue == null || verticalScrollBarValue.value == verticalScrollPositionValue) return;
 		verticalScrollPosition = verticalScrollBarValue.value;
 	}
 
 	private function onHorizontalScroll(_):Void
 	{
-		if (horizontalScrollBarValue == null) return;
+		if (horizontalScrollBarValue == null || horizontalScrollBarValue.value == horizontalScrollPositionValue) return;
 		horizontalScrollPosition = horizontalScrollBarValue.value;
 	}
 
