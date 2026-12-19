@@ -47,7 +47,7 @@ class Stage extends Sprite
 	public var cameraPosition(get, never):Vector3D;
 	/** Background clear color used by the runtime. */
 	public var color(get, set):Int;
-	/** Currently focused display object, if any. */
+	/** Currently focused display object, if any. A `TextField` one can type in hands the focus on to a part of it: ask its `isFocused`. */
 	public var focus(get, set):DisplayObject;
 	/** Perspective field of view in radians. */
 	public var fieldOfView(get, set):Float;
@@ -430,7 +430,7 @@ class Stage extends Sprite
 
 	private function set_focus(value:DisplayObject):DisplayObject
 	{
-		var resolved = value != null && value.stage == this ? value : null;
+		var resolved = value != null && value.stage == this ? value.__getFocusTarget() : null;
 		if (_focus == resolved) return resolved;
 
 		var previous = _focus;

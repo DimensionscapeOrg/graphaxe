@@ -7,6 +7,7 @@ import gx.display.MeshBatch;
 import gx.errors.ArgumentError;
 import gx.errors.LookupError;
 import gx.events.Event;
+import gx.events.FocusEvent;
 import gx.math.Point;
 import gx.math.Rectangle;
 import gx.rendering.AntialiasMode;
@@ -526,6 +527,8 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		{
 			_ensureRichProxy();
 			_syncRichProxy();
+			// What had the focus as a field to look at has it as one to type in
+			if (stage != null && stage.focus == this) stage.focus = this;
 			_composedFormatLayoutRevision = _format.__layoutRevision;
 			return;
 		}
@@ -600,7 +603,21 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		if (_richProxy != null) return;
 		_richProxy = new RichTextField();
 		_richProxy.interactive = interactive;
+		// The Tab key stops at this field, which hands the focus on
+		_richProxy.tabEnabled = false;
+		_richProxy.addEventListener(FocusEvent.FOCUS_IN, onProxyFocusChanged);
+		_richProxy.addEventListener(FocusEvent.FOCUS_OUT, onProxyFocusChanged);
 		addChild(_richProxy);
+	}
+
+	private function onProxyFocusChanged(event:FocusEvent):Void
+	{
+		dispatchEvent(new FocusEvent(event.type, event.relatedObject));
+	}
+
+	private override function __getFocusTarget():DisplayObject
+	{
+		return _richProxy != null ? _richProxy : this;
 	}
 
 	private function _disposeRichProxy():Void
@@ -631,7 +648,6 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		_richProxy.gridFitType = _gridFitType;
 		_richProxy.embeddedFontRenderMode = _embeddedFontRenderMode;
 		_richProxy.needsSoftKeyboard = _needsSoftKeyboard;
-		_richProxy.tabEnabled = _tabEnabled;
 		_richProxy.softKeyboardInputAreaOfInterest = _softKeyboardInputAreaOfInterest;
 		_richProxy.type = _plainType;
 		_richProxy.selectable = _plainSelectable;
@@ -1208,13 +1224,12 @@ class TextField extends DisplayObjectContainer implements IFocusable
 	private function set_tabEnabled(value:Bool):Bool
 	{
 		_tabEnabled = value;
-		if (_richProxy != null) _richProxy.tabEnabled = value;
 		return value;
 	}
 
 	private function get_isFocused():Bool
 	{
-		return stage != null && stage.focus == this;
+		return stage != null && stage.focus == __getFocusTarget();
 	}
 
 	private function get_type():TextFieldType

@@ -1548,6 +1548,13 @@ class DisplayObject extends EventDispatcher implements gx.motion.tween.Tweenable
 		return 0;
 	}
 
+	/** What has the focus when this is given it: a part of it, for one that has a part of it do the typing. */
+	@:allow(gx.display.Stage)
+	private function __getFocusTarget():DisplayObject
+	{
+		return this;
+	}
+
 	@:allow(gx.display.DisplayObjectContainer)
 	@:allow(gx.display.Stage)
 	@:allow(gx.display.BitmapData)

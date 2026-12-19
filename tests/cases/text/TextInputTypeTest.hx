@@ -1,15 +1,12 @@
 package cases.text;
 
 import gx.GraphaxeConfig;
-import gx._internal.lime.rendering.GLRenderContext;
 import gx.display.Sprite;
 import gx.runtime.GraphaxeRuntime;
-import gx.runtime.Window;
 import gx.text.RichTextField;
 import gx.text.TextFieldType;
-import lime.math.Rectangle;
-import lime.ui.TextInputReturnKey;
 import lime.ui.TextInputType;
+import support.KeyboardProbe;
 import utest.Assert;
 import utest.Test;
 
@@ -18,8 +15,6 @@ import utest.Test;
  * typed, and can learn it, unless it is told before text input begins that it is one.
  */
 @:access(gx.runtime.GraphaxeRuntime)
-@:access(gx.runtime.Window)
-@:access(lime.ui.Window)
 class TextInputTypeTest extends Test
 {
 	private var backend:KeyboardProbe;
@@ -33,17 +28,7 @@ class TextInputTypeTest extends Test
 		backend = new KeyboardProbe();
 		root = new Sprite();
 		runtime = new GraphaxeRuntime(new GraphaxeConfig(400, 400), function() return root, new KeyboardProbeContext());
-
-		var native:lime.ui.Window = Type.createEmptyInstance(lime.ui.Window);
-		Reflect.setField(native, "__backend", backend);
-		native.__textInputType = TextInputType.TEXT;
-		native.__textInputReturnKey = TextInputReturnKey.DEFAULT;
-		for (name in ["onTextEdit", "onTextInput", "onKeyDown"]) Reflect.setField(native, name, new lime.app.Event<Void->Void>());
-
-		var window:Window = Type.createEmptyInstance(Window);
-		window.runtime = runtime;
-		window.nativeWindow = native;
-		runtime.__setWindow(window);
+		backend.attach(runtime);
 		runtime.root = root;
 	}
 
@@ -130,46 +115,4 @@ class TextInputTypeTest extends Test
 		root.addChild(field);
 		return field;
 	}
-}
-
-/** Stands in for Lime's own window, and keeps what it is told in the order it is told it. */
-private class KeyboardProbe
-{
-	public var enabled:Bool = false;
-	public var type:TextInputType = TextInputType.TEXT;
-
-	private var heard:Array<String> = [];
-
-	public function new() {}
-
-	/** What was heard since this was last asked. */
-	public function told():String
-	{
-		var result = heard.join(" ");
-		heard = [];
-		return result;
-	}
-
-	@:keep public function setTextInputEnabled(value:Bool):Bool
-	{
-		if (enabled != value) heard.push(value ? "on" : "off");
-		return enabled = value;
-	}
-
-	@:keep public function getTextInputEnabled():Bool return enabled;
-
-	@:keep public function setTextInputRect(value:Rectangle):Rectangle return value;
-
-	@:keep public function setTextInputType(type:TextInputType, returnKey:TextInputReturnKey):Void
-	{
-		this.type = type;
-		heard.push(type);
-	}
-}
-
-private class KeyboardProbeContext extends GLRenderContext
-{
-	public function new() super();
-
-	override public function flushCommands():Void {}
 }

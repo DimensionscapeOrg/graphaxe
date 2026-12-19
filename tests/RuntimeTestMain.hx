@@ -38,6 +38,7 @@ class RuntimeTestMain
 		runner.addCase(new cases.text.TextDevicePlacementTest());
 		runner.addCase(new cases.text.TextEngineValueObjectTest());
 		runner.addCase(new cases.text.TextExtensionValueObjectTest());
+		runner.addCase(new cases.text.TextFieldInputTest());
 		runner.addCase(new cases.text.TextFieldSizingTest());
 		runner.addCase(new cases.text.TextIncrementalTest());
 		runner.addCase(new cases.text.TextInputTypeTest());
