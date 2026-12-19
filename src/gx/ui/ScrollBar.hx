@@ -126,6 +126,7 @@ class ScrollBar extends Control
 		var thumbTravel = Math.max(0.0, travel - thumbSizeValue);
 		var normalized = range > 0.0 ? (valueValue - minimumValue) / range : 0.0;
 		thumbPositionValue = thumbTravel * normalized;
+		if (thumb == null) return;
 
 		if (orientationValue == Orientation.VERTICAL)
 		{

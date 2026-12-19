@@ -46,6 +46,20 @@ class ScrollContainerTest extends Test
 		stage.dispose();
 	}
 
+	public function testAScrollBarIsDrawnWithoutSkins():Void
+	{
+		for (orientation in [Orientation.VERTICAL, Orientation.HORIZONTAL])
+		{
+			var bar = new ScrollBar(orientation, false);
+			bar.validate();
+			Assert.equals(bar.thickness, orientation == Orientation.VERTICAL ? bar.width : bar.height);
+			// The track alone is a skin as well
+			bar.trackSkinFactory = () -> new Quad(1, 1);
+			bar.validate();
+			Assert.equals(1, bar.numChildren);
+		}
+	}
+
 	public function testReplacedScrollBarsLeaveTheContainer():Void
 	{
 		var list = new List<String>();
