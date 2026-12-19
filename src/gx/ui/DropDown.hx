@@ -50,7 +50,10 @@ class DropDown<T> extends Control
 	private var helperPoint:Point = new Point();
 	private var itemHeightValue:Float = 34.0;
 	private var itemRendererFactoryValue:Void->ListItemRenderer<T>;
+	/** Whether the next release may end the press or the click that opened the popup, and so not be one to close it by. */
 	private var ignoreNextStageRelease:Bool = false;
+	/** Whether the popup opened in this frame: the stage may yet hear of the press that opened it. */
+	private var justOpened:Bool = false;
 	private var openValue:Bool = false;
 	private var openPolicyValue:DropDownOpenPolicy = DropDownOpenPolicy.AUTO;
 	@:allow(gx.ui.DefaultTheme)
@@ -133,9 +136,11 @@ class DropDown<T> extends Control
 		preparePopup();
 		openValue = true;
 		ignoreNextStageRelease = true;
+		justOpened = true;
 		stage.addChild(popupList);
 		popupList.validate();
 		positionPopup();
+		addEventListener(Event.ENTER_FRAME, onFrameAfterOpening);
 		stage.addEventListener(PointerEvent.POINTER, onStageTouch);
 		stage.addEventListener(ResizeEvent.RESIZE, onStageResize);
 		stage.focus = popupList;
@@ -157,6 +162,7 @@ class DropDown<T> extends Control
 		if (!openValue) return;
 		openValue = false;
 		ignoreNextStageRelease = false;
+		removeEventListener(Event.ENTER_FRAME, onFrameAfterOpening);
 		if (popupList.parent != null) popupList.removeFromParent();
 		if (stage != null)
 		{
@@ -250,9 +256,16 @@ class DropDown<T> extends Control
 		close();
 	}
 
+	private function onFrameAfterOpening(_):Void
+	{
+		justOpened = false;
+		removeEventListener(Event.ENTER_FRAME, onFrameAfterOpening);
+	}
+
 	private function onStageTouch(event:Event):Void
 	{
 		var pointerEvent:PointerEvent = cast event;
+		if (!justOpened && pointerEvent.getPointer(stage, PointerPhase.BEGAN) != null) ignoreNextStageRelease = false;
 		var pointer:Pointer = pointerEvent.getPointer(stage, PointerPhase.ENDED);
 		if (pointer == null) return;
 		if (pointer.deviceType == PointerDeviceType.MOUSE && pointer.button != 0) return;

@@ -3,6 +3,11 @@ package cases.ui;
 import gx.display.Stage;
 import gx.events.Event;
 import gx.events.KeyboardEvent;
+import gx.events.MouseEvent;
+import gx.events.PointerDeviceType;
+import gx.events.PointerEvent;
+import gx.events.PointerPhase;
+import gx.events.PointerProcessor;
 import gx.ui.ComponentGroup;
 import gx.ui.Control;
 import gx.ui.DataProvider;
@@ -131,6 +136,57 @@ class SelectionControlsTest extends Test
 		picker.dispose();
 		last.addItemAt("first", 0);
 		Assert.equals(0, changes);
+	}
+
+	public function testAClickElsewhereClosesADropDownHoweverItOpened():Void
+	{
+		var stage = new Stage(400, 400);
+		var picker = new DropDown(new DataProvider(["a", "b", "c"]));
+		stage.addChild(picker);
+		var processor = new PointerProcessor(stage);
+		var move = function(phase:PointerPhase, x:Float, y:Float)
+		{
+			processor.enqueue(0, phase, x, y, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, 0);
+			processor.advanceTime(0.016);
+			stage.advanceEnterFrame(0.016);
+		};
+
+		// By a key, or a call of the program's
+		stage.focus = picker;
+		press(picker, KeyCode.SPACE);
+		stage.advanceEnterFrame(0.016);
+		Assert.isTrue(picker.isOpen);
+		move(PointerPhase.BEGAN, 390, 390);
+		Assert.isTrue(picker.isOpen);
+		move(PointerPhase.ENDED, 390, 390);
+		Assert.isFalse(picker.isOpen);
+
+		// By a click on it
+		move(PointerPhase.BEGAN, 20, 20);
+		move(PointerPhase.ENDED, 20, 20);
+		Assert.isTrue(picker.isOpen);
+		move(PointerPhase.BEGAN, 390, 390);
+		move(PointerPhase.ENDED, 390, 390);
+		Assert.isFalse(picker.isOpen);
+
+		// By a press or a click elsewhere, which isn't one to close it by
+		var open = function(_) picker.open();
+		for (type in ([PointerEvent.POINTER, MouseEvent.MOUSE_DOWN, MouseEvent.MOUSE_UP, MouseEvent.CLICK] : Array<String>))
+		{
+			var opener = new gx.display.Quad(20, 20);
+			opener.x = opener.y = 300;
+			stage.addChild(opener);
+			opener.addEventListener(type, open);
+			move(PointerPhase.BEGAN, 310, 310);
+			move(PointerPhase.ENDED, 310, 310);
+			Assert.isTrue(picker.isOpen, type);
+			opener.removeFromParent(true);
+			move(PointerPhase.BEGAN, 390, 390);
+			move(PointerPhase.ENDED, 390, 390);
+			Assert.isFalse(picker.isOpen, type);
+		}
+		processor.dispose();
+		stage.dispose();
 	}
 
 	private static function press(control:Control, key:KeyCode):Void
