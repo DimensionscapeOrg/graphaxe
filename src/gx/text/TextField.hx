@@ -512,6 +512,8 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		return _text == null || _text == "" || _resolvedTextFace == null;
 	}
 
+	@:noCompletion
+	@:dox(hide)
 	public function setRequiresRecomposition():Void
 	{
 		recompose();

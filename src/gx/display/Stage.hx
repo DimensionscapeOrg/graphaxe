@@ -107,6 +107,8 @@ class Stage extends Sprite
 	 * @param deltaSeconds Elapsed time in seconds.
 	 * @param metrics Optional metrics sink updated with timing and listener counts.
 	 */
+	@:noCompletion
+	@:dox(hide)
 	public function advanceEnterFrame(deltaSeconds:Float, ?metrics:UpdatePhaseMetrics):Void
 	{
 		var listenerCount = _enterFrameListeners.length;
@@ -161,6 +163,8 @@ class Stage extends Sprite
 	}
 
 	/** Dispatches the stage-level `RENDER` event to registered listeners, then paints the canvases that were drawn on, by them too. */
+	@:noCompletion
+	@:dox(hide)
 	public function advanceRender():Void
 	{
 		tellRenderListeners();
