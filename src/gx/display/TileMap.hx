@@ -705,7 +705,7 @@ class TileMap extends DisplayObject
 			layer.__followTileset();
 			var layerTranslationX = resolveLayerTranslationX(layer);
 			var layerTranslationY = resolveLayerTranslationY(layer);
-			findChunksInView(visibleRect, layerTranslationX, layerTranslationY);
+			findChunksInView(layer, visibleRect, layerTranslationX, layerTranslationY);
 			var layerAlpha = worldAlpha * layer.alpha;
 			if (layerAlpha <= 0.0) continue;
 
@@ -768,7 +768,7 @@ class TileMap extends DisplayObject
 			var layer = layers[layerIndex];
 			if (layer == null || !layer.visible || layer.alpha <= 0.0 || layer.tileset == null) continue;
 
-			findChunksInView(visibleRect, resolveLayerTranslationX(layer), resolveLayerTranslationY(layer));
+			findChunksInView(layer, visibleRect, resolveLayerTranslationX(layer), resolveLayerTranslationY(layer));
 			for (chunkY in minChunkY...maxChunkY + 1)
 			{
 				for (chunkX in minChunkX...maxChunkX + 1)
@@ -783,13 +783,42 @@ class TileMap extends DisplayObject
 	}
 
 	/** Sets `minChunkX` to `maxChunkY` to the chunks that a layer moved by this much has in `visibleRect`. */
-	private function findChunksInView(visibleRect:Rectangle, layerTranslationX:Float, layerTranslationY:Float):Void
+	private function findChunksInView(layer:TileMapLayer, visibleRect:Rectangle, layerTranslationX:Float, layerTranslationY:Float):Void
 	{
+		var width = chunkWidth * tileWidth, height = chunkHeight * tileHeight;
 		var left = visibleRect.x - layerTranslationX, top = visibleRect.y - layerTranslationY;
-		minChunkX = floorDivFloat(left, chunkWidth * tileWidth);
-		minChunkY = floorDivFloat(top, chunkHeight * tileHeight);
-		maxChunkX = floorDivFloat(left + visibleRect.width - 0.0001, chunkWidth * tileWidth);
-		maxChunkY = floorDivFloat(top + visibleRect.height - 0.0001, chunkHeight * tileHeight);
+		var firstX = Math.ffloor(left / width), lastX = Math.ffloor((left + visibleRect.width - 0.0001) / width);
+		var firstY = Math.ffloor(top / height), lastY = Math.ffloor((top + visibleRect.height - 0.0001) / height);
+
+		// A map scaled to next to nothing shows places for more chunks than could be looked at, or than an Int counts:
+		// where there are more places than chunks, it is from the first chunk there is to the last
+		if (!((lastX - firstX + 1.0) * (lastY - firstY + 1.0) <= layer.chunks.length))
+		{
+			var lowestX = Math.POSITIVE_INFINITY, lowestY = lowestX, highestX = Math.NEGATIVE_INFINITY, highestY = highestX;
+			for (chunk in layer.chunks)
+			{
+				if (chunk.chunkX < lowestX) lowestX = chunk.chunkX;
+				if (chunk.chunkX > highestX) highestX = chunk.chunkX;
+				if (chunk.chunkY < lowestY) lowestY = chunk.chunkY;
+				if (chunk.chunkY > highestY) highestY = chunk.chunkY;
+			}
+			// What isn't a number, as infinite places come to, leaves the whole layer
+			if (!(firstX >= lowestX)) firstX = lowestX;
+			if (!(firstY >= lowestY)) firstY = lowestY;
+			if (!(lastX <= highestX)) lastX = highestX;
+			if (!(lastY <= highestY)) lastY = highestY;
+			if (firstX > lastX || firstY > lastY)
+			{
+				minChunkX = minChunkY = 0;
+				maxChunkX = maxChunkY = -1;
+				return;
+			}
+		}
+
+		minChunkX = Std.int(firstX);
+		minChunkY = Std.int(firstY);
+		maxChunkX = Std.int(lastX);
+		maxChunkY = Std.int(lastY);
 	}
 
 	private function measureBoundsForRange(firstLayerIndex:Int, lastLayerIndex:Int, out:Rectangle):Rectangle
@@ -1430,11 +1459,6 @@ class TileMap extends DisplayObject
 		var maxX = target.right > other.right ? target.right : other.right;
 		var maxY = target.bottom > other.bottom ? target.bottom : other.bottom;
 		target.setTo(minX, minY, maxX - minX, maxY - minY);
-	}
-
-	private static inline function floorDivFloat(value:Float, divisor:Int):Int
-	{
-		return Std.int(Math.floor(value / divisor));
 	}
 
 	private inline function resolveFirstLayerIndex(value:Int):Int

@@ -54,6 +54,32 @@ class TileMapPlacesTest extends Test {
 		}
 	}
 
+	/** A view of far more than the map, as one shrunk to next to nothing has, goes through no more of it than there is. */
+	@:access(gx.display.TileMap)
+	@:access(gx.display.TileMapLayer)
+	public function testAViewOfMoreThanTheMapGoesThroughTheMap():Void {
+		scatter();
+		for (reach in [200.0, 3000.0, 1e12, 1e300]) for (index in 0...3) {
+			var chunks = layers[index].layer.chunks, first = chunks[0];
+			var left = first.chunkX, right = left, top = first.chunkY, bottom = top;
+			for (chunk in chunks) {
+				left = chunk.chunkX < left ? chunk.chunkX : left;
+				right = chunk.chunkX > right ? chunk.chunkX : right;
+				top = chunk.chunkY < top ? chunk.chunkY : top;
+				bottom = chunk.chunkY > bottom ? chunk.chunkY : bottom;
+			}
+			Assert.isTrue(map.fitsOneDraw(new Rectangle(-reach, -reach, 2 * reach, 2 * reach), index, index));
+			Assert.same([left, top, right, bottom], [map.minChunkX, map.minChunkY, map.maxChunkX, map.maxChunkY]);
+
+			// Beside the map there is none of it, however much is seen
+			map.fitsOneDraw(new Rectangle(200, 200, reach, reach), index, index);
+			Assert.isTrue(map.maxChunkX < map.minChunkX && map.maxChunkY < map.minChunkY);
+		}
+		layers[0].layer.clearRect(-100, -100, 200, 200);
+		map.fitsOneDraw(new Rectangle(-200, -200, 400, 400), 0, 0);
+		Assert.isTrue(map.maxChunkX < map.minChunkX);
+	}
+
 	/** What is under a point is the tile of the topmost layer that is seen and has one there. Views of the map say the same. */
 	public function testWhatIsUnderAPoint():Void {
 		scatter();
