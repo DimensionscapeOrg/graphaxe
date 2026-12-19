@@ -29,6 +29,8 @@ import gx.errors.RangeError;
  *
  * `TextField` is the lightweight single-format text surface. It stays on the cheap rendering path
  * for normal labels and promotes internally only when editable selection/input features are needed.
+ *
+ * @event Event.CHANGE Dispatched when the user has edited the text; what the program does to it is no such change.
  */
 class TextField extends DisplayObjectContainer implements IFocusable
 {
@@ -605,9 +607,16 @@ class TextField extends DisplayObjectContainer implements IFocusable
 		_richProxy.interactive = interactive;
 		// The Tab key stops at this field, which hands the focus on
 		_richProxy.tabEnabled = false;
+		_richProxy.addEventListener(Event.CHANGE, onProxyChanged);
 		_richProxy.addEventListener(FocusEvent.FOCUS_IN, onProxyFocusChanged);
 		_richProxy.addEventListener(FocusEvent.FOCUS_OUT, onProxyFocusChanged);
 		addChild(_richProxy);
+	}
+
+	private function onProxyChanged(event:Event):Void
+	{
+		_text = _richProxy.text;
+		dispatchEventWith(Event.CHANGE);
 	}
 
 	private function onProxyFocusChanged(event:FocusEvent):Void

@@ -2,11 +2,13 @@ package cases.text;
 
 import gx.GraphaxeConfig;
 import gx.display.Sprite;
+import gx.events.Event;
 import gx.events.FocusEvent;
 import gx.events.KeyboardEvent;
 import gx.events.PointerDeviceType;
 import gx.events.PointerPhase;
 import gx.runtime.GraphaxeRuntime;
+import gx.text.RichTextField;
 import gx.text.TextField;
 import gx.text.TextFieldType;
 import lime.ui.KeyCode;
@@ -110,6 +112,56 @@ class TextFieldInputTest extends Test
 		Assert.isTrue(field.isFocused);
 		keyboard.enter("typed");
 		Assert.equals("typed", field.text);
+	}
+
+	public function testWhatTheUserDoesToTheTextIsAChange():Void
+	{
+		var plain = field(0), rich = new RichTextField();
+		rich.type = TextFieldType.INPUT;
+		rich.width = 200;
+		rich.height = 30;
+		rich.y = 50;
+		root.addChild(rich);
+		for (field in [plain, rich])
+		{
+			var heard:Array<String> = [];
+			field.addEventListener(Event.CHANGE, function(_) heard.push(field.text));
+			// What the program does isn't
+			field.text = "ab";
+			field.appendText("c");
+			field.replaceText(0, 1, "A");
+			field.setSelection(3, 3);
+			Assert.same([], heard);
+
+			runtime.stage.focus = field;
+			keyboard.enter("d");
+			keyboard.press(KeyCode.BACKSPACE);
+			Assert.same(["Abcd", "Abc"], heard);
+
+			// Nor is what comes to nothing
+			field.maxChars = 3;
+			field.setSelection(3, 3);
+			keyboard.enter("e");
+			Assert.same(["Abcd", "Abc"], heard);
+		}
+	}
+
+	public function testDraggingSelectedTextElsewhereIsAChange():Void
+	{
+		var rich = new RichTextField();
+		rich.type = TextFieldType.INPUT;
+		rich.width = 200;
+		rich.height = 30;
+		rich.text = "one two";
+		root.addChild(rich);
+		var heard:Array<String> = [];
+		rich.addEventListener(Event.CHANGE, function(_) heard.push(rich.text));
+		rich.setSelection(0, 4);
+		var from = rich.getCharBoundaries(1), to = rich.getCharBoundaries(6);
+		pointer(PointerPhase.BEGAN, from.x + 1, from.y + 5);
+		pointer(PointerPhase.MOVED, to.x + to.width + 5, to.y + 5);
+		pointer(PointerPhase.ENDED, to.x + to.width + 5, to.y + 5);
+		Assert.same(["twoone "], heard);
 	}
 
 	private function field(y:Float):TextField

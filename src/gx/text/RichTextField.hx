@@ -70,6 +70,7 @@ import gx.text.EmbeddedFontRenderMode;
  * This class supports plain text, `htmlText`, selection, input, scrolling, custom extensions,
  * and full renderer-hosted presentation inside the canonical `gx.text` API.
  *
+ * @event Event.CHANGE Dispatched when the user has edited the text; what the program does to it is no such change.
  * @event TextEvent.LINK Dispatched when an `event:` hyperlink run is activated.
  * @event softKeyboardActivating Dispatched before the field requests the platform soft keyboard.
  * @event softKeyboardActivate Dispatched after the field activates soft-keyboard input.
@@ -2340,7 +2341,8 @@ class RichTextField extends TextField {
 		return __usesPasswordGeometry() ? __getCaretPosition(caretIndex, _textEngine.getWrapCaretAffinity()).x : null;
 	}
 
-	private function __replaceTextInternal(value:String, startIndex:Int, endIndex:Int, applyInputFilters:Bool):Void {
+	/** Replaces a range of the text: for the user, whose input the field may filter and who is told of, or for the program. */
+	private function __replaceTextInternal(value:String, startIndex:Int, endIndex:Int, byUser:Bool):Void {
 		__clearVerticalCaretTargetX();
 		_textLayout.enableAutoScrollToCaret();
 		__clearSelectionState();
@@ -2354,7 +2356,7 @@ class RichTextField extends TextField {
 			replaceEndIndex = swapIndex;
 		}
 
-		if (applyInputFilters) {
+		if (byUser) {
 			replacementText = __applyInputFilters(replacementText, replaceStartIndex, replaceEndIndex);
 		}
 
@@ -2365,6 +2367,7 @@ class RichTextField extends TextField {
 		__clearHtmlSource();
 		_rawText = _rawText.substring(0, replaceStartIndex) + replacementText + _rawText.substring(replaceEndIndex);
 		_textEngine.replace(replacementText, replaceStartIndex, replaceEndIndex);
+		if (byUser) dispatchEventWith(Event.CHANGE);
 	}
 
 	private inline function __isTextCompositionActive():Bool {
@@ -2384,6 +2387,7 @@ class RichTextField extends TextField {
 			return true;
 		}
 		__applyImeComposition(text, start, length);
+		dispatchEventWith(Event.CHANGE);
 		return true;
 	}
 
@@ -4595,10 +4599,11 @@ class RichTextField extends TextField {
 		}
 
 		if (__hasSelectionDrag()) {
+			var moved:Bool = false;
 			if (_selectionDragActive) {
 				__updateSelectionDragFromLocalPoint(_getLocalGlobalPosition(mouseEvent.globalX, mouseEvent.globalY, _scratchLocalPoint));
 				if (_selectionDragTargetIndex != null) {
-					__moveSelectedTextToIndex(_selectionDragTargetIndex);
+					moved = __moveSelectedTextToIndex(_selectionDragTargetIndex);
 				}
 			} else if (isLeftButton) {
 				__setCollapsedSelection(_selectionDragInitialIndex);
@@ -4614,6 +4619,7 @@ class RichTextField extends TextField {
 			} else {
 				__scheduleVisualUpdate();
 			}
+			if (moved) dispatchEventWith(Event.CHANGE);
 			return;
 		}
 
