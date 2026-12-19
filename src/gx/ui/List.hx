@@ -235,7 +235,7 @@ class List<T> extends ScrollContainer
 		switch ((cast event : KeyboardEvent).keyCode)
 		{
 			case KeyCode.UP:
-				nextIndex = selectedIndexValue < 0 ? 0 : selectedIndexValue - 1;
+				nextIndex = selectedIndexValue <= 0 ? 0 : selectedIndexValue - 1;
 			case KeyCode.DOWN:
 				nextIndex = selectedIndexValue < 0 ? 0 : selectedIndexValue + 1;
 			case KeyCode.PAGE_UP:

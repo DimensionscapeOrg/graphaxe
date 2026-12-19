@@ -1,13 +1,18 @@
 package cases.ui;
 
+import gx.display.Stage;
 import gx.events.Event;
+import gx.events.KeyboardEvent;
 import gx.ui.ComponentGroup;
+import gx.ui.Control;
 import gx.ui.DataProvider;
+import gx.ui.DropDown;
 import gx.ui.List;
 import gx.ui.ListItemRenderer;
 import gx.ui.RadioButton;
 import gx.ui.Slider;
 import gx.ui.TabBar;
+import lime.ui.KeyCode;
 import utest.Assert;
 import utest.Test;
 
@@ -65,6 +70,40 @@ class SelectionControlsTest extends Test
 		list.selectedIndex = 1;
 		list.dataProvider = new DataProvider(["x"]);
 		Assert.equals(-1, list.selectedIndex);
+	}
+
+	public function testUpOnTheFirstRowKeepsItSelected():Void
+	{
+		var stage = new Stage(400, 400);
+		var list = new List(new DataProvider(["a", "b", "c"]));
+		var picker = new DropDown(new DataProvider(["a", "b", "c"]));
+		stage.addChild(list);
+		stage.addChild(picker);
+		var changes = 0;
+
+		stage.focus = list;
+		list.selectedIndex = 1;
+		list.addEventListener(Event.CHANGE, function(_) changes++);
+		press(list, KeyCode.UP);
+		Assert.equals(0, list.selectedIndex);
+		press(list, KeyCode.UP);
+		Assert.equals(0, list.selectedIndex);
+		Assert.equals(1, changes);
+
+		changes = 0;
+		stage.focus = picker;
+		picker.selectedIndex = 1;
+		picker.addEventListener(Event.CHANGE, function(_) changes++);
+		press(picker, KeyCode.UP);
+		press(picker, KeyCode.UP);
+		Assert.equals(0, picker.selectedIndex);
+		Assert.equals(1, changes);
+		stage.dispose();
+	}
+
+	private static function press(control:Control, key:KeyCode):Void
+	{
+		control.dispatchEvent(new KeyboardEvent(KeyboardEvent.KEY_DOWN, key));
 	}
 
 	public function testListDispatchesOneTriggeredPerRowClick():Void

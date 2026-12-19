@@ -295,7 +295,7 @@ class DropDown<T> extends Control
 		switch (keyCode)
 		{
 			case KeyCode.UP:
-				selectedIndex = selectedIndexValue < 0 ? length - 1 : selectedIndexValue - 1;
+				selectedIndex = selectedIndexValue < 0 ? length - 1 : Std.int(Math.max(0, selectedIndexValue - 1));
 			case KeyCode.DOWN:
 				selectedIndex = selectedIndexValue < 0 ? 0 : selectedIndexValue + 1;
 			case KeyCode.HOME:
