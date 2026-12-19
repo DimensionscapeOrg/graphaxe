@@ -247,7 +247,7 @@ class RichTextField extends TextField {
 	public var maxScrollV(get, never):Int;
 	/** Whether wheel scrolling is enabled while the pointer is over the field. */
 	public var mouseWheelEnabled(get, set):Bool;
-	/** Whether compiled font metrics should be used when available. Disabled by default. */
+	/** Whether the metrics compiled into the program are used for a font from its assets, with `embedFonts`. Disabled by default. */
 	public var useCompiledFontMetrics(get, set):Bool;
 	/** Whether multiple lines are allowed. */
 	public var multiline(get, set):Bool;
@@ -271,24 +271,6 @@ class RichTextField extends TextField {
 	public var extensions(get, set):Null<TextFieldExtensions>;
 	/** Global extension bundle applied to newly constructed fields by default. */
 	public static var defaultExtensions(get, set):Null<TextFieldExtensions>;
-
-	// TODO priority guide:
-	// P0 = core edit/selection behavior required for basic TextField input parity
-	// P1 = line model and metrics needed by caret movement, measurement, and inspection APIs
-	// P2 = hit testing and geometry helpers built on top of the line model
-	// P3 = formatting APIs that depend on stable span/range behavior
-	// P4 = outer object semantics and lower-priority visual/config parity
-	// Optional parity-tuned font lane: embedded asset-backed fonts using compiled asset-font advances.
-	// This must be opted into on the custom field with useCompiledFontMetrics = true.
-	// Asset ids and registered asset-font names only use compiled asset-font metrics when embedFonts = true
-	// and useCompiledFontMetrics = true.
-	// Loose file-path font loads and system/device-font name resolution stay on the raw runtime shaping path.
-	// embedFonts=true is accepted on the public API.
-	// AntiAliasType/sharpness/thickness are part of the public surface, but parity between
-	// target-specific text backends is still evolving.
-	private inline function __notImplemented<T>():T {
-			throw("not implemented yet");
-	}
 
 	private static inline function __getExtensionsDisabledErrorMessage():String {
 		return "TextField extensions are disabled in this build. Remove -D disable_textfield_extensions to use TextField.defaultExtensions or field.extensions.";

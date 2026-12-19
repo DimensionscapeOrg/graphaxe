@@ -271,24 +271,8 @@ abstract TextSpanTree(Array<TextSpan>) {
 						glyphRun.crop(0, startIndex - runStartIndex);
 					} else if (runEndIndex > endIndex) {
 						//trace("Deletion overlaps the start of this run");
-						// Case 3: Deletion overlaps the start of this run
-
+						// Case 3: Deletion overlaps the start of this run, which is no line break: those are one character long
 						glyphRun.crop(endIndex - runStartIndex, glyphRun.length);
-
-						if (glyphRun.isNewline) {
-							glyphRun.isNewline = false;
-							// lets merge this run with the run behind it if one exists
-							var prevRun:GlyphRun = segment.runs[j - 1];
-
-							if (prevRun != null) {
-								// TODO: if prevrun is null lets check for another segment!
-
-								if (!prevRun.isSpace) {
-									prevRun.concat(glyphRun);
-									runsToRemove.push(j);
-								}
-							}
-						}
 					} else {
 						//trace("Entire run is within the deletion range");
 						// Case 4: Entire run is within the deletion range
@@ -316,104 +300,6 @@ abstract TextSpanTree(Array<TextSpan>) {
 		refreshMetadata();
 	}
 
-	/* public #if !debug inline #end function deleteGlyphsByRange(startIndex:Int, endIndex:Int):Void {
-		var flaggedForDeletion:Array<GlyphRun>;
-
-		if (startIndex < 0 || endIndex <= startIndex) {
-			return; // Invalid range, no action needed
-		}
-
-		var cumulativeIndex:Int = 0; // Tracks the cumulative index across spans
-
-		// Iterate through spans to identify and delete the affected glyphs
-		for (i in 0...this.length) {
-			var span:TextSpan = this[i];
-			var segment:TextSegment = span.getSegmentByIndex(startIndex);
-
-			if (segment != null) {
-				var localCumulativeIndex:Int = cumulativeIndex;
-				var runsToRemove:Array<Int> = []; // Tracks runs that need to be removed
-
-				for (j in 0...segment.runs.length) {
-					var glyphRun:GlyphRun = segment.runs[j];
-					var runStartIndex:Int = localCumulativeIndex;
-					var runEndIndex:Int = runStartIndex + glyphRun.length;
-
-					if (runEndIndex <= startIndex) {
-						// Skip runs before the deletion range
-						localCumulativeIndex = runEndIndex;
-						continue;
-					}
-
-					if (runStartIndex >= endIndex) {
-						// Stop if we are past the deletion range
-						break;
-					}
-
-					if (runStartIndex < startIndex && runEndIndex > endIndex) {
-						// Case 1: Deletion range is fully within the run
-						glyphRun.trim(startIndex - runStartIndex, endIndex - runStartIndex);
-						break;
-					} else if (runStartIndex < startIndex) {
-						// Case 2: Deletion overlaps the end of this run
-						var endsWithSpace:Bool = false;
-						if (glyphRun.chars.charAt(glyphRun.chars.length) == " ") {
-							endsWithSpace = true;
-						}
-
-						glyphRun.crop(0, startIndex - runStartIndex);
-
-						var nextRunIndex:Int = j + 1;
-						var nextRun:GlyphRun = segment.runs[nextRunIndex];
-
-						if (nextRun != null) {
-							// TODO: if nextRun is null lets check for another segment!
-							glyphRun.concat(nextRun);
-							runsToRemove.push(nextRunIndex);
-						}
-
-					} else if (runEndIndex > endIndex) {
-						// Case 3: Deletion overlaps the start of this run
-
-						glyphRun.crop(endIndex - runStartIndex, glyphRun.length);
-
-						if (glyphRun.isNewline) {
-							glyphRun.isNewline = false;
-							// lets merge this run with the run behind it if one exists
-							var prevRun:GlyphRun = segment.runs[j - 1];
-
-							if (prevRun != null) {
-								// TODO: if prevrun is null lets check for another segment!
-								prevRun.concat(glyphRun);
-								runsToRemove.push(j);
-							}
-						}
-					} else {
-						// Case 4: Entire run is within the deletion range
-						runsToRemove.push(j);
-					}
-
-					// Update cumulative index for the next run
-					localCumulativeIndex = runEndIndex;
-				}
-
-				// Remove all marked runs using a while loop (in reverse order)
-				var removeIndex:Int = runsToRemove.length - 1;
-				while (removeIndex >= 0) {
-					segment.runs.splice(runsToRemove[removeIndex], 1);
-					removeIndex--;
-				}
-			}
-
-			// Update the global cumulative index
-			cumulativeIndex += span.length;
-
-			// Stop if we've already covered the deletion range
-			if (cumulativeIndex > endIndex) {
-				break;
-			}
-		}
-	}*/
 	public inline function getGlyphRunByIndex(index:Int):GlyphRun {
 		var run:GlyphRun = null;
 		for (i in 0...this.length) {
