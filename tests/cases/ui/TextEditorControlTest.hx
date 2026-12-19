@@ -113,6 +113,34 @@ told");
 		stage.dispose();
 	}
 
+	public function testAnEditIsHeardOfThoughTheTextWasRead():Void
+	{
+		var stage = new Stage(400, 200);
+		var input = new TextInput("Tom");
+		stage.addChild(input);
+		var heard:Array<String> = [];
+		input.addEventListener(Event.CHANGE, function(_) heard.push(input.text));
+		stage.focus = input.textDisplay;
+
+		input.textDisplay.appendText("s");
+		Assert.equals("Toms", input.text);
+		stage.broadcastEventWith(Event.ENTER_FRAME);
+		stage.broadcastEventWith(Event.ENTER_FRAME);
+		Assert.same(["Toms"], heard);
+
+		// Drawing reads it too
+		input.textDisplay.appendText("k");
+		input.invalidate();
+		stage.focus = null;
+		Assert.same(["Toms", "Tomsk"], heard);
+
+		input.text = "Omsk";
+		stage.focus = input.textDisplay;
+		stage.broadcastEventWith(Event.ENTER_FRAME);
+		Assert.same(["Toms", "Tomsk", "Omsk"], heard);
+		stage.dispose();
+	}
+
 	static function fields(input:TextInput):Array<RichTextField>
 	{
 		var host = input.textDisplay.parent;

@@ -41,6 +41,8 @@ class BaseTextEditorControl extends Control
 	public var textFormat(get, set):RichTextFormat;
 
 	private var alphaWhenDisabledValue:Float = 0.6;
+	/** The text the last `Event.CHANGE` was for, which may be older than `textValue`: reading and drawing update that. */
+	private var announcedText:String = "";
 	private var backgroundHost:Sprite;
 	private var currentSkin:DisplayObject;
 	private var editableValue:Bool = true;
@@ -86,7 +88,7 @@ class BaseTextEditorControl extends Control
 		textDisplay.addEventListener(FocusEvent.FOCUS_OUT, onTextFocusOut);
 		textClipHost.addChild(textDisplay);
 
-		textValue = textDisplay.text;
+		textValue = announcedText = textDisplay.text;
 		textFormatValue.addEventListener(Event.CHANGE, onTextFormatChanged);
 
 		focusable = false;
@@ -221,15 +223,15 @@ class BaseTextEditorControl extends Control
 	{
 		if (textDisplay == null) return;
 		var next = textDisplay.text == null ? "" : textDisplay.text;
-		if (textValue == next)
+		if (textValue != next)
 		{
-			afterTextSynchronized();
-			return;
+			textValue = next;
+			invalidate();
 		}
-		textValue = next;
-		invalidate();
 		afterTextSynchronized();
-		if (dispatchChange) dispatchEventWith(Event.CHANGE);
+		if (!dispatchChange || announcedText == textValue) return;
+		announcedText = textValue;
+		dispatchEventWith(Event.CHANGE);
 	}
 
 	/**
@@ -417,7 +419,7 @@ class BaseTextEditorControl extends Control
 	{
 		var resolved = value == null ? "" : value;
 		if (textValue == resolved && (textDisplay == null || textDisplay.text == resolved)) return resolved;
-		textValue = resolved;
+		textValue = announcedText = resolved;
 		if (textDisplay != null)
 		{
 			textDisplay.text = textValue;
