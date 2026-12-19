@@ -6,7 +6,7 @@ package gx.motion.tween;
  *
  * Every `DisplayObject` and `AudioVoice` is one. A type of its own marks its fields `@:tween` and implements this:
  * {@link gx.motion.tween.macros.TweenableMacro} writes the ids and all four methods, so a tween writes it with one
- * virtual call a frame (no reflection, no closure, nothing boxed) and Studio sees its properties by name:
+ * virtual call a frame (no reflection, no closure, nothing boxed) and an editor sees its properties by name:
  *
  * ```haxe
  * class Camera implements Tweenable

@@ -6,7 +6,7 @@ import gx.motion.tween.Ease;
 import gx.motion.tween.Transitions;
 
 /**
- * A file of named timelines, as Beat Fusion Studio saves them and the game loads them:
+ * A file of named timelines, as an editor saves them and the game loads them:
  *
  * ```json
  * {
@@ -74,7 +74,7 @@ class MotionDocument
 		return document;
 	}
 
-	/** The document as Studio saves it. */
+	/** The document as an editor saves it. */
 	public function stringify():String
 	{
 		var out:Dynamic = {version: VERSION, timelines: {}};

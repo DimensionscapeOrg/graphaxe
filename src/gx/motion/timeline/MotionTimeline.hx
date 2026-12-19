@@ -2,8 +2,8 @@ package gx.motion.timeline;
 
 /**
  * Motion authored as data, Animate's way: tracks of keys on objects' properties, events where code takes over, and
- * labels to play from. Objects and properties are named, never numbered, so the same document is what Beat Fusion
- * Studio saves and what the game plays. {@link TimelinePlayer} binds it to objects and plays it.
+ * labels to play from. Objects and properties are named, never numbered, so the same document is what an editor
+ * saves and what the game plays. {@link TimelinePlayer} binds it to objects and plays it.
  */
 class MotionTimeline
 {
