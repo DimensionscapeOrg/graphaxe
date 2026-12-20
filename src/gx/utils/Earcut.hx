@@ -39,7 +39,7 @@ class Earcut
 			minY = Math.POSITIVE_INFINITY;
 			var maxX = Math.NEGATIVE_INFINITY;
 			var maxY = Math.NEGATIVE_INFINITY;
-			var bboxIndex = dimensions;
+			var bboxIndex = 0;
 
 			while (bboxIndex < outerLen)
 			{
