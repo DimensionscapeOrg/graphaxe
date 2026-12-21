@@ -60,7 +60,13 @@ class BezierEasing
 			var distance = (x - sampleValues[currentSample]) / (sampleValues[currentSample + 1] - sampleValues[currentSample]);
 			var guessForT = intervalStart + distance * SAMPLE_STEP_SIZE;
 			var initialSlope = getSlope(guessForT, x1, x2);
-			if (initialSlope >= NEWTON_MIN_SLOPE) return newtonRaphsonIterate(x, guessForT, x1, x2);
+			if (initialSlope >= NEWTON_MIN_SLOPE)
+			{
+				var t = newtonRaphsonIterate(x, guessForT, x1, x2);
+				// Where the curve is steep the steps may not settle, or leave the interval
+				if (Math.abs(calcBezier(t, x1, x2) - x) <= SUBDIVISION_PRECISION) return t;
+				return binarySubdivide(x, intervalStart, intervalStart + SAMPLE_STEP_SIZE, x1, x2);
+			}
 			if (initialSlope == 0.0) return guessForT;
 			return binarySubdivide(x, intervalStart, intervalStart + SAMPLE_STEP_SIZE, x1, x2);
 		}
