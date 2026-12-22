@@ -279,6 +279,8 @@ class GraphaxeRuntime extends EventDispatcher
 	private var lastRenderStats:RenderStats;
 	private var mouseGlobalX:Float = 0.0;
 	private var mouseGlobalY:Float = 0.0;
+	@:allow(gx.runtime.Window)
+	@:allow(gx._internal.lime.GraphaxeApplication)
 	private var mouseInStage:Bool = false;
 	private var mainLoopSettingsApplier:Void->Void;
 	private var antialiasSceneTexture:RenderTexture;

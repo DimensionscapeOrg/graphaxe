@@ -1699,16 +1699,10 @@ class Window extends EventDispatcher
 	{
 		if (runtime == null || nativeWindow == null) return;
 
-		if (x < viewX || y < viewY || x > viewX + stageViewWidth || y > viewY + stageViewHeight)
-		{
-			if (phase == PointerPhase.ENDED)
-			{
-				var stageX = (x - viewX) / viewScaleX;
-				var stageY = (y - viewY) / viewScaleY;
-				runtime.enqueuePointer(0, phase, stageX, stageY, PointerDeviceType.MOUSE, 1.0, 1.0, 1.0, button);
-			}
-			return;
-		}
+		// Only a press is turned away outside the view, in a letterbox bar. A drag still moves and ends out there, and what
+		// the mouse was over is told that it has left, once.
+		var outside = x < viewX || y < viewY || x > viewX + stageViewWidth || y > viewY + stageViewHeight;
+		if (outside && (phase == PointerPhase.BEGAN || (phase == PointerPhase.HOVER && !runtime.mouseInStage))) return;
 
 		var stageX = (x - viewX) / viewScaleX;
 		var stageY = (y - viewY) / viewScaleY;
