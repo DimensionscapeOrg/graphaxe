@@ -16,6 +16,7 @@ class LogicTestMain
 		runner.addCase(new cases.display.ChildListTest());
 		runner.addCase(new cases.display.DisplayObjectSizeTest());
 		runner.addCase(new cases.display.HitTestScaleTest());
+		runner.addCase(new cases.assets.FileLoadErrorTest());
 		runner.addCase(new cases.display.LocalMatrixTest());
 		runner.addCases(cases.errors);
 		runner.addCases(cases.events);

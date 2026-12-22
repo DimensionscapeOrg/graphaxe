@@ -50,7 +50,7 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	public function loadBitmapData(path:String, onComplete:BitmapData->Void, onError:Dynamic->Void):Void
 	{
 		#if sys
-		decodeImage(path, function(image, _) onComplete(BitmapData.fromImage(image, false)), onError);
+		decodeImage(path, function(image, _) return BitmapData.fromImage(image, false), onComplete, onError);
 		return;
 		#end
 
@@ -71,15 +71,18 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	public function loadBytes(path:String, onComplete:Bytes->Void, onError:Dynamic->Void):Void
 	{
 		#if sys
+		var bytes:Bytes;
 		try
 		{
-			onComplete(PackagedFiles.getBytes(resolveFilePath(path, AssetType.BINARY)));
+			bytes = PackagedFiles.getBytes(resolveFilePath(path, AssetType.BINARY));
 		}
 		catch (error:Dynamic)
 		{
 			onError(error);
+			return;
 		}
-		return;
+		// Outside of it: what this throws is not the file's failure to load
+		onComplete(bytes);
 		#else
 		if (isLimeAsset(path, AssetType.BINARY))
 		{
@@ -94,15 +97,17 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	public function loadText(path:String, onComplete:String->Void, onError:Dynamic->Void):Void
 	{
 		#if sys
+		var text:String;
 		try
 		{
-			onComplete(PackagedFiles.getContent(resolveFilePath(path, AssetType.TEXT)));
+			text = PackagedFiles.getContent(resolveFilePath(path, AssetType.TEXT));
 		}
 		catch (error:Dynamic)
 		{
 			onError(error);
+			return;
 		}
-		return;
+		onComplete(text);
 		#else
 		if (isLimeAsset(path, AssetType.TEXT))
 		{
@@ -122,9 +127,9 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 			var data = BitmapData.fromImage(image, false);
 			var texture = Texture.fromBitmapData(data);
 			data.dispose();
-			if (texture != null) onComplete(texture);
-			else onError(new AssetError("Could not upload texture `" + path + "` from `" + resolvedPath + "`."));
-		}, onError);
+			if (texture == null) throw new AssetError("Could not upload texture `" + path + "` from `" + resolvedPath + "`.");
+			return texture;
+		}, onComplete, onError);
 		return;
 		#end
 
@@ -132,17 +137,19 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 		{
 			Assets.loadImage(path, false).onComplete(function(image)
 			{
+				var texture:Texture;
 				try
 				{
 					var bitmapData = image != null ? BitmapData.fromImage(image, false) : null;
-					var texture = bitmapData != null ? Texture.fromBitmapData(bitmapData) : null;
-					if (texture != null) onComplete(texture);
-					else onError(new AssetError("Could not load texture `" + path + "` from Lime assets."));
+					texture = bitmapData != null ? Texture.fromBitmapData(bitmapData) : null;
+					if (texture == null) throw new AssetError("Could not load texture `" + path + "` from Lime assets.");
 				}
 				catch (error:Dynamic)
 				{
 					onError(error);
+					return;
 				}
+				onComplete(texture);
 			}).onError(onError);
 			return;
 		}
@@ -167,12 +174,12 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 	#if sys
 	/**
 	 * Reads and decodes a picture away from the main thread, as a browser does: Lime reads the file on its file worker and
-	 * decodes it on its decode pool, and `done` is called on the main thread with the picture and the file it came from.
+	 * decodes it on its decode pool, and `make` is called on the main thread with the picture and the file it came from.
 	 * Decoded on the main thread, a frame stopped for every picture it asked for: a seamless world asks for over a
-	 * hundred in a frame as its first chunks arrive. What `done` throws, and a file that is missing or isn't a picture,
-	 * reach `onError`.
+	 * hundred in a frame as its first chunks arrive. What `make` throws, and a file that is missing or isn't a picture,
+	 * reach `onError`. What `onComplete` throws passes.
 	 */
-	private static function decodeImage(path:String, done:(Image, String) -> Void, onError:Dynamic->Void):Void
+	private static function decodeImage<T>(path:String, make:(Image, String) -> T, onComplete:T->Void, onError:Dynamic->Void):Void
 	{
 		var resolvedPath:String;
 		try
@@ -187,15 +194,18 @@ class LimeAssetBackend implements IAssetBackend implements IAssetByteSourceBacke
 		// Lime's read says when the file is missing, on its worker: it is not looked for here first
 		Image.loadFromFile(resolvedPath).onComplete(function(image)
 		{
+			var made:T;
 			try
 			{
 				if (image == null) throw new AssetError("Could not decode `" + path + "` from `" + resolvedPath + "`.");
-				done(image, resolvedPath);
+				made = make(image, resolvedPath);
 			}
 			catch (error:Dynamic)
 			{
 				onError(error);
+				return;
 			}
+			onComplete(made);
 		}).onError(function(error:Dynamic)
 		{
 			// Lime's HTTPRequest is a bare class when documentation is built, without the type its errors come in

@@ -186,10 +186,10 @@ class SharedAssetTexture
 		cache(value);
 		var pending = waiters;
 		waiters = [];
-		for (waiter in pending)
-			if (waiter.ready != null) waiter.ready(value);
-		for (lease in leases.copy()) deliver(lease);
-		unused(this);
+		var tell:Array<Void->Void> = [for (waiter in pending) if (waiter.ready != null) () -> waiter.ready(value)];
+		for (lease in leases) tell.push(() -> deliver(lease));
+		tell.push(() -> unused(this));
+		LoadCallback.tellEach(tell, one -> one());
 	}
 
 	private function deliver(lease:AssetTextureLease):Void
@@ -210,11 +210,10 @@ class SharedAssetTexture
 		if (producer == null) started = false;
 		var pending = waiters;
 		waiters = [];
-		for (waiter in pending)
-			if (waiter.failed != null) waiter.failed(error);
-		for (lease in leases.copy())
-			if (lease.failed != null) lease.failed(error);
-		unused(this);
+		var tell:Array<Void->Void> = [for (waiter in pending) if (waiter.failed != null) () -> waiter.failed(error)];
+		for (lease in leases) tell.push(() -> if (lease.failed != null) lease.failed(error));
+		tell.push(() -> unused(this));
+		LoadCallback.tellEach(tell, one -> one());
 	}
 
 	private function stopProducer():Void

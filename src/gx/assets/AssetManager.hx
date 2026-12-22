@@ -8,6 +8,7 @@ import haxe.ds.ObjectMap;
 import gx.assets._internal.PackedAssetBackend;
 import gx.assets._internal.AssetTextureLease;
 import gx.assets._internal.AssetTextureLease.SharedAssetTexture;
+import gx.assets._internal.LoadCallback;
 import gx.runtime.GraphaxeRuntime;
 import gx.textures.TextureUploadQueue;
 import gx.audio.AudioEngine;
@@ -366,12 +367,13 @@ class AssetManager
 			return;
 		}
 
+		var complete = LoadCallback.guard(onComplete, onError);
 		if (useShared && policy != AssetLoadPolicy.BYPASS_CACHE && entry.kind == AssetKind.TEXTURE)
 		{
 			var shared = sharedTextures.get(entry.logicalPath);
 			if (shared != null)
 			{
-				shared.loadCached(onComplete != null ? function(texture) onComplete(cast texture) : null, onError);
+				shared.loadCached(function(texture) complete(cast texture), onError);
 				return;
 			}
 		}
@@ -379,7 +381,7 @@ class AssetManager
 		var cached = policy != AssetLoadPolicy.BYPASS_CACHE ? cast getCachedEntryValue(entry) : null;
 		if (cached != null)
 		{
-			if (onComplete != null) onComplete(cached);
+			complete(cached);
 			return;
 		}
 
@@ -393,53 +395,34 @@ class AssetManager
 		}
 
 		var fail = onError != null ? onError : function(_:Dynamic) {};
-		if (policy != AssetLoadPolicy.BYPASS_CACHE)
+		if (policy == AssetLoadPolicy.BYPASS_CACHE)
 		{
-			var pending = pendingLoads.get(resident.id);
-			if (pending != null)
-			{
-				pending.push(new PendingTypedLoad(entry.id, function(value:Dynamic)
-				{
-					if (onComplete != null) onComplete(cast value);
-				}, fail));
-				return;
-			}
-
-			pendingLoads.set(resident.id, [new PendingTypedLoad(entry.id, function(value:Dynamic)
-			{
-				if (onComplete != null) onComplete(cast value);
-			}, fail)]);
+			executeTypedLoad(entry, policy, function(value:Dynamic) complete(cast value), fail);
+			return;
 		}
 
+		var pending = pendingLoads.get(resident.id);
+		if (pending != null)
+		{
+			pending.push(new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail));
+			return;
+		}
+
+		pendingLoads.set(resident.id, [new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail)]);
 		executeTypedLoad(entry, policy, function(value:Dynamic)
 		{
-			if (policy == AssetLoadPolicy.BYPASS_CACHE)
-			{
-				if (onComplete != null) onComplete(cast value);
-				return;
-			}
-
 			var callbacks = pendingLoads.get(resident.id);
 			pendingLoads.remove(resident.id);
-			for (callback in (callbacks != null ? callbacks : []))
+			LoadCallback.tellEach(callbacks != null ? callbacks : [], function(callback)
 			{
 				var requested = catalogValue != null ? catalogValue.getEntry(cast callback.requestedEntryId) : null;
 				callback.complete(requested != null ? getCachedEntryValue(requested) : value);
-			}
+			});
 		}, function(error:Dynamic)
 		{
-			if (policy == AssetLoadPolicy.BYPASS_CACHE)
-			{
-				fail(error);
-				return;
-			}
-
 			var callbacks = pendingLoads.get(resident.id);
 			pendingLoads.remove(resident.id);
-			for (callback in (callbacks != null ? callbacks : []))
-			{
-				callback.fail(error);
-			}
+			LoadCallback.tellEach(callbacks != null ? callbacks : [], function(callback) callback.fail(error));
 		});
 	}
 
@@ -1004,17 +987,50 @@ class AssetManager
 	/**
 	 * Loads and caches a text asset.
 	 *
+	 * As with every load here, an error `onComplete` throws is told to `onError`, or thrown when there is none.
+	 *
 	 * @throws AssetError If no asset backend has been configured.
 	 */
 	public function loadText(name:String, path:String, onComplete:String->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchText(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	/** What a load loads, without a guard around `onComplete`. It is kept as `name`, or not when that is `null`, as with the others below. */
+	private function fetchText(name:Null<String>, path:String, onComplete:String->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, function(text)
+		backend.loadText(path, whenLoaded(function(text:String)
 		{
-			texts.set(name, text);
-			refreshDecodedCache(name);
-			if (onComplete != null) onComplete(text);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			if (name != null)
+			{
+				texts.set(name, text);
+				refreshDecodedCache(name);
+			}
+			return text;
+		}, onComplete, onError), onError);
+	}
+
+	/**
+	 * What a backend is to call with what it loaded. `finish` makes of it what is kept and handed over, and when it can't the
+	 * load has failed. That is over by the time `onComplete` is called.
+	 */
+	private function whenLoaded<T, R>(finish:T->R, onComplete:R->Void, onError:Dynamic->Void):T->Void
+	{
+		return function(value:T)
+		{
+			var result:R;
+			try
+			{
+				result = finish(value);
+			}
+			catch (error:Dynamic)
+			{
+				onError(error);
+				return;
+			}
+			onComplete(result);
+		};
 	}
 
 	/**
@@ -1024,13 +1040,22 @@ class AssetManager
 	 */
 	public function loadBytes(name:String, path:String, onComplete:Bytes->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchBytes(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	@:allow(gx.textures)
+	private function fetchBytes(name:Null<String>, path:String, onComplete:Bytes->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadBytes(path, function(bytes)
+		backend.loadBytes(path, whenLoaded(function(bytes:Bytes)
 		{
-			bytesData.set(name, bytes);
-			refreshDecodedCache(name);
-			if (onComplete != null) onComplete(bytes);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			if (name != null)
+			{
+				bytesData.set(name, bytes);
+				refreshDecodedCache(name);
+			}
+			return bytes;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1061,21 +1086,22 @@ class AssetManager
 	 */
 	public function loadXml(name:String, path:String, onComplete:Xml->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchXml(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	private function fetchXml(name:Null<String>, path:String, onComplete:Xml->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, function(text)
+		backend.loadText(path, whenLoaded(function(text:String)
 		{
-			try
+			var xml = Xml.parse(text);
+			if (name != null)
 			{
-				var xml = Xml.parse(text);
 				xmlData.set(name, xml);
 				refreshDecodedCache(name);
-				if (onComplete != null) onComplete(xml);
 			}
-			catch (error:Dynamic)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(error);
-			}
-		}, onError != null ? onError : function(_:Dynamic) {});
+			return xml;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1085,21 +1111,22 @@ class AssetManager
 	 */
 	public function loadJson(name:String, path:String, onComplete:Dynamic->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchJson(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	private function fetchJson(name:Null<String>, path:String, onComplete:Dynamic->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, function(text)
+		backend.loadText(path, whenLoaded(function(text:String)
 		{
-			try
+			var json:Dynamic = Json.parse(text);
+			if (name != null)
 			{
-				var json = Json.parse(text);
 				jsonData.set(name, json);
 				refreshDecodedCache(name);
-				if (onComplete != null) onComplete(json);
 			}
-			catch (error:Dynamic)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(error);
-			}
-		}, onError != null ? onError : function(_:Dynamic) {});
+			return json;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1109,20 +1136,18 @@ class AssetManager
 	 */
 	public function loadManifest(name:String, path:String, onComplete:AssetManifest->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchManifest(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	private function fetchManifest(name:Null<String>, path:String, onComplete:AssetManifest->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, function(text)
+		backend.loadText(path, whenLoaded(function(text:String)
 		{
-			try
-			{
-				var manifest = AssetManifest.parse(text);
-				manifests.set(name, manifest);
-				if (onComplete != null) onComplete(manifest);
-			}
-			catch (error:Dynamic)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(error);
-			}
-		}, onError != null ? onError : function(_:Dynamic) {});
+			var manifest = AssetManifest.parse(text);
+			if (name != null) manifests.set(name, manifest);
+			return manifest;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1132,17 +1157,19 @@ class AssetManager
 	 */
 	public function loadBitmapData(name:String, path:String, onComplete:BitmapData->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchBitmapData(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	@:allow(gx.textures)
+	private function fetchBitmapData(name:Null<String>, path:String, onComplete:BitmapData->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadBitmapData(path, function(data)
+		backend.loadBitmapData(path, whenLoaded(function(data:BitmapData)
 		{
-			if (data == null)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(new AssetError("Bitmap data load completed with null for `" + path + "`."));
-				return;
-			}
-			bitmapData.set(name, data);
-			if (onComplete != null) onComplete(data);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			if (data == null) throw new AssetError("Bitmap data load completed with null for `" + path + "`.");
+			if (name != null) bitmapData.set(name, data);
+			return data;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1164,40 +1191,23 @@ class AssetManager
 	 */
 	public function loadTexture(name:String, path:String, onComplete:Texture->Void, ?onError:Dynamic->Void, ?arrayFamilyName:String, arrayLayer:Int = -1):Void
 	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		if (isCompressedTexturePath(path))
-		{
-			loadCompressedTexture(name, path, function(texture)
-			{
-				if (texture == null)
-				{
-					(onError != null ? onError : function(_:Dynamic) {})(new AssetError("Compressed texture load completed with null for `" + path + "`."));
-					return;
-				}
-				if (texture != null && arrayFamilyName != null)
-				{
-					getOrCreateTextureArrayFamily(arrayFamilyName).addTexture(texture, arrayLayer);
-				}
-				textures.set(name, texture);
-				if (onComplete != null) onComplete(texture);
-			}, onError != null ? onError : function(_:Dynamic) {});
-			return;
-		}
+		fetchTexture(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {}, arrayFamilyName, arrayLayer);
+	}
 
-		backend.loadTexture(path, function(texture)
+	@:allow(gx.textures)
+	private function fetchTexture(name:Null<String>, path:String, onComplete:Texture->Void, onError:Dynamic->Void, ?arrayFamilyName:String,
+			arrayLayer:Int = -1):Void
+	{
+		if (backend == null) throw new AssetError("Asset backend not configured.");
+		var loaded = whenLoaded(function(texture:Texture)
 		{
-			if (texture == null)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(new AssetError("Texture load completed with null for `" + path + "`."));
-				return;
-			}
-			if (texture != null && arrayFamilyName != null)
-			{
-				getOrCreateTextureArrayFamily(arrayFamilyName).addTexture(texture, arrayLayer);
-			}
-			textures.set(name, texture);
-			if (onComplete != null) onComplete(texture);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			if (texture == null) throw new AssetError("Texture load completed with null for `" + path + "`.");
+			if (arrayFamilyName != null) getOrCreateTextureArrayFamily(arrayFamilyName).addTexture(texture, arrayLayer);
+			if (name != null) textures.set(name, texture);
+			return texture;
+		}, onComplete, onError);
+		if (isCompressedTexturePath(path)) loadCompressedTexture(path, loaded, onError);
+		else backend.loadTexture(path, loaded, onError);
 	}
 
 	/**
@@ -1206,12 +1216,13 @@ class AssetManager
 	public function loadGridTileset(name:String, path:String, tileWidth:Int, tileHeight:Int, onComplete:Tileset->Void, ?onError:Dynamic->Void,
 			margin:Int = 0, spacing:Int = 0, ?arrayFamilyName:String, arrayLayer:Int = -1):Void
 	{
-		loadTexture(name + "@texture", path, function(texture)
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		fetchTexture(name + "@texture", path, whenLoaded(function(texture:Texture)
 		{
 			var tileset = Tileset.fromTextureGrid(texture, tileWidth, tileHeight, margin, spacing);
 			tilesets.set(name, tileset);
-			if (onComplete != null) onComplete(tileset);
-		}, onError, arrayFamilyName, arrayLayer);
+			return tileset;
+		}, LoadCallback.guard(onComplete, onError), fail), fail, arrayFamilyName, arrayLayer);
 	}
 
 	/**
@@ -1221,13 +1232,18 @@ class AssetManager
 	 */
 	public function loadSound(name:String, path:String, onComplete:ISound->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchSound(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	private function fetchSound(name:Null<String>, path:String, onComplete:ISound->Void, onError:Dynamic->Void):Void
+	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadSound(path, function(sound)
+		backend.loadSound(path, whenLoaded(function(sound:ISound)
 		{
 			attachSoundEngine(sound);
-			sounds.set(name, sound);
-			if (onComplete != null) onComplete(sound);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			if (name != null) sounds.set(name, sound);
+			return sound;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1236,12 +1252,17 @@ class AssetManager
 	 */
 	public function streamSound(name:Null<String>, path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
 	{
+		fetchSoundStream(name, path, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {});
+	}
+
+	private function fetchSoundStream(name:Null<String>, path:String, onComplete:Sound->Void, onError:Dynamic->Void):Void
+	{
 		var resolvedEngine = audioEngine != null ? audioEngine : AudioEngine.shared;
-		resolvedEngine.stream(path, function(sound)
+		resolvedEngine.stream(path, whenLoaded(function(sound:Sound)
 		{
 			if (name != null) sounds.set(name, sound);
-			if (onComplete != null) onComplete(sound);
-		}, onError != null ? onError : function(_:Dynamic) {});
+			return sound;
+		}, onComplete, onError), onError);
 	}
 
 	/**
@@ -1250,12 +1271,13 @@ class AssetManager
 	public function loadLoadedSound(name:String, path:String, onComplete:Sound->Void, ?onError:Dynamic->Void):Void
 	{
 		var resolvedEngine = audioEngine != null ? audioEngine : AudioEngine.shared;
-		Sound.load(path, function(sound)
+		var fail = onError != null ? onError : function(_:Dynamic) {};
+		Sound.load(path, whenLoaded(function(sound:Sound)
 		{
 			attachSoundEngine(sound);
 			sounds.set(name, sound);
-			if (onComplete != null) onComplete(sound);
-		}, onError, resolvedEngine);
+			return sound;
+		}, LoadCallback.guard(onComplete, onError), fail), fail, resolvedEngine);
 	}
 
 	/**
@@ -1266,14 +1288,14 @@ class AssetManager
 	public function loadTextureAtlas(name:String, texturePath:String, xmlPath:String, onComplete:TextureAtlas->Void, ?onError:Dynamic->Void, ?arrayFamilyName:String,
 			arrayLayer:Int = -1):Void
 	{
-		loadPictureWithList(name + "@texture", (complete, fail) -> loadTexture(name + "@texture", texturePath, complete, fail, arrayFamilyName, arrayLayer),
-			(complete, fail) -> loadText(name + "@xml", xmlPath, complete, fail),
+		loadPictureWithList(name + "@texture", (complete, fail) -> fetchTexture(name + "@texture", texturePath, complete, fail, arrayFamilyName, arrayLayer),
+			(complete, fail) -> fetchText(name + "@xml", xmlPath, complete, fail),
 			(picture, list) ->
 			{
 				var made = TextureAtlas.fromXml(picture, list);
 				atlases.set(name, made);
 				return made;
-			}, onComplete, onError);
+			}, LoadCallback.guard(onComplete, onError), onError);
 	}
 
 	/** Queues a text asset on the default load operation. */
@@ -1376,86 +1398,40 @@ class AssetManager
 			return;
 		}
 
+		var name = policy == AssetLoadPolicy.BYPASS_CACHE ? null : resident.logicalPath;
+		// What is kept was decoded as it was kept. What isn't is decoded here
+		var loaded:Dynamic->Void = whenLoaded(function(value:Dynamic):Dynamic return name == null ? resolveLoadedValue(entry, value) : getCachedEntryValue(entry),
+			onComplete, onError);
+		var resolved:Dynamic->Void = whenLoaded(function(value:Dynamic):Dynamic return resolveLoadedValue(entry, value), onComplete, onError);
 		switch (resident.kind)
 		{
 			case AssetKind.TEXT:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadText(resident.runtimePath, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
-				}
-				else loadText(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchText(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.BYTES:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadBytes(resident.runtimePath, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
-				}
-				else loadBytes(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchBytes(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.XML:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadText(resident.runtimePath, function(text)
-					{
-						try onComplete(resolveLoadedValue(entry, Xml.parse(text))) catch (error:Dynamic) onError(error);
-					}, onError);
-				}
-				else loadXml(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchXml(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.JSON:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadText(resident.runtimePath, function(text)
-					{
-						try onComplete(resolveLoadedValue(entry, Json.parse(text))) catch (error:Dynamic) onError(error);
-					}, onError);
-				}
-				else loadJson(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchJson(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.MANIFEST:
 				var manifestPath = resident.manifestPath != null && resident.manifestPath.length > 0 ? resident.manifestPath : resident.runtimePath;
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadText(manifestPath, function(text)
-					{
-						try onComplete(resolveLoadedValue(entry, AssetManifest.parse(text))) catch (error:Dynamic) onError(error);
-					}, onError);
-				}
-				else loadManifest(resident.logicalPath, manifestPath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchManifest(name, manifestPath, function(value) loaded(value), onError);
 			case AssetKind.BITMAP_DATA:
-				if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadBitmapData(resident.runtimePath, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
-				}
-				else loadBitmapData(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+				fetchBitmapData(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.FONT:
-				loadFontEntry(resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
+				loadFontEntry(resident, policy, function(value) resolved(value), onError);
 			case AssetKind.BITMAP_FONT:
-				loadBitmapFontEntry(entry, resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
+				loadBitmapFontEntry(entry, resident, policy, function(value) resolved(value), onError);
 			case AssetKind.PARTICLE_EFFECT:
-				loadParticleEffectEntry(resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
+				loadParticleEffectEntry(resident, policy, function(value) resolved(value), onError);
 			case AssetKind.TEXTURE:
-				loadTextureEntry(entry, resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
+				loadTextureEntry(entry, resident, policy, function(value) resolved(value), onError);
 			case AssetKind.SOUND:
 				if (entry.cacheHint == AssetCacheHint.STREAM || resident.cacheHint == AssetCacheHint.STREAM)
-				{
-					streamSound(policy == AssetLoadPolicy.BYPASS_CACHE ? null : resident.logicalPath, resident.runtimePath,
-						function(value) onComplete(policy == AssetLoadPolicy.BYPASS_CACHE ? resolveLoadedValue(entry, value) : getCachedEntryValue(entry)), onError);
-				}
-				else if (policy == AssetLoadPolicy.BYPASS_CACHE)
-				{
-					if (backend == null) throw new AssetError("Asset backend not configured.");
-					backend.loadSound(resident.runtimePath, function(value)
-					{
-						attachSoundEngine(value);
-						onComplete(resolveLoadedValue(entry, value));
-					}, onError);
-				}
-				else loadSound(resident.logicalPath, resident.runtimePath, function(_) onComplete(getCachedEntryValue(entry)), onError);
+					fetchSoundStream(name, resident.runtimePath, function(value) loaded(value), onError);
+				else fetchSound(name, resident.runtimePath, function(value) loaded(value), onError);
 			case AssetKind.ATLAS, AssetKind.SUB_TEXTURE:
-				loadTextureAtlasEntry(entry, resident, policy, function(value) onComplete(resolveLoadedValue(entry, value)), onError);
+				loadTextureAtlasEntry(entry, resident, policy, function(value) resolved(value), onError);
 		}
 	}
 
@@ -1474,24 +1450,13 @@ class AssetManager
 
 	private function loadFontEntry(entry:AssetCatalogEntry, policy:AssetLoadPolicy, onComplete:Font->Void, onError:Dynamic->Void):Void
 	{
-		try
+		whenLoaded(function(id:String)
 		{
-			var font = Font.fromAssetId(entry != null ? entry.runtimePath : null);
-			if (font == null)
-			{
-				throw new AssetError("Could not resolve embedded font `" + (entry != null ? entry.runtimePath : "null") + "`.");
-			}
-
-			if (policy != AssetLoadPolicy.BYPASS_CACHE)
-			{
-				fonts.set(entry.logicalPath, font);
-			}
-			if (onComplete != null) onComplete(font);
-		}
-		catch (error:Dynamic)
-		{
-			(onError != null ? onError : function(_:Dynamic) {})(error);
-		}
+			var font = Font.fromAssetId(id);
+			if (font == null) throw new AssetError("Could not resolve embedded font `" + id + "`.");
+			if (policy != AssetLoadPolicy.BYPASS_CACHE) fonts.set(entry.logicalPath, font);
+			return font;
+		}, onComplete, onError)(entry.runtimePath);
 	}
 
 	private function loadBitmapFontEntry(entry:AssetCatalogEntry, resident:AssetCatalogEntry, policy:AssetLoadPolicy, onComplete:BitmapFont->Void,
@@ -1538,7 +1503,7 @@ class AssetManager
 	private function loadBitmapFontCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:BitmapFont->Void, onError:Dynamic->Void):Void
 	{
 		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
-			(complete, fail) -> loadText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(complete, fail) -> fetchText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
 			(picture, list) ->
 			{
 				var made = new BitmapFont(picture, list);
@@ -1556,7 +1521,7 @@ class AssetManager
 	private function loadParticleEffectCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:ParticleEffectAsset->Void, onError:Dynamic->Void):Void
 	{
 		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
-			(complete, fail) -> loadXml(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(complete, fail) -> fetchXml(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
 			(picture, list) ->
 			{
 				var made = new ParticleEffectAsset(list, picture);
@@ -1574,7 +1539,7 @@ class AssetManager
 	private function loadTextureAtlasCached(entry:AssetCatalogEntry, candidates:Array<PackedTextureVariant>, onComplete:TextureAtlas->Void, onError:Dynamic->Void):Void
 	{
 		loadPictureWithList(entry.logicalPath + "@texture", (complete, fail) -> loadTextureCandidatesCached(entry.logicalPath + "@texture", candidates, complete, fail),
-			(complete, fail) -> loadText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
+			(complete, fail) -> fetchText(entry.logicalPath + "@xml", entry.xmlPath, complete, fail),
 			(picture, list) ->
 			{
 				var made = TextureAtlas.fromXml(picture, list);
@@ -1693,14 +1658,7 @@ class AssetManager
 				else fail(error);
 			};
 
-			if (bypassCache)
-			{
-				loadTextureUncached(candidate.path, onComplete, handleError);
-			}
-			else
-			{
-				loadTexture(name, candidate.path, onComplete, handleError);
-			}
+			fetchTexture(bypassCache ? null : name, candidate.path, onComplete, handleError);
 		};
 
 		tryIndex(0);
@@ -1722,19 +1680,7 @@ class AssetManager
 		return labels.join(", ");
 	}
 
-	private function loadTextureUncached(path:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
-	{
-		if (backend == null) throw new AssetError("Asset backend not configured.");
-		if (isCompressedTexturePath(path))
-		{
-			loadCompressedTexture(null, path, onComplete, onError);
-			return;
-		}
-
-		backend.loadTexture(path, onComplete, onError);
-	}
-
-	private function loadCompressedTexture(name:String, path:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
+	private function loadCompressedTexture(path:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
 		if (haxe.io.Path.extension(path).toLowerCase() == "ktx2")
@@ -1743,15 +1689,14 @@ class AssetManager
 			{
 				var texture:Texture;
 				try { texture = Texture.fromKtx2Reader(new gx.textures.Ktx2Reader(source)); }
-				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
+				catch (error:Dynamic) { source.close(); onError(error); return; }
 				source.close();
 				#if sys
 				// As DDS: the blocks go once uploaded, and a new render context reads (and inflates) the file again
 				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
 				#end
-				if (name != null) textures.set(name, texture);
-				if (onComplete != null) onComplete(texture);
-			}, onError != null ? onError : function(_:Dynamic) {});
+				onComplete(texture);
+			}, onError);
 			return;
 		}
 		#if sys
@@ -1767,31 +1712,22 @@ class AssetManager
 					texture = Texture.fromCompressedData(deferred ? gx.textures.CompressedTextureParser.parseDdsHeader(source, path)
 						: gx.textures.CompressedTextureParser.parseDdsSource(source, path));
 				}
-				catch (error:Dynamic) { source.close(); if (onError != null) onError(error); return; }
+				catch (error:Dynamic) { source.close(); onError(error); return; }
 				source.close();
 				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
-				if (name != null) textures.set(name, texture);
-				if (onComplete != null) onComplete(texture);
-			}, onError != null ? onError : function(_:Dynamic) {});
+				onComplete(texture);
+			}, onError);
 			return;
 		}
 		#end
-		backend.loadBytes(path, function(bytes)
+		backend.loadBytes(path, whenLoaded(function(bytes:Bytes)
 		{
-			try
-			{
-				var texture = Texture.fromCompressedBytes(bytes, path);
-				#if sys
-				if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
-				#end
-				if (name != null) textures.set(name, texture);
-				if (onComplete != null) onComplete(texture);
-			}
-			catch (error:Dynamic)
-			{
-				(onError != null ? onError : function(_:Dynamic) {})(error);
-			}
-		}, onError != null ? onError : function(_:Dynamic) {});
+			var texture = Texture.fromCompressedBytes(bytes, path);
+			#if sys
+			if (releaseCompressedTextureBytes) keepCompressedBytesOnFile(texture, path);
+			#end
+			return texture;
+		}, onComplete, onError), onError);
 	}
 
 	#if sys

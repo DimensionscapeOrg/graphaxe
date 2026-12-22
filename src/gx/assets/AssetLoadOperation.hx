@@ -272,6 +272,8 @@ class AssetLoadOperation
 						processNext();
 					}, function(error:Dynamic)
 					{
+						// The load tells what its callback threw here
+						if (escaping) throw error;
 						if (!queueActive || activeGeneration != generation || finishing) return;
 						inFlight--;
 						fail(error);
