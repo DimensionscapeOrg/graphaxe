@@ -49,6 +49,8 @@ class AssetManager
 	private var decodedData:IntMap<Dynamic> = new IntMap();
 	private var defaultLoadOperation:AssetLoadOperation;
 	private var disposed:Bool = false;
+	/** How often this was disposed, for a load that began before to know. It can be used again after. */
+	private var disposals:Int = 0;
 	private var fonts:Map<String, Font> = new Map();
 	private var jsonData:Map<String, Dynamic> = new Map();
 	private var lastCatalogChangeContext:String = null;
@@ -401,29 +403,38 @@ class AssetManager
 			return;
 		}
 
-		var pending = pendingLoads.get(resident.id);
-		if (pending != null)
+		var waiting = pendingLoads.get(resident.id);
+		if (waiting != null)
 		{
-			pending.push(new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail));
+			waiting.push(new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail));
 			return;
 		}
 
-		pendingLoads.set(resident.id, [new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail)]);
-		executeTypedLoad(entry, policy, function(value:Dynamic)
+		waiting = [new PendingTypedLoad(entry.id, function(value:Dynamic) complete(cast value), fail)];
+		pendingLoads.set(resident.id, waiting);
+		// They are told from their own list. Once this was disposed the place may be another load's
+		var done = function():Array<PendingTypedLoad>
 		{
-			var callbacks = pendingLoads.get(resident.id);
-			pendingLoads.remove(resident.id);
-			LoadCallback.tellEach(callbacks != null ? callbacks : [], function(callback)
+			if (pendingLoads.get(resident.id) == waiting) pendingLoads.remove(resident.id);
+			return waiting.splice(0, waiting.length);
+		};
+		try
+		{
+			executeTypedLoad(entry, policy, function(value:Dynamic)
 			{
-				var requested = catalogValue != null ? catalogValue.getEntry(cast callback.requestedEntryId) : null;
-				callback.complete(requested != null ? getCachedEntryValue(requested) : value);
-			});
-		}, function(error:Dynamic)
+				LoadCallback.tellEach(done(), function(callback)
+				{
+					var requested = catalogValue != null ? catalogValue.getEntry(cast callback.requestedEntryId) : null;
+					callback.complete(requested != null ? getCachedEntryValue(requested) : value);
+				});
+			}, function(error:Dynamic) LoadCallback.tellEach(done(), function(callback) callback.fail(error)));
+		}
+		catch (error:Dynamic)
 		{
-			var callbacks = pendingLoads.get(resident.id);
-			pendingLoads.remove(resident.id);
-			LoadCallback.tellEach(callbacks != null ? callbacks : [], function(callback) callback.fail(error));
-		});
+			// It wasn't even begun, for want of a backend: whoever asks next mustn't wait for it
+			done();
+			throw error;
+		}
 	}
 
 	/**
@@ -601,11 +612,15 @@ class AssetManager
 
 	/**
 	 * Disposes all cached disposable assets and clears manager state.
+	 *
+	 * What is still being loaded to be cached is let go of when it arrives, and told as a failure.
 	 */
 	public function dispose():Void
 	{
 		disposed = true;
-		for (shared in sharedTextures) shared.dispose();
+		disposals++;
+		var unanswered:Array<Dynamic->Void> = [];
+		for (shared in sharedTextures) unanswered = unanswered.concat(shared.dispose());
 		sharedTextures.clear();
 		refreshPackBackend();
 		if (catalogValue != null) lastKnownCatalogValue = catalogValue;
@@ -711,6 +726,7 @@ class AssetManager
 		textureArrayFamilies = new Map();
 		tilesets = new Map();
 		xmlData = new Map();
+		LoadCallback.tellEach(unanswered, function(fail) fail(new AssetError("Asset manager was disposed while loading.")));
 	}
 
 	/** Returns a cached text asset by name. */
@@ -1001,7 +1017,7 @@ class AssetManager
 	private function fetchText(name:Null<String>, path:String, onComplete:String->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, whenLoaded(function(text:String)
+		backend.loadText(path, whenLoaded(name, function(text:String)
 		{
 			if (name != null)
 			{
@@ -1013,20 +1029,24 @@ class AssetManager
 	}
 
 	/**
-	 * What a backend is to call with what it loaded. `finish` makes of it what is kept and handed over, and when it can't the
-	 * load has failed. That is over by the time `onComplete` is called.
+	 * What a backend is to call with what it loaded. `finish` makes of it what is kept as `name` and handed over. When it can't,
+	 * or this was disposed since and would keep it for nobody, the load has failed, and `letGo` is given what came. That is
+	 * over by the time `onComplete` is called.
 	 */
-	private function whenLoaded<T, R>(finish:T->R, onComplete:R->Void, onError:Dynamic->Void):T->Void
+	private function whenLoaded<T, R>(name:Null<String>, finish:T->R, onComplete:R->Void, onError:Dynamic->Void, ?letGo:T->Void):T->Void
 	{
+		var asked = disposals;
 		return function(value:T)
 		{
 			var result:R;
 			try
 			{
+				if (name != null && asked != disposals) throw new AssetError("Asset manager was disposed while loading.");
 				result = finish(value);
 			}
 			catch (error:Dynamic)
 			{
+				if (letGo != null && value != null) letGo(value);
 				onError(error);
 				return;
 			}
@@ -1048,7 +1068,7 @@ class AssetManager
 	private function fetchBytes(name:Null<String>, path:String, onComplete:Bytes->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadBytes(path, whenLoaded(function(bytes:Bytes)
+		backend.loadBytes(path, whenLoaded(name, function(bytes:Bytes)
 		{
 			if (name != null)
 			{
@@ -1093,7 +1113,7 @@ class AssetManager
 	private function fetchXml(name:Null<String>, path:String, onComplete:Xml->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, whenLoaded(function(text:String)
+		backend.loadText(path, whenLoaded(name, function(text:String)
 		{
 			var xml = Xml.parse(text);
 			if (name != null)
@@ -1118,7 +1138,7 @@ class AssetManager
 	private function fetchJson(name:Null<String>, path:String, onComplete:Dynamic->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, whenLoaded(function(text:String)
+		backend.loadText(path, whenLoaded(name, function(text:String)
 		{
 			var json:Dynamic = Json.parse(text);
 			if (name != null)
@@ -1143,7 +1163,7 @@ class AssetManager
 	private function fetchManifest(name:Null<String>, path:String, onComplete:AssetManifest->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadText(path, whenLoaded(function(text:String)
+		backend.loadText(path, whenLoaded(name, function(text:String)
 		{
 			var manifest = AssetManifest.parse(text);
 			if (name != null) manifests.set(name, manifest);
@@ -1165,12 +1185,12 @@ class AssetManager
 	private function fetchBitmapData(name:Null<String>, path:String, onComplete:BitmapData->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadBitmapData(path, whenLoaded(function(data:BitmapData)
+		backend.loadBitmapData(path, whenLoaded(name, function(data:BitmapData)
 		{
 			if (data == null) throw new AssetError("Bitmap data load completed with null for `" + path + "`.");
 			if (name != null) bitmapData.set(name, data);
 			return data;
-		}, onComplete, onError), onError);
+		}, onComplete, onError, function(data) data.dispose()), onError);
 	}
 
 	/**
@@ -1200,13 +1220,13 @@ class AssetManager
 			arrayLayer:Int = -1):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		var loaded = whenLoaded(function(texture:Texture)
+		var loaded = whenLoaded(name, function(texture:Texture)
 		{
 			if (texture == null) throw new AssetError("Texture load completed with null for `" + path + "`.");
 			if (arrayFamilyName != null) getOrCreateTextureArrayFamily(arrayFamilyName).addTexture(texture, arrayLayer);
 			if (name != null) textures.set(name, texture);
 			return texture;
-		}, onComplete, onError);
+		}, onComplete, onError, function(texture) texture.dispose());
 		if (isCompressedTexturePath(path)) loadCompressedTexture(path, loaded, onError);
 		else backend.loadTexture(path, loaded, onError);
 	}
@@ -1218,7 +1238,7 @@ class AssetManager
 			margin:Int = 0, spacing:Int = 0, ?arrayFamilyName:String, arrayLayer:Int = -1):Void
 	{
 		var fail = onError != null ? onError : function(_:Dynamic) {};
-		fetchTexture(name + "@texture", path, whenLoaded(function(texture:Texture)
+		fetchTexture(name + "@texture", path, whenLoaded(name, function(texture:Texture)
 		{
 			var tileset = Tileset.fromTextureGrid(texture, tileWidth, tileHeight, margin, spacing);
 			tilesets.set(name, tileset);
@@ -1239,12 +1259,12 @@ class AssetManager
 	private function fetchSound(name:Null<String>, path:String, onComplete:ISound->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
-		backend.loadSound(path, whenLoaded(function(sound:ISound)
+		backend.loadSound(path, whenLoaded(name, function(sound:ISound)
 		{
 			attachSoundEngine(sound);
 			if (name != null) sounds.set(name, sound);
 			return sound;
-		}, onComplete, onError), onError);
+		}, onComplete, onError, function(sound) sound.dispose()), onError);
 	}
 
 	/**
@@ -1259,11 +1279,11 @@ class AssetManager
 	private function fetchSoundStream(name:Null<String>, path:String, onComplete:Sound->Void, onError:Dynamic->Void):Void
 	{
 		var resolvedEngine = audioEngine != null ? audioEngine : AudioEngine.shared;
-		resolvedEngine.stream(path, whenLoaded(function(sound:Sound)
+		resolvedEngine.stream(path, whenLoaded(name, function(sound:Sound)
 		{
 			if (name != null) sounds.set(name, sound);
 			return sound;
-		}, onComplete, onError), onError);
+		}, onComplete, onError, function(sound) sound.dispose()), onError);
 	}
 
 	/**
@@ -1273,12 +1293,12 @@ class AssetManager
 	{
 		var resolvedEngine = audioEngine != null ? audioEngine : AudioEngine.shared;
 		var fail = onError != null ? onError : function(_:Dynamic) {};
-		Sound.load(path, whenLoaded(function(sound:Sound)
+		Sound.load(path, whenLoaded(name, function(sound:Sound)
 		{
 			attachSoundEngine(sound);
 			sounds.set(name, sound);
 			return sound;
-		}, LoadCallback.guard(onComplete, onError), fail), fail, resolvedEngine);
+		}, LoadCallback.guard(onComplete, onError), fail, function(sound) sound.dispose()), fail, resolvedEngine);
 	}
 
 	/**
@@ -1409,9 +1429,9 @@ class AssetManager
 
 		var name = policy == AssetLoadPolicy.BYPASS_CACHE ? null : resident.logicalPath;
 		// What is kept was decoded as it was kept. What isn't is decoded here
-		var loaded:Dynamic->Void = whenLoaded(function(value:Dynamic):Dynamic return name == null ? resolveLoadedValue(entry, value) : getCachedEntryValue(entry),
+		var loaded:Dynamic->Void = whenLoaded(null, function(value:Dynamic):Dynamic return name == null ? resolveLoadedValue(entry, value) : getCachedEntryValue(entry),
 			onComplete, onError);
-		var resolved:Dynamic->Void = whenLoaded(function(value:Dynamic):Dynamic return resolveLoadedValue(entry, value), onComplete, onError);
+		var resolved:Dynamic->Void = whenLoaded(null, function(value:Dynamic):Dynamic return resolveLoadedValue(entry, value), onComplete, onError);
 		switch (resident.kind)
 		{
 			case AssetKind.TEXT:
@@ -1459,7 +1479,7 @@ class AssetManager
 
 	private function loadFontEntry(entry:AssetCatalogEntry, policy:AssetLoadPolicy, onComplete:Font->Void, onError:Dynamic->Void):Void
 	{
-		whenLoaded(function(id:String)
+		whenLoaded(null, function(id:String)
 		{
 			var font = Font.fromAssetId(id);
 			if (font == null) throw new AssetError("Could not resolve embedded font `" + id + "`.");
@@ -1729,7 +1749,7 @@ class AssetManager
 			return;
 		}
 		#end
-		backend.loadBytes(path, whenLoaded(function(bytes:Bytes)
+		backend.loadBytes(path, whenLoaded(null, function(bytes:Bytes)
 		{
 			var texture = Texture.fromCompressedBytes(bytes, path);
 			#if sys
@@ -2249,7 +2269,7 @@ class AssetManager
 		var shared = entry.kind == AssetKind.TEXTURE ? sharedTextures.get(entry.logicalPath) : null;
 		if (shared != null)
 		{
-			if (shared.leased || shared.managedLoadPending) return false;
+			if (shared.leased || shared.awaited) return false;
 			sharedTextures.remove(entry.logicalPath);
 			shared.dispose();
 		}

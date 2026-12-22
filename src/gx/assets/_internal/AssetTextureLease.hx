@@ -47,6 +47,9 @@ class SharedAssetTexture
 	public final ownerPath:String;
 	public var leased(get, never):Bool;
 	private function get_leased():Bool return leases.length > 0;
+	/** Whether it is being loaded for the manager, or for somebody who asked the manager for it. */
+	public var awaited(get, never):Bool;
+	private function get_awaited():Bool return managedLoadPending || waiters.length > 0;
 	private final manager:AssetManager;
 	private final path:String;
 	private final queue:TextureUploadQueue;
@@ -115,13 +118,16 @@ class SharedAssetTexture
 		}
 	}
 
-	public function dispose():Void
+	/** Lets go of it. Whoever still waits for it is to be told, by what this returns. */
+	public function dispose():Array<Dynamic->Void>
 	{
-		if (closed) return;
+		if (closed) return [];
 		closed = true;
 		stopProducer();
 		for (lease in leases.copy()) lease.release();
+		var unanswered = [for (waiter in waiters) if (waiter.failed != null) waiter.failed];
 		waiters = [];
+		return unanswered;
 	}
 
 	private function start():Void
@@ -144,17 +150,27 @@ class SharedAssetTexture
 	private function startManaged():Void
 	{
 		managedLoadPending = true;
-		managedLoad(function(value)
+		try
 		{
-			managedLoadPending = false;
-			if (closed) return;
-			if (value == null) fail(new gx.errors.AssetError("Typed texture load returned no texture."));
-			else publish(value, "whole-payload");
-		}, function(error)
+			managedLoad(function(value)
+			{
+				managedLoadPending = false;
+				if (closed) return;
+				if (value == null) fail(new gx.errors.AssetError("Typed texture load returned no texture."));
+				else publish(value, "whole-payload");
+			}, function(error)
+			{
+				managedLoadPending = false;
+				if (!closed) fail(error);
+			});
+		}
+		catch (error:Dynamic)
 		{
+			// Once it was answered this is the error of somebody it was handed to. Before, it couldn't be asked for
+			if (!managedLoadPending) throw error;
 			managedLoadPending = false;
-			if (!closed) fail(error);
-		});
+			fail(error);
+		}
 	}
 
 	private function onProducerChange(event:TextureStreamEvent):Void
