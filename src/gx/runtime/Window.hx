@@ -160,6 +160,8 @@ class Window extends EventDispatcher
 	private var pendingCloseDispose:Bool = false;
 	private var pendingNativeWindowCreation:Bool = false;
 	private var pendingNativeWindowAttributes:WindowAttributes = null;
+	/** What was set on the native window while it was still to be created, in the order it was. */
+	private var pendingNativeWindowSettings:Array<Void->Void> = [];
 	private var pendingFocusRequest:Bool = false;
 	private var pendingMinSizeWidth:Int = 0;
 	private var pendingMinSizeHeight:Int = 0;
@@ -326,6 +328,9 @@ class Window extends EventDispatcher
 	 * @param config Optional runtime configuration to clone for this window.
 	 * @param assetBackend Optional asset backend to bind to the window runtime.
 	 * @param application Optional owning Lime application. Defaults to `Application.current`.
+	 *
+	 * In an event the native window is created only once the event is over. What is set until then is set on it as it is created.
+	 *
 	 * @throws StateError If the root already belongs to another display tree, no Lime application is active, or the native window cannot be created.
 	 */
 	function new(root:DisplayObject, ?attributes:WindowAttributes, ?config:GraphaxeConfig, ?assetBackend:IAssetBackend, ?application:Application)
@@ -383,8 +388,21 @@ class Window extends EventDispatcher
 		__applyPendingSizeConstraints();
 		__adoptHtml5ManagedScalePolicy();
 		captureWindowedFullscreenSizingState();
+		// Before anything is told of the window, as whoever is may set it anew
+		var settings = pendingNativeWindowSettings;
+		pendingNativeWindowSettings = [];
+		for (setting in settings) setting();
 		__attachManagedListeners();
 		__register(this);
+	}
+
+	/**
+	 * Makes a setting once the native window is there, when that is still to be created: a window that is opened from an event
+	 * gets it only after the event. There is nothing to set once this is disposed.
+	 */
+	private function whenNativeWindowIsThere(setting:Void->Void):Void
+	{
+		if (pendingNativeWindowCreation) pendingNativeWindowSettings.push(setting);
 	}
 
 	/**
@@ -467,7 +485,11 @@ class Window extends EventDispatcher
 	 */
 	public function move(x:Int, y:Int):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> move(x, y));
+			return;
+		}
 		nativeWindow.move(x, y);
 	}
 
@@ -479,7 +501,11 @@ class Window extends EventDispatcher
 	 */
 	public function resize(width:Int, height:Int):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> resize(width, height));
+			return;
+		}
 		nativeWindow.resize(width, height);
 	}
 
@@ -558,6 +584,7 @@ class Window extends EventDispatcher
 				exclusiveDisplayModeValue = cloneDisplayMode(exclusiveDisplayMode);
 				exclusiveDisplayModeExplicit = true;
 			}
+			if (resolved == FullScreenMode.WINDOWED) fullscreen = false;
 			return get_fullscreenMode();
 		}
 
@@ -646,7 +673,12 @@ class Window extends EventDispatcher
 	 */
 	public function setTextInputRect(rect:Rectangle):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			var asked = rect != null ? rect.clone() : null;
+			whenNativeWindowIsThere(() -> setTextInputRect(asked));
+			return;
+		}
 		var limeRect = rect != null ? new lime.math.Rectangle(rect.x, rect.y, rect.width, rect.height) : null;
 		nativeWindow.setTextInputRect(limeRect);
 	}
@@ -659,7 +691,11 @@ class Window extends EventDispatcher
 	 */
 	public function setTextInputType(type:TextInputType):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> setTextInputType(type));
+			return;
+		}
 		nativeWindow.textInputType = type;
 	}
 
@@ -682,7 +718,11 @@ class Window extends EventDispatcher
 	 */
 	public function addTextInputListeners(onTextEdit:String->Int->Int->Void, onTextInput:String->Void, onKeyDown:KeyCode->KeyModifier->Void):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> addTextInputListeners(onTextEdit, onTextInput, onKeyDown));
+			return;
+		}
 		removeTextInputListeners(onTextEdit, onTextInput, onKeyDown);
 		nativeWindow.onTextEdit.add(onTextEdit);
 		if (textInputListeners == null) textInputListeners = [];
@@ -734,7 +774,11 @@ class Window extends EventDispatcher
 	 */
 	public function removeTextInputListeners(onTextEdit:String->Int->Int->Void, onTextInput:String->Void, onKeyDown:KeyCode->KeyModifier->Void):Void
 	{
-		if (nativeWindow == null) return;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> removeTextInputListeners(onTextEdit, onTextInput, onKeyDown));
+			return;
+		}
 		nativeWindow.onTextEdit.remove(onTextEdit);
 		if (textInputListeners != null)
 		{
@@ -2104,7 +2148,11 @@ class Window extends EventDispatcher
 
 	private function set_borderless(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_borderless(value));
+			return value;
+		}
 		nativeWindow.borderless = value;
 		return nativeWindow.borderless;
 	}
@@ -2121,7 +2169,11 @@ class Window extends EventDispatcher
 
 	private function set_displayMode(value:DisplayMode):DisplayMode
 	{
-		if (nativeWindow == null) return value;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_displayMode(value));
+			return value;
+		}
 		nativeWindow.displayMode = value;
 		if (value != null)
 		{
@@ -2149,7 +2201,11 @@ class Window extends EventDispatcher
 
 	private function set_fullscreen(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_fullscreen(value));
+			return value;
+		}
 		if (!value)
 		{
 			nativeWindow.fullscreen = false;
@@ -2231,7 +2287,11 @@ class Window extends EventDispatcher
 
 	private function set_height(value:Int):Int
 	{
-		if (nativeWindow == null) return 0;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_height(value));
+			return value;
+		}
 		resize(nativeWindow.width, value);
 		return nativeWindow.height;
 	}
@@ -2248,7 +2308,11 @@ class Window extends EventDispatcher
 
 	private function set_width(value:Int):Int
 	{
-		if (nativeWindow == null) return 0;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_width(value));
+			return value;
+		}
 		resize(value, nativeWindow.height);
 		return nativeWindow.width;
 	}
@@ -2399,7 +2463,11 @@ class Window extends EventDispatcher
 
 	private function set_maximized(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_maximized(value));
+			return value;
+		}
 		if (value) nativeWindow.minimized = false;
 		nativeWindow.maximized = value;
 		return nativeWindow.maximized;
@@ -2448,7 +2516,11 @@ class Window extends EventDispatcher
 
 	private function set_minimized(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_minimized(value));
+			return value;
+		}
 		if (value) nativeWindow.maximized = false;
 		nativeWindow.minimized = value;
 		return nativeWindow.minimized;
@@ -2473,7 +2545,11 @@ class Window extends EventDispatcher
 
 	private function set_mouseLock(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_mouseLock(value));
+			return value;
+		}
 		nativeWindow.mouseLock = value;
 		return nativeWindow.mouseLock;
 	}
@@ -2485,7 +2561,11 @@ class Window extends EventDispatcher
 
 	private function set_opacity(value:Float):Float
 	{
-		if (nativeWindow == null) return 1.0;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_opacity(value));
+			return value;
+		}
 		nativeWindow.opacity = value;
 		return nativeWindow.opacity;
 	}
@@ -2497,7 +2577,11 @@ class Window extends EventDispatcher
 
 	private function set_resizable(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_resizable(value));
+			return value;
+		}
 		nativeWindow.resizable = value;
 		return nativeWindow.resizable;
 	}
@@ -2509,7 +2593,11 @@ class Window extends EventDispatcher
 
 	private function set_title(value:String):String
 	{
-		if (nativeWindow == null) return value;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_title(value));
+			return value;
+		}
 		nativeWindow.title = value;
 		return nativeWindow.title;
 	}
@@ -2521,7 +2609,13 @@ class Window extends EventDispatcher
 
 	private function set_visible(value:Bool):Bool
 	{
-		if (nativeWindow == null) return false;
+		if (nativeWindow == null)
+		{
+			// Created hidden too, so that it isn't seen for a moment
+			if (pendingNativeWindowCreation) pendingNativeWindowAttributes.hidden = !value;
+			whenNativeWindowIsThere(() -> set_visible(value));
+			return value;
+		}
 		if (value) parkedByClose = false;
 		nativeWindow.visible = value;
 		return nativeWindow.visible;
@@ -2534,7 +2628,11 @@ class Window extends EventDispatcher
 
 	private function set_x(value:Int):Int
 	{
-		if (nativeWindow == null) return 0;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_x(value));
+			return value;
+		}
 		nativeWindow.x = value;
 		return nativeWindow.x;
 	}
@@ -2546,7 +2644,11 @@ class Window extends EventDispatcher
 
 	private function set_y(value:Int):Int
 	{
-		if (nativeWindow == null) return 0;
+		if (nativeWindow == null)
+		{
+			whenNativeWindowIsThere(() -> set_y(value));
+			return value;
+		}
 		nativeWindow.y = value;
 		return nativeWindow.y;
 	}
