@@ -2264,7 +2264,6 @@ class AssetManager
 				xmlData.remove(entry.logicalPath);
 			case AssetKind.JSON:
 				jsonData.remove(entry.logicalPath);
-				decodedData.remove(entry.id);
 			case AssetKind.MANIFEST:
 				manifests.remove(entry.logicalPath);
 			case AssetKind.BITMAP_DATA:
@@ -2303,6 +2302,8 @@ class AssetManager
 				return evictResident(getResidentEntry(entry));
 			default:
 		}
+		// Whatever it was, what its decoder made of it is what is handed out
+		decodedData.remove(entry.id);
 
 		return true;
 	}
