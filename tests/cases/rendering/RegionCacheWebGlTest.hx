@@ -302,6 +302,74 @@ class RegionCacheWebGlTest extends Test {
 		#end
 	}
 
+	/** One that can't be read is asked for again when it is drawn, holds up no other and keeps no room. **/
+	public function testARegionThatCannotBeRead():Void {
+		#if (js && html5)
+		if (!setupGl(48, 16)) { Assert.pass(); return; }
+		var source = new SolidSource();
+		// Room for two slots
+		var cache = new RegionCache(context, new TextureUploadSpec(32, 16));
+		cache.attach(painter);
+		var broken = managed(cache, source, 0xFF00FF00), blue = managed(cache, source, 0xFF0000FF), white = managed(cache, source, 0xFFFFFFFF);
+		for (texture in [broken, blue, white]) cache.prefetch(texture);
+		source.broken = 0;
+		Assert.raises(() -> cache.update(), String);
+		Assert.equals(2, cache.pendingCount, "the others are still wanted");
+		// The second try fails too, and by then the others are there
+		for (_ in 0...4) {
+			for (texture in [broken, blue, white]) cache.touch(texture);
+			try cache.update() catch (error:String) {}
+		}
+		Assert.isTrue(cache.isResident(blue) && cache.isResident(white), "it kept room it had no use for");
+		Assert.isFalse(cache.isResident(broken));
+		cache.remove(blue);
+		source.broken = -1;
+		for (_ in 0...2) {
+			cache.touch(broken);
+			cache.update();
+		}
+		Assert.isTrue(cache.isResident(broken), "it wasn't asked for again");
+		cache.detach();
+		cleanupGl();
+		#else
+		Assert.pass();
+		#end
+	}
+
+	/** One that only fits once the cache grew waits for that on its fallback, and the others stay where they are. **/
+	public function testARegionLargerThanTheCacheIsYet():Void {
+		#if (js && html5)
+		if (!setupGl(16, 16)) { Assert.pass(); return; }
+		for (size in [[32, 16], [16, 32]]) {
+			var source = new SolidSource();
+			var cache = new RegionCache(context, new TextureUploadSpec(16, 16), 1 << 20, 32, 32);
+			var small = managed(cache, source, 0xFF00FF00);
+			cache.touch(small);
+			cache.update();
+			var large = new SubTexture(page.data, new Rectangle(0, 0, size[0], size[1]));
+			cache.add(large, source, source.add(size[0], size[1], 0xFF0000FF), size[0], size[1], 0, 0);
+			// Drawn no more, so it is what would make room
+			for (_ in 0...4) {
+				cache.touch(large);
+				cache.update();
+			}
+			Assert.isFalse(cache.isResident(large), '$size: written past the edge');
+			Assert.isTrue(cache.isResident(small), '$size: made room for nothing');
+			for (_ in 0...200) {
+				cache.touch(large);
+				cache.update();
+			}
+			Assert.isTrue(cache.isResident(large), '$size: the cache grew for it');
+			Assert.isTrue(large.region.x + size[0] <= cache.width && large.region.y + size[1] <= cache.height, '$size');
+			Assert.equals(GL.NO_ERROR, GL.getError());
+			cache.texture.dispose();
+		}
+		cleanupGl();
+		#else
+		Assert.pass();
+		#end
+	}
+
 	public function testBc7RegionsAreWrittenBlockAligned():Void {
 		#if (js && html5)
 		if (!setupGl(32, 16)) { Assert.pass(); return; }
@@ -346,6 +414,8 @@ class RegionCacheWebGlTest extends Test {
 private class SolidSource implements IRegionSource {
 	final regions:Array<Bytes> = [];
 	public var bc7 = false;
+	/** The one that can't be read. **/
+	public var broken = -1;
 
 	public function new() {}
 
@@ -371,6 +441,7 @@ private class SolidSource implements IRegionSource {
 	}
 
 	public function read(index:Int, into:Bytes):Int {
+		if (index == broken) throw "can't be read";
 		into.blit(0, regions[index], 0, regions[index].length);
 		return regions[index].length;
 	}

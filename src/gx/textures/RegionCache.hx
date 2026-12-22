@@ -203,6 +203,8 @@ class RegionCache implements ITextureUsageObserver
 	/**
 	 * Once a game frame, outside rendering (it also counts the frames): (re)allocates the texture after context loss,
 	 * then writes requested regions into free slots, oldest request first, until `uploadBudget` bytes are written.
+	 *
+	 * What a source throws is thrown here once the frame is counted. That region is asked for again when it is drawn.
 	 */
 	public function update():Void
 	{
@@ -210,6 +212,8 @@ class RegionCache implements ITextureUsageObserver
 		lastUploads = lastUploadBytes = lastEvictions = 0;
 		if (texture == null || context.getTextureGeneration() != generation || texture.data.disposed) rebuild();
 		var written = 0;
+		var failed = false;
+		var failure:Dynamic = null;
 		// A region that can't fit now (everything else drawn lately) goes to the back rather than holding up the rest
 		var tries = queue.length;
 		while (queue.length > 0 && tries-- > 0 && (written < uploadBudget || lastUploads == 0)) {
@@ -226,10 +230,22 @@ class RegionCache implements ITextureUsageObserver
 				queue.push(entry);
 				continue;
 			}
-			var length = entry.source.byteLength(entry.index);
-			if (scratch == null || scratch.length < length) scratch = Bytes.alloc(Std.int(Math.max(length, scratch != null ? scratch.length * 2 : 65536)));
-			entry.source.read(entry.index, scratch);
-			context.writeTextureRegion(texture, entry.slotX, entry.shelf.y, entry.cutWidth, entry.cutHeight, scratch, 0, length);
+			var length = 0;
+			try
+			{
+				length = entry.source.byteLength(entry.index);
+				if (scratch == null || scratch.length < length) scratch = Bytes.alloc(Std.int(Math.max(length, scratch != null ? scratch.length * 2 : 65536)));
+				entry.source.read(entry.index, scratch);
+				context.writeTextureRegion(texture, entry.slotX, entry.shelf.y, entry.cutWidth, entry.cutHeight, scratch, 0, length);
+			}
+			catch (error:Dynamic)
+			{
+				release(entry);
+				entry.state = FALLBACK;
+				failed = true;
+				failure = error;
+				break;
+			}
 			entry.state = RESIDENT;
 			entry.fallbackData = entry.texture.data;
 			entry.fallbackRegion = entry.texture.region;
@@ -256,6 +272,7 @@ class RegionCache implements ITextureUsageObserver
 		touchedBefore = touchedNow;
 		touchedNow = swap;
 		touchedNow.resize(0);
+		if (failed) throw failure;
 	}
 
 	inline function get_pendingCount():Int
@@ -324,6 +341,7 @@ class RegionCache implements ITextureUsageObserver
 	/** Evicts regions undrawn for a while, least recently drawn first, until `entry` fits; false when it can't. */
 	function evictFor(entry:RegionCacheEntry):Bool
 	{
+		if (!holds(entry)) return false;
 		var candidates:Array<RegionCacheEntry> = [];
 		for (other in entries) if (other.state == RESIDENT && frame - other.lastTouched >= KEEP_FRAMES) candidates.push(other);
 		if (candidates.length == 0) return false;
@@ -361,6 +379,12 @@ class RegionCache implements ITextureUsageObserver
 			: entry.cutWidth * 1.0 * (entry.shelf != null ? entry.shelf.height : entry.cutHeight) * 4;
 	}
 
+	/** Whether the texture is large enough for `entry` at all. One that isn't yet waits for it to grow. */
+	inline function holds(entry:RegionCacheEntry):Bool
+	{
+		return entry.cutWidth <= width && entry.cutHeight <= height;
+	}
+
 	function fits(entry:RegionCacheEntry):Bool
 	{
 		var h = heightClass(entry.cutHeight);
@@ -371,6 +395,7 @@ class RegionCache implements ITextureUsageObserver
 
 	function allocate(entry:RegionCacheEntry):Bool
 	{
+		if (!holds(entry)) return false;
 		var h = heightClass(entry.cutHeight);
 		for (shelf in shelves) if (shelf.height == h) {
 			var x = shelf.findSpan(entry.cutWidth);
