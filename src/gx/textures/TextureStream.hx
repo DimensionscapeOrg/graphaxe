@@ -1,6 +1,7 @@
 package gx.textures;
 
 import gx.assets._internal.AssetTextureLease;
+import gx.assets._internal.LoadCallback;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import gx.assets.AssetManager;
@@ -295,10 +296,11 @@ class TextureStream extends EventDispatcher
 		}
 		var entry = entries.get(id);
 		if (entry == null) return;
+		var complete = LoadCallback.guard(onComplete, onError);
 		var targetLevel = resolveRequestedLevel(entry, -1);
 		if (entry.resident && entry.residentLevel == targetLevel && !entry.loading)
 		{
-			if (onComplete != null) onComplete(entry.texture);
+			complete(entry.texture);
 			return;
 		}
 
@@ -315,7 +317,7 @@ class TextureStream extends EventDispatcher
 					if (completed || current == null || !current.resident || current.residentLevel != targetLevel) return;
 					completed = true;
 					removeEventListener(TextureStreamEvent.CHANGE, listener);
-					if (onComplete != null) onComplete(current.texture);
+					complete(current.texture);
 
 				case LOAD_FAILED:
 					if (completed) return;
@@ -826,6 +828,7 @@ class TextureStream extends EventDispatcher
 		var completeFromBitmapData = function(bitmapData:BitmapData)
 		{
 			var texture:Texture = null;
+			var loaded:TextureStreamLoadedTexture = null;
 			var caught:Dynamic = null;
 			try
 			{
@@ -833,8 +836,8 @@ class TextureStream extends EventDispatcher
 				if (source.logicalWidth <= 0.0) source.logicalWidth = texture.frameWidth;
 				if (source.logicalHeight <= 0.0) source.logicalHeight = texture.frameHeight;
 				if (source.estimatedBytes <= 0) source.estimatedBytes = estimateResidentBytes(texture);
-				onComplete(new TextureStreamLoadedTexture(texture, texture,
-					source.estimatedBytes > 0 ? source.estimatedBytes : estimateResidentBytes(texture)));
+				loaded = new TextureStreamLoadedTexture(texture, texture,
+					source.estimatedBytes > 0 ? source.estimatedBytes : estimateResidentBytes(texture));
 			}
 			catch (error:Dynamic)
 			{
@@ -842,14 +845,16 @@ class TextureStream extends EventDispatcher
 				caught = error;
 			}
 			if (bitmapData != null) bitmapData.dispose();
-			if (caught != null) onError(caught);
+			// Outside of the above: a listener that throws doesn't make it a failed load, and the texture is in use by then
+			if (loaded != null) onComplete(loaded);
+			else onError(caught);
 		};
 
 		// It may arrive once this is disposed
 		var assets = assetManager;
 		if (assets != null)
 		{
-			assets.loadBitmapData(source.tempName, source.path, function(bitmapData)
+			assets.fetchBitmapData(source.tempName, source.path, function(bitmapData)
 			{
 				assets.removeBitmapData(source.tempName, false);
 				completeFromBitmapData(bitmapData);
@@ -1004,6 +1009,7 @@ class TextureStream extends EventDispatcher
 		var completeFromBytes = function(bytes:Bytes)
 		{
 			var texture:Texture = null;
+			var loaded:TextureStreamLoadedTexture;
 			try
 			{
 				texture = Texture.fromCompressedBytes(bytes, source.path, source.textureOptions);
@@ -1011,20 +1017,22 @@ class TextureStream extends EventDispatcher
 				if (source.logicalWidth <= 0.0) source.logicalWidth = texture.frameWidth;
 				if (source.logicalHeight <= 0.0) source.logicalHeight = texture.frameHeight;
 				if (source.estimatedBytes <= 0) source.estimatedBytes = estimateResidentBytes(texture);
-				onComplete(new TextureStreamLoadedTexture(texture, texture,
-					source.estimatedBytes > 0 ? source.estimatedBytes : estimateResidentBytes(texture)));
+				loaded = new TextureStreamLoadedTexture(texture, texture,
+					source.estimatedBytes > 0 ? source.estimatedBytes : estimateResidentBytes(texture));
 			}
 			catch (error:Dynamic)
 			{
 				if (texture != null) texture.dispose();
 				onError(error);
+				return;
 			}
+			onComplete(loaded);
 		};
 
 		var assets = assetManager;
 		if (assets != null)
 		{
-			assets.loadBytes(source.tempName, source.path, function(bytes)
+			assets.fetchBytes(source.tempName, source.path, function(bytes)
 			{
 				assets.removeBytes(source.tempName);
 				completeFromBytes(bytes);
@@ -1037,14 +1045,17 @@ class TextureStream extends EventDispatcher
 		}
 
 		#if sys
+		var bytes:Bytes;
 		try
 		{
-			completeFromBytes(sys.io.File.getBytes(source.path));
+			bytes = sys.io.File.getBytes(source.path);
 		}
 		catch (error:Dynamic)
 		{
 			onError(error);
+			return;
 		}
+		completeFromBytes(bytes);
 		#else
 		onError(new StateError("TextureStream compressed path loads require an AssetManager on this target."));
 		#end
@@ -1236,14 +1247,17 @@ class TextureStream extends EventDispatcher
 		switch (source.kind)
 		{
 			case SNAPSHOT:
+				var loaded:TextureStreamLoadedTexture;
 				try
 				{
-					onLoadSucceeded(entry.id, sourceLevel, activeToken, createLoadedTextureFromSnapshot(source));
+					loaded = createLoadedTextureFromSnapshot(source);
 				}
 				catch (error:Dynamic)
 				{
 					onLoadFailed(entry.id, activeToken, error);
+					return;
 				}
+				onLoadSucceeded(entry.id, sourceLevel, activeToken, loaded);
 
 			case PATH:
 				loadPathSource(source, function(loaded)
