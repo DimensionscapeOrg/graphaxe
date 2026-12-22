@@ -997,6 +997,7 @@ class AssetManager
 	}
 
 	/** What a load loads, without a guard around `onComplete`. It is kept as `name`, or not when that is `null`, as with the others below. */
+	@:allow(gx.textures)
 	private function fetchText(name:Null<String>, path:String, onComplete:String->Void, onError:Dynamic->Void):Void
 	{
 		if (backend == null) throw new AssetError("Asset backend not configured.");
@@ -1288,6 +1289,14 @@ class AssetManager
 	public function loadTextureAtlas(name:String, texturePath:String, xmlPath:String, onComplete:TextureAtlas->Void, ?onError:Dynamic->Void, ?arrayFamilyName:String,
 			arrayLayer:Int = -1):Void
 	{
+		fetchTextureAtlas(name, texturePath, xmlPath, LoadCallback.guard(onComplete, onError), onError != null ? onError : function(_:Dynamic) {}, arrayFamilyName,
+			arrayLayer);
+	}
+
+	@:allow(gx.textures)
+	private function fetchTextureAtlas(name:String, texturePath:String, xmlPath:String, onComplete:TextureAtlas->Void, onError:Dynamic->Void,
+			?arrayFamilyName:String, arrayLayer:Int = -1):Void
+	{
 		loadPictureWithList(name + "@texture", (complete, fail) -> fetchTexture(name + "@texture", texturePath, complete, fail, arrayFamilyName, arrayLayer),
 			(complete, fail) -> fetchText(name + "@xml", xmlPath, complete, fail),
 			(picture, list) ->
@@ -1295,7 +1304,7 @@ class AssetManager
 				var made = TextureAtlas.fromXml(picture, list);
 				atlases.set(name, made);
 				return made;
-			}, LoadCallback.guard(onComplete, onError), onError);
+			}, onComplete, onError);
 	}
 
 	/** Queues a text asset on the default load operation. */

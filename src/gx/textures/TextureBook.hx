@@ -2,6 +2,7 @@ package gx.textures;
 
 import haxe.io.Path;
 import gx.assets.AssetManager;
+import gx.assets._internal.LoadCallback;
 import gx.display.BitmapData;
 import gx.errors.ArgumentError;
 import gx.errors.StateError;
@@ -334,6 +335,8 @@ class TextureBook extends EventDispatcher
 			throw new ArgumentError("TextureBook.loadTexturePage requires a non-empty path.");
 		}
 		var fail = onError != null ? onError : function(_:Dynamic) {};
+		// Whoever is told of it may throw. By then it is in use, so it is told outside of what lets go of it
+		var told = LoadCallback.guard(onComplete, onError);
 		// What arrives once this is disposed still has to be let go of, and is told as a failure
 		var assets = assetManager;
 		if (TextureBookSupport.isCompressedTexturePath(path))
@@ -341,16 +344,18 @@ class TextureBook extends EventDispatcher
 			var tempName = buildTempTextureName(pageId);
 			loadCompressedTexturePath(path, tempName, function(texture)
 			{
+				var page:TextureBookPage;
 				try
 				{
-					var page = addTexturePage(pageId, texture, entryId, ownsAsset);
-					if (onComplete != null) onComplete(page);
+					page = addTexturePage(pageId, texture, entryId, ownsAsset);
 				}
 				catch (error:Dynamic)
 				{
-					if (texture != null) texture.dispose();
+					texture.dispose();
 					fail(error);
+					return;
 				}
+				told(page);
 			}, fail);
 			return;
 		}
@@ -358,19 +363,21 @@ class TextureBook extends EventDispatcher
 		if (assets != null)
 		{
 			var tempName = buildTempTextureName(pageId);
-			assets.loadTexture(tempName, path, function(texture)
+			assets.fetchTexture(tempName, path, function(texture)
 			{
+				var page:TextureBookPage;
 				try
 				{
-					var page = addTexturePage(pageId, texture, entryId, ownsAsset);
-					assets.removeTexture(tempName, false);
-					if (onComplete != null) onComplete(page);
+					page = addTexturePage(pageId, texture, entryId, ownsAsset);
 				}
 				catch (error:Dynamic)
 				{
 					assets.removeTexture(tempName, true);
 					fail(error);
+					return;
 				}
+				assets.removeTexture(tempName, false);
+				told(page);
 			}, function(error:Dynamic)
 			{
 				assets.removeTexture(tempName, true);
@@ -381,17 +388,18 @@ class TextureBook extends EventDispatcher
 
 		Texture.loadFromFile(path, false, false, options.scale).onComplete(function(texture)
 		{
-			var page:TextureBookPage = null;
+			var page:TextureBookPage;
 			try
 			{
 				page = addTexturePage(pageId, texture, entryId, ownsAsset);
-				if (onComplete != null) onComplete(page);
 			}
 			catch (error:Dynamic)
 			{
-				if (page == null) texture.dispose();
+				texture.dispose();
 				fail(error);
+				return;
 			}
+			told(page);
 		}).onError(fail);
 	}
 
@@ -462,46 +470,50 @@ class TextureBook extends EventDispatcher
 
 	private function loadCompressedTexturePath(path:String, tempName:String, onComplete:Texture->Void, onError:Dynamic->Void):Void
 	{
-		var fail = onError != null ? onError : function(_:Dynamic) {};
 		var assets = assetManager;
 		var resolveTexture = function(bytes:haxe.io.Bytes)
 		{
+			var texture:Texture;
 			try
 			{
-				var texture = Texture.fromCompressedBytes(bytes, path, new TextureOptions(options.scale, false, false));
-				if (onComplete != null) onComplete(texture);
+				texture = Texture.fromCompressedBytes(bytes, path, new TextureOptions(options.scale, false, false));
 			}
 			catch (error:Dynamic)
 			{
-				fail(error);
+				onError(error);
+				return;
 			}
+			onComplete(texture);
 		};
 
 		if (assets != null)
 		{
-			assets.loadBytes(tempName, path, function(bytes)
+			assets.fetchBytes(tempName, path, function(bytes)
 			{
 				assets.removeBytes(tempName);
 				resolveTexture(bytes);
 			}, function(error:Dynamic)
 			{
 				assets.removeBytes(tempName);
-				fail(error);
+				onError(error);
 			});
 			return;
 		}
 
 		#if sys
+		var bytes:haxe.io.Bytes;
 		try
 		{
-			resolveTexture(sys.io.File.getBytes(path));
+			bytes = sys.io.File.getBytes(path);
 		}
 		catch (error:Dynamic)
 		{
-			fail(error);
+			onError(error);
+			return;
 		}
+		resolveTexture(bytes);
 		#else
-		fail(new StateError("TextureBook compressed texture loading requires an AssetManager on this target."));
+		onError(new StateError("TextureBook compressed texture loading requires an AssetManager on this target."));
 		#end
 	}
 
