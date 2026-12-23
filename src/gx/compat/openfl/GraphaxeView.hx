@@ -51,6 +51,10 @@ class GraphaxeView extends Sprite
 	**/
 	private var cursorStale:Bool = false;
 	private var graphaxeRoot:DisplayObject;
+	#if lime
+	/** The window whose graphics context this draws with. Off the stage it is still heard: the textures are lost with it then too. */
+	private var hostWindow:lime.ui.Window;
+	#end
 
 	/**
 	 * Creates a new OpenFL host view.
@@ -117,6 +121,9 @@ class GraphaxeView extends Sprite
 			stage.removeEventListener(Event.MOUSE_LEAVE, onMouseLeave);
 			stage.removeEventListener(Event.DEACTIVATE, onDeactivate);
 		}
+		#if lime
+		setHostWindow(null);
+		#end
 
 		if (runtime != null)
 		{
@@ -139,6 +146,9 @@ class GraphaxeView extends Sprite
 		if (runtime == null || runtime.faulted) return;
 		try
 		{
+			#if lime
+			setHostWindow(stage.window);
+			#end
 			resetUpdateClock();
 			updateViewport();
 			stage.addEventListener(Event.RESIZE, onStageResize);
@@ -175,6 +185,50 @@ class GraphaxeView extends Sprite
 		if (mainLoopDriver != null) mainLoopDriver.reset();
 		resetUpdateClock();
 	}
+
+	#if lime
+	private function setHostWindow(value:lime.ui.Window):Void
+	{
+		if (hostWindow == value) return;
+		if (hostWindow != null)
+		{
+			hostWindow.onRenderContextLost.remove(onRenderContextLost);
+			hostWindow.onRenderContextRestored.remove(onRenderContextRestored);
+		}
+		hostWindow = value;
+		if (hostWindow != null)
+		{
+			hostWindow.onRenderContextLost.add(onRenderContextLost);
+			hostWindow.onRenderContextRestored.add(onRenderContextRestored);
+		}
+	}
+
+	private function onRenderContextLost():Void
+	{
+		if (runtime == null) return;
+		try
+		{
+			runtime.suspendContext();
+		}
+		catch (error:Dynamic)
+		{
+			handleUncaughtError(UncaughtErrorPhase.CONTEXT_LOSS, error);
+		}
+	}
+
+	private function onRenderContextRestored(context:lime.graphics.RenderContext):Void
+	{
+		if (runtime == null || runtime.faulted) return;
+		try
+		{
+			runtime.restoreContext();
+		}
+		catch (error:Dynamic)
+		{
+			handleUncaughtError(UncaughtErrorPhase.CONTEXT_RESTORE, error);
+		}
+	}
+	#end
 
 	private function onEnterFrame(event:Event):Void
 	{
