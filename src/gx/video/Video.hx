@@ -28,7 +28,7 @@ import js.html.VideoElement;
  */
 class Video extends DisplayObject
 {
-	/** Decode failure. Event data contains Lime's error message; COMPLETE is not dispatched. */
+	/** The source can't be read or decoded. Event data is the message of the decoder or the browser; COMPLETE is not dispatched. */
 	public static inline final ERROR:gx.events.EventType<Event> = "videoError";
 	/** Current playback position in seconds. */
 	public var currentTime(get, set):Float;
@@ -311,7 +311,8 @@ class Video extends DisplayObject
 	/**
 	 * Starts or resumes playback from the current position.
 	 *
-	 * On HTML5, playback can still be rejected by the browser's autoplay policy.
+	 * On HTML5, playback can still be rejected by the browser's autoplay policy. The video stays paused then, and
+	 * `ERROR` isn't dispatched.
 	 */
 	public function play():Void
 	{
@@ -332,11 +333,13 @@ class Video extends DisplayObject
 			__webVideo.loop = loop;
 			__webVideo.muted = muted;
 			__webVideo.volume = clampUnit(volume);
-			try
+			var element = __webVideo;
+			var started:js.lib.Promise<Void> = element.play();
+			// A pause, another source and the autoplay policy refuse it too, and are no fault of the source
+			if (started != null) started.catchError(function(error:Dynamic)
 			{
-				__webVideo.play();
-			}
-			catch (_:Dynamic) {}
+				if (element == __webVideo && error != null && error.name == "NotSupportedError") reportWebError();
+			});
 		}
 		#end
 	}
@@ -668,6 +671,7 @@ class Video extends DisplayObject
 		__webVideo.addEventListener("loadedmetadata", onWebLoadedMetaData);
 		__webVideo.addEventListener("timeupdate", onWebTimeUpdate);
 		__webVideo.addEventListener("ended", onWebEnded);
+		__webVideo.addEventListener("error", onWebError);
 		__webVideo.addEventListener("seeked", onWebDirtyEvent);
 		__webVideo.addEventListener("playing", onWebDirtyEvent);
 		__webVideo.addEventListener("pause", onWebDirtyEvent);
@@ -681,6 +685,7 @@ class Video extends DisplayObject
 		__webVideo.removeEventListener("loadedmetadata", onWebLoadedMetaData);
 		__webVideo.removeEventListener("timeupdate", onWebTimeUpdate);
 		__webVideo.removeEventListener("ended", onWebEnded);
+		__webVideo.removeEventListener("error", onWebError);
 		__webVideo.removeEventListener("seeked", onWebDirtyEvent);
 		__webVideo.removeEventListener("playing", onWebDirtyEvent);
 		__webVideo.removeEventListener("pause", onWebDirtyEvent);
@@ -708,6 +713,20 @@ class Video extends DisplayObject
 			dispatchEventWith(Event.COMPLETE);
 		}
 		__webTextureDirty = true;
+	}
+
+	private function onWebError(_):Void
+	{
+		reportWebError();
+	}
+
+	/** Once, whether the element says so first or what it answers to `play()`. */
+	private function reportWebError():Void
+	{
+		if (reportedError != null) return;
+		var error = __webVideo.error;
+		reportedError = error != null && error.message != null && error.message != "" ? error.message : 'The browser can\'t play "$source".';
+		dispatchEventWith(ERROR, false, reportedError);
 	}
 
 	private function onWebLoadedMetaData(_):Void
