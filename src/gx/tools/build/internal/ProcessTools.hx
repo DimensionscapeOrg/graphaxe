@@ -1,5 +1,6 @@
 package gx.tools.build.internal;
 
+#if eval
 import eval.NativeString;
 import eval.luv.Handle;
 import eval.luv.Loop;
@@ -7,6 +8,7 @@ import eval.luv.Pipe;
 import eval.luv.Process as LuvProcess;
 import eval.luv.Stream;
 import haxe.io.BytesBuffer;
+#end
 import gx.tools.build.internal.BuildError;
 
 @:dox(hide)
@@ -20,6 +22,8 @@ class ProcessTools
 	 */
 	public static function capture(command:String, args:Array<String>, ?cwd:String):ProcessResult
 	{
+		#if eval
+		// A read of sys.io.Process holds every thread up here
 		var loop = Loop.init().resolve();
 		var stdout = Pipe.init(loop).resolve();
 		var stderr = Pipe.init(loop).resolve();
@@ -62,8 +66,32 @@ class ProcessTools
 		loop.close();
 		if (failure != null) throw new BuildError("Failed to run `" + command + "`: " + failure);
 		return new ProcessResult(code, output.getBytes().toString(), errors.getBytes().toString());
+		#else
+		var previousCwd = cwd != null ? Sys.getCwd() : null;
+		if (cwd != null) Sys.setCwd(cwd);
+		var process = try new sys.io.Process(command, args != null ? args : []) catch (error:Dynamic)
+		{
+			if (previousCwd != null) Sys.setCwd(previousCwd);
+			throw new BuildError("Failed to run `" + command + "`: " + error);
+		}
+		if (previousCwd != null) Sys.setCwd(previousCwd);
+
+		var errors = "";
+		var errorsRead = new sys.thread.Lock();
+		sys.thread.Thread.create(function()
+		{
+			try errors = process.stderr.readAll().toString() catch (_:Dynamic) {}
+			errorsRead.release();
+		});
+		var output = process.stdout.readAll().toString();
+		errorsRead.wait();
+		var code = process.exitCode();
+		process.close();
+		return new ProcessResult(code, output, errors);
+		#end
 	}
 
+	#if eval
 	private static function collect(pipe:Pipe, into:BytesBuffer):Void
 	{
 		Stream.readStart(pipe, function(result)
@@ -75,6 +103,7 @@ class ProcessTools
 			}
 		});
 	}
+	#end
 
 	public static function run(command:String, args:Array<String>, ?cwd:String):Int
 	{
