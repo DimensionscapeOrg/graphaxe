@@ -36,7 +36,7 @@ class TextureStreamEvent extends Event
 	/** Requested target level after the change, or `-1` when idle. */
 	public var requestedLevel(default, null):Int;
 	/** Total resident bytes tracked by the stream after the change. */
-	public var residentBytes(default, null):Int;
+	public var residentBytes(default, null):Float;
 	/** Total resident entry count tracked by the stream after the change. */
 	public var residentCount(default, null):Int;
 	/** Resident level after the change, or `-1` when none is resident. */
@@ -65,7 +65,7 @@ class TextureStreamEvent extends Event
 		this.requestCount = entry != null ? entry.requestCount : 0;
 		this.requestedLevel = entry != null ? entry.requestedLevel : -1;
 		this.residentCount = stream != null ? stream.residentCount : 0;
-		this.residentBytes = stream != null ? stream.residentBytes : 0;
+		this.residentBytes = stream != null ? stream.residentBytes : 0.0;
 		this.residentLevel = entry != null ? entry.residentLevel : -1;
 	}
 }

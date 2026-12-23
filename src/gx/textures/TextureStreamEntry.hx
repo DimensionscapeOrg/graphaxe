@@ -42,7 +42,7 @@ class TextureStreamEntry
 	/** Whether the entry currently has a resident level bound to its published texture. */
 	public var resident(default, null):Bool = false;
 	/** Estimated resident byte cost for the currently bound level. */
-	public var residentBytes(default, null):Int = 0;
+	public var residentBytes(default, null):Float = 0.0;
 	/** Currently resident source level, or `-1` when no level is resident. */
 	public var residentLevel(default, null):Int = -1;
 	/** Monotonic revision incremented whenever the published texture resolves differently. */

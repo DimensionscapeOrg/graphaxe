@@ -48,7 +48,7 @@ class TextureStream extends EventDispatcher
 	/** Construction options cloned into this stream at creation time. */
 	public var options(default, null):TextureStreamOptions;
 	/** Estimated resident bytes currently tracked by the stream. */
-	public var residentBytes(default, null):Int = 0;
+	public var residentBytes(default, null):Float = 0.0;
 	/** Number of entries that currently have a resident level. */
 	public var residentCount(default, null):Int = 0;
 	/** Number of logical entries currently registered with the stream. */
@@ -93,7 +93,7 @@ class TextureStream extends EventDispatcher
 	 *
 	 * @return The stable published texture handle for the entry.
 	 */
-	public function addAssetRef(id:String, ref:AssetRef<Texture>, level:Int = 0, ?logicalWidth:Float, ?logicalHeight:Float, estimatedBytes:Int = -1):Texture
+	public function addAssetRef(id:String, ref:AssetRef<Texture>, level:Int = 0, ?logicalWidth:Float, ?logicalHeight:Float, estimatedBytes:Float = -1.0):Texture
 	{
 		ensureActive();
 		if (assetManager == null) throw new StateError("TextureStream.addAssetRef requires an AssetManager.");
@@ -110,7 +110,7 @@ class TextureStream extends EventDispatcher
 	 *
 	 * @return The stable published texture handle for the entry.
 	 */
-	public function addPath(id:String, path:String, level:Int = 0, ?logicalWidth:Float, ?logicalHeight:Float, ?textureOptions:TextureOptions, estimatedBytes:Int = -1):Texture
+	public function addPath(id:String, path:String, level:Int = 0, ?logicalWidth:Float, ?logicalHeight:Float, ?textureOptions:TextureOptions, estimatedBytes:Float = -1.0):Texture
 	{
 		ensureActive();
 		if (path == null || path.length == 0) throw new ArgumentError("TextureStream.addPath requires a non-empty path.");
@@ -491,7 +491,7 @@ class TextureStream extends EventDispatcher
 		}
 	}
 
-	private function createAssetRefSource(id:String, level:Int, ref:AssetRef<Texture>, logicalWidth:Null<Float>, logicalHeight:Null<Float>, estimatedBytes:Int):TextureStreamSource
+	private function createAssetRefSource(id:String, level:Int, ref:AssetRef<Texture>, logicalWidth:Null<Float>, logicalHeight:Null<Float>, estimatedBytes:Float):TextureStreamSource
 	{
 		var source = new TextureStreamSource(level, TextureStreamSourceKind.ASSET_REF);
 		source.ref = ref;
@@ -527,7 +527,7 @@ class TextureStream extends EventDispatcher
 	}
 
 	private function createPathSource(id:String, level:Int, path:String, logicalWidth:Null<Float>, logicalHeight:Null<Float>, textureOptions:TextureOptions,
-			estimatedBytes:Int):TextureStreamSource
+			estimatedBytes:Float):TextureStreamSource
 	{
 		var source = new TextureStreamSource(level, TextureStreamSourceKind.PATH);
 		source.path = path;
@@ -655,7 +655,7 @@ class TextureStream extends EventDispatcher
 		startLoad(entry, loadLevel);
 	}
 
-	private function estimateResidentBytes(texture:Texture):Int
+	private function estimateResidentBytes(texture:Texture):Float
 	{
 		if (texture == null || texture.data == null) return 0;
 		if (texture.data.uploadSpec != null) return texture.data.uploadSpec.byteLength;
@@ -666,7 +666,7 @@ class TextureStream extends EventDispatcher
 		return estimateTextureBytes(texture.nativeWidth, texture.nativeHeight, texture.data.usesMipMapping());
 	}
 
-	private function estimateSourceBytesFromLogicalSize(logicalWidth:Float, logicalHeight:Float, options:TextureOptions):Int
+	private function estimateSourceBytesFromLogicalSize(logicalWidth:Float, logicalHeight:Float, options:TextureOptions):Float
 	{
 		if (logicalWidth <= 0.0 || logicalHeight <= 0.0) return 0;
 		var activeOptions = options != null ? options : this.options.defaultTextureOptions;
@@ -676,12 +676,12 @@ class TextureStream extends EventDispatcher
 		return estimateTextureBytes(width, height, activeOptions != null && activeOptions.mipMapping);
 	}
 
-	private static function estimateTextureBytes(width:Int, height:Int, mipMapping:Bool):Int
+	private static function estimateTextureBytes(width:Int, height:Int, mipMapping:Bool):Float
 	{
-		if (width <= 0 || height <= 0) return 0;
-		var base = width * height * 4;
+		if (width <= 0 || height <= 0) return 0.0;
+		var base = 4.0 * width * height;
 		if (!mipMapping) return base;
-		return Std.int(Math.ceil(base * 4.0 / 3.0));
+		return Math.fceil(base * 4.0 / 3.0);
 	}
 
 	private inline function exceedsBudget():Bool
@@ -1153,10 +1153,10 @@ class TextureStream extends EventDispatcher
 		entry.residentLease = null;
 		entry.resident = false;
 		entry.residentLevel = -1;
-		entry.residentBytes = 0;
+		entry.residentBytes = 0.0;
 		residentCount = residentCount > 0 ? residentCount - 1 : 0;
 		residentBytes -= previousBytes;
-		if (residentBytes < 0) residentBytes = 0;
+		if (residentBytes < 0.0) residentBytes = 0.0;
 		if (rebindToPlaceholder) rebindTexture(entry.texture, placeholderTexture);
 		entry.revision++;
 		if (changeType != null) dispatchChange(changeType, entry, previousResidentLevel);
@@ -1335,7 +1335,7 @@ private class TextureStreamSource
 	public var pendingLease:AssetTextureLease;
 	public var containerLevel:Int = -1;
 	public var debugId:String;
-	public var estimatedBytes:Int = 0;
+	public var estimatedBytes:Float = 0.0;
 	public var kind:TextureStreamSourceKind;
 	public var level:Int;
 	public var logicalHeight:Float = 0.0;
@@ -1362,7 +1362,7 @@ private class TextureStreamLoadedTexture
 {
 	public var upload:TextureUploadTicket;
 	public var lease:AssetTextureLease;
-	public var bytes(default, null):Int;
+	public var bytes(default, null):Float;
 
 	/**
 	 * Backing texture owned by this stream. Shared typed textures use their lease instead.
@@ -1372,7 +1372,7 @@ private class TextureStreamLoadedTexture
 	/** Texture to bind to the entry's published handle. May be a view that shares `owner`'s data. */
 	public var texture(default, null):Texture;
 
-	public function new(owner:Texture, texture:Texture, bytes:Int, ?upload:TextureUploadTicket, ?lease:AssetTextureLease)
+	public function new(owner:Texture, texture:Texture, bytes:Float, ?upload:TextureUploadTicket, ?lease:AssetTextureLease)
 	{
 		this.upload = upload;
 		this.lease = lease;

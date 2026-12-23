@@ -24,7 +24,7 @@ class TextureStreamOptions
 	/** Maximum number of resident entries the stream should keep before evicting LRU entries. */
 	public var maxResidentEntries:Int;
 	/** Maximum estimated resident bytes the stream should keep before evicting LRU entries. */
-	public var maxResidentBytes:Int;
+	public var maxResidentBytes:Float;
 	/** Residency-control mode used after requests, releases, and completed loads. */
 	public var mode:TextureStreamMode;
 	/** Whether the stream should load coarser levels before finer levels when multiple levels exist. */
@@ -39,7 +39,7 @@ class TextureStreamOptions
 	 * @param progressiveLoading Whether coarser levels should load before finer levels.
 	 * @param defaultTextureOptions Default texture creation options for raw file-backed levels.
 	 */
-	public function new(maxResidentEntries:Int = 0, maxResidentBytes:Int = 0, mode:TextureStreamMode = AUTOMATIC, progressiveLoading:Bool = true,
+	public function new(maxResidentEntries:Int = 0, maxResidentBytes:Float = 0.0, mode:TextureStreamMode = AUTOMATIC, progressiveLoading:Bool = true,
 			?defaultTextureOptions:TextureOptions)
 	{
 		if (maxResidentEntries < 0) throw new ArgumentError("TextureStreamOptions maxResidentEntries must be zero or greater.");
