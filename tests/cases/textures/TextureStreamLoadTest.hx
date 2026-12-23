@@ -62,6 +62,24 @@ class TextureStreamLoadTest extends Test
 		}
 	}
 
+	/** It is asked for when it is there already as well: a prefetched one isn't let go of while they draw it. */
+	public function testEachLoadIsARequest():Void
+	{
+		stream.addPath("a", "a.png");
+		stream.prefetch("a");
+		Assert.equals(0, stream.getEntry("a").requestCount);
+		for (count in 1...4)
+		{
+			stream.loadTexture("a", "a.png", null);
+			Assert.equals(count, stream.getEntry("a").requestCount);
+		}
+		stream.release("a");
+		stream.release("a");
+		Assert.isFalse(stream.evict("a"), "one of them still has it");
+		stream.release("a");
+		Assert.isTrue(stream.evict("a"));
+	}
+
 	public function testWhoeverAskedThrows():Void
 	{
 		for (path in PATHS)

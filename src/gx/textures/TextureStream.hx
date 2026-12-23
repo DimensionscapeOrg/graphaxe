@@ -285,7 +285,8 @@ class TextureStream extends EventDispatcher
 	 * Backwards-compatible helper that registers a path-backed level and requests it immediately.
 	 *
 	 * When the finest registered level becomes resident, `onComplete` receives the stable published
-	 * texture handle.
+	 * texture handle. Each call is a `request` of its own, to be given back with `release`, whether or not
+	 * the texture was there already.
 	 */
 	public function loadTexture(id:String, path:String, onComplete:Texture->Void, ?onError:Dynamic->Void):Void
 	{
@@ -300,6 +301,7 @@ class TextureStream extends EventDispatcher
 		var targetLevel = resolveRequestedLevel(entry, -1);
 		if (entry.resident && entry.residentLevel == targetLevel && !entry.loading)
 		{
+			request(id);
 			complete(entry.texture);
 			return;
 		}
