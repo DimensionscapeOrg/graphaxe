@@ -1102,18 +1102,6 @@ class GraphaxeRuntime extends EventDispatcher
 	}
 
 	/**
-	 * Creates a render texture owned by this runtime.
-	 *
-	 * @param width Logical texture width in Graphaxe points.
-	 * @param height Logical texture height in Graphaxe points.
-	 * @param premultipliedAlpha Whether the texture should use premultiplied alpha.
-	 * @param useDepthStencil Whether the backing target should allocate a depth-stencil attachment when supported.
-	 * @param scale Optional explicit render scale. Negative values use the runtime content scale factor.
-	 * @param sampleCount Requested multisample count. Values below `2` keep the single-sample path.
-	 * @return A new render texture bound to this runtime.
-	 * @throws StateError If the runtime has already been disposed or faulted.
-	 */
-	/**
 		Renders the stage off-screen and hands back the pixels.
 
 		Deliberately not a read of the back buffer. A back buffer only
@@ -1185,6 +1173,18 @@ class GraphaxeRuntime extends EventDispatcher
 		return limit < 2 ? 1 : Std.int(Math.min(samples, limit));
 	}
 
+	/**
+	 * Creates a render texture owned by this runtime.
+	 *
+	 * @param width Logical texture width in Graphaxe points.
+	 * @param height Logical texture height in Graphaxe points.
+	 * @param premultipliedAlpha Whether the texture should use premultiplied alpha.
+	 * @param useDepthStencil Whether the backing target should allocate a depth-stencil attachment when supported.
+	 * @param scale Optional explicit render scale. Negative values use the runtime content scale factor.
+	 * @param sampleCount Requested multisample count. Values below `2` keep the single-sample path.
+	 * @return A new render texture bound to this runtime.
+	 * @throws StateError If the runtime has already been disposed or faulted.
+	 */
 	public function createRenderTexture(width:Float, height:Float, premultipliedAlpha:Bool = true, useDepthStencil:Bool = true, scale:Float = -1.0,
 			sampleCount:Int = 1):RenderTexture
 	{
