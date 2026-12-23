@@ -280,11 +280,11 @@ The phase is especially helpful because it immediately narrows the search:
 - `CONTEXT_RESTORE`
 - `HOST`
 
-A listener that calls `event.handle()`, or `preventDefault()`, keeps the runtime going: it is not marked faulted, and
-`fatalError` stays `null`.
+A listener that calls `event.handle()`, or `preventDefault()`, keeps the runtime going: `faulted` stays
+`false`. `fatalError` and `fatalErrorPhase` tell of the first error all the same, handled or not.
 
 When nobody handles the error, Graphaxe logs the details (to `graphaxe-runtime-errors.log` on native targets), shows an
-error dialog, sets `faulted`, `fatalError` and `fatalErrorPhase`, and throws the error again. A faulted runtime no longer
+error dialog, sets `faulted`, and throws the error again. A faulted runtime no longer
 updates or draws. With the `graphaxe_nonblocking_uncaught_errors` define, Graphaxe only logs.
 
 ## Telemetry Is The Next Step, Not The First Step
