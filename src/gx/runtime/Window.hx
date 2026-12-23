@@ -822,7 +822,7 @@ class Window extends EventDispatcher
 		dispatchWindowResize(nativeWindow.width, nativeWindow.height);
 	}
 
-	/** Disposes the hosted runtime and releases window-owned host resources. */
+	/** Disposes the hosted runtime and closes the window. `Event.CLOSE` isn't dispatched, and `parkOnClose` doesn't keep it. */
 	public function dispose():Void
 	{
 		if (disposed) return;
@@ -861,12 +861,15 @@ class Window extends EventDispatcher
 			if (current != null) current.activate(true);
 		}
 
+		// It has nobody else to close it, unless that is what this comes from
+		var host = managedExternally || nativeCloseDispatching ? null : nativeWindow;
 		assetBackend = null;
 		config = null;
 		root = null;
 		nativeWindow = null;
 		application = null;
 		removeEventListeners();
+		if (host != null) runOrDeferHostAction(() -> host.close());
 	}
 
 	@:allow(gx._internal.lime.GraphaxeApplication)

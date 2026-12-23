@@ -167,6 +167,7 @@ private class HostProbe
 		window.onTextInput = new lime.app.Event<String->Void>();
 		window.onKeyDown = new lime.app.Event<lime.ui.KeyCode->lime.ui.KeyModifier->Void>();
 		var backend:Dynamic = {
+			close: () -> {},
 			getDisplay: () -> null,
 			getDisplayMode: () -> null,
 			getMouseLock: () -> false,

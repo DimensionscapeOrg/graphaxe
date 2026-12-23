@@ -85,6 +85,48 @@ class WindowLifecycleTest extends Test
 		Assert.isFalse(host.onClose.has(window.onWindowClose));
 	}
 
+	/** Its own native window goes with it. The application's isn't its to close, and one that is closing needs no second time. */
+	public function testDisposeClosesTheNativeWindow():Void
+	{
+		for (external in [false, true]) for (inEvent in [false, true])
+		{
+			var closed = 0, host = Type.createEmptyInstance(lime.ui.Window), backend:Dynamic = {close: () -> closed++};
+			host.id = -1;
+			host.__backend = cast backend;
+			var window = new DetachedWindow();
+			window.nativeWindow = host;
+			window.managedExternally = external;
+			var expected = external ? 0 : 1;
+			if (inEvent)
+			{
+				// Not while the host is still in the middle of telling it something
+				Window.runManagedHostCallback(function()
+				{
+					window.dispose();
+					Assert.equals(0, closed);
+				});
+				Window.flushDeferredHostActions();
+			}
+			else window.dispose();
+			Assert.equals(expected, closed);
+			window.dispose();
+			Assert.equals(expected, closed);
+		}
+	}
+
+	public function testOneThatClosesIsNotClosedAgain():Void
+	{
+		var closed = 0, host = Type.createEmptyInstance(lime.ui.Window), backend:Dynamic = {close: () -> closed++};
+		host.id = -1;
+		host.__backend = cast backend;
+		var window = new DetachedWindow();
+		window.nativeWindow = host;
+		window.onWindowClose();
+		Window.flushDeferredHostActions();
+		Assert.isTrue(window.disposed);
+		Assert.equals(0, closed);
+	}
+
 	// Managed-window wrapper in its pre-native state, as during deferred creation.
 	static function createDetachedWindow():Window
 	{
@@ -158,6 +200,20 @@ class WindowLifecycleTest extends Test
 		Assert.equals(childrenAfterAttach, runtime.stage.numChildren);
 	}
 }
+
+/** One without a page, a loop or input to listen to. */
+private class DetachedWindow extends Window
+{
+	public function new()
+	{
+		super(null, null, null, null, Type.createEmptyInstance(DetachedApplication));
+	}
+
+	override function __completeNativeWindowCreation(attributes:lime.ui.WindowAttributes):Void {}
+	override function __detachManagedListeners():Void {}
+}
+
+private class DetachedApplication extends lime.app.Application {}
 
 private class CloseProbeContext extends GLRenderContext {
 	public function new()super();
