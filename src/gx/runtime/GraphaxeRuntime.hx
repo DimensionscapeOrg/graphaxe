@@ -93,7 +93,7 @@ class GraphaxeRuntime extends EventDispatcher
 	/** Boot-time runtime configuration. */
 	public var config(default, null):GraphaxeConfig;
 
-	/** The first uncaught fatal error that faulted the runtime, if any. */
+	/** The first uncaught error, if any, also when a listener handled it. Only one that wasn't handled sets {@link faulted}. */
 	public var fatalError(default, null):haxe.Exception;
 
 	/** The phase in which {@link fatalError} was raised. */

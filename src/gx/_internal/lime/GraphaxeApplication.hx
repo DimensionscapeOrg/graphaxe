@@ -194,7 +194,7 @@ class GraphaxeApplication extends Application
 	/**
 		The host's event loop. An error thrown outside the runtime's own phases (a timer callback, say) would leave it
 		and end the program without the runtime's report, its uncaught-error event or its log: it gets them here as
-		`HOST`, and is thrown on as before. An error a phase already reported is thrown on untouched.
+		`HOST`, and is thrown on as before. An error a phase already reported has faulted the runtime, and is thrown on untouched.
 	**/
 	public override function exec():Int
 	{
@@ -204,7 +204,7 @@ class GraphaxeApplication extends Application
 		}
 		catch (error:Dynamic)
 		{
-			if (runtime != null && runtime.fatalError == null) runtime.handleUncaughtError(UncaughtErrorPhase.HOST, error);
+			if (runtime != null && !runtime.faulted) runtime.handleUncaughtError(UncaughtErrorPhase.HOST, error);
 			throw error;
 		}
 	}
