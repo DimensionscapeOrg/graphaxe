@@ -255,31 +255,22 @@ class LimeAudioBackend implements AudioBackend implements RecoverableAudioBacken
 	private function loadClipFromResolvedFile(path:String, onComplete:AudioClipData->Void, onError:Dynamic->Void):Void
 	{
 		var resolvedPath = resolveFilePath(path);
+		var clip:AudioClipData = null;
 		try
 		{
 			var buffered = AudioBuffer.fromFile(resolvedPath);
-			if (buffered != null)
-			{
-				onComplete(createClipData(buffered, path));
-				return;
-			}
-
-			var bytes = gx._internal.lime.assets.PackagedFiles.getBytes(resolvedPath);
-			buffered = AudioBuffer.fromBytes(bytes);
-			if (buffered != null)
-			{
-				onComplete(createClipData(buffered, path));
-				return;
-			}
-
-			onError(new AssetError("Could not load sound `" + path + "`."));
-			return;
+			if (buffered == null) buffered = AudioBuffer.fromBytes(gx._internal.lime.assets.PackagedFiles.getBytes(resolvedPath));
+			if (buffered != null) clip = createClipData(buffered, path);
 		}
 		catch (error:Dynamic)
 		{
 			onError(error);
 			return;
 		}
+
+		// Out here, as what this throws is no failure to load
+		if (clip != null) onComplete(clip);
+		else onError(new AssetError("Could not load sound `" + path + "`."));
 	}
 	#end
 
