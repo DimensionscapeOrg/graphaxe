@@ -146,9 +146,9 @@ juggler.tween(camera, 0.5, Ease.QUAD_OUT).animate(Camera.ZOOM, 1.2);
 ```
 
 The macro writes each field's id (`Camera.ZOOM`), the reads and writes, and the two methods an
-editor uses: `findTweenProperty("zoom")` and `listTweenProperties`. A timeline saved by Beat Fusion
-Studio names properties, never numbers, and binds them once when it loads. A subclass's ids count on
-from its parent's, so they never collide; a field with a setter is written through it.
+editor uses: `findTweenProperty("zoom")` and `listTweenProperties`. A timeline document names
+properties, never numbers, and binds them once when it loads. A subclass's ids count on from its
+parent's, so they never collide; a field with a setter is written through it.
 
 Nothing here reflects or boxes: a frame writes each property through one virtual call, a built-in
 `Ease` is one switch, and callbacks take no arguments, except `onUpdate`,

@@ -60,6 +60,7 @@ var view = new gx.compat.openfl.GraphaxeView(function()
 - touch input
 - keyboard input
 - deactivate and mouse-leave edge cases
+- loss of the graphics context, after which textures and buffers are uploaded again
 
 That covers the core interaction and lifecycle seams you would expect from a serious host view.
 
