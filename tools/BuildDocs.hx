@@ -10,6 +10,8 @@ private typedef BuildDocsOptions = {
 }
 
 class BuildDocs {
+	private static inline var WEBSITE:String = "https://github.com/DimensionscapeOrg/graphaxe";
+
 	static function main():Void {
 		try {
 			var options = parseArgs(Sys.args());
@@ -45,6 +47,7 @@ class BuildDocs {
 				]);
 
 				runDox(doxInstall, xmlPath, outputPath, version, repoRoot);
+				finishLinks(outputPath, WEBSITE);
 
 				Sys.println("Docs rebuilt at " + outputPath);
 				Sys.println("Using " + doxInstall.label + " from " + doxInstall.root);
@@ -108,7 +111,6 @@ class BuildDocs {
 		var pendingError:Dynamic = null;
 		Sys.setCwd(doxInstall.root);
 
-		var website = "https://github.com/DimensionscapeOrg/graphaxe";
 		var args = [
 			doxInstall.runPath,
 			"-i", xmlPath,
@@ -116,7 +118,7 @@ class BuildDocs {
 			"--title", "Graphaxe",
 			"--toplevel-package", "gx",
 			"-D", "version", version,
-			"-D", "website", website,
+			"-D", "website", WEBSITE,
 			"-D", "book-path", Path.join([repoRoot, "book"])
 		];
 
@@ -139,6 +141,58 @@ class BuildDocs {
 
 		if (pendingError != null) {
 			throw pendingError;
+		}
+	}
+
+	/**
+		The last step on the pages: a link to a page of the repository's `docs` goes to the repository, as those pages aren't
+		part of the site, and one to a type that is hidden from the reference becomes plain text.
+	**/
+	static function finishLinks(outputPath:String, website:String):Void {
+		var pages = new Array<String>();
+		collectPages(outputPath, pages);
+		var exists = new Map<String, Bool>();
+
+		for (page in pages) {
+			var html = File.getContent(page);
+			var finished = ~/<a\s([^>]*?)href="([^"]*)"([^>]*)>(.*?)<\/a>/gs.map(html, function(link) {
+				var target = link.matched(2).split("#");
+				var path = target[0].split("?")[0];
+				if (path == "" || StringTools.startsWith(path, "/") || path.indexOf(":") >= 0) {
+					return link.matched(0);
+				}
+
+				var file = Path.normalize(Path.join([Path.directory(page), StringTools.urlDecode(path)]));
+				if (!exists.exists(file)) {
+					exists.set(file, FileSystem.exists(file));
+				}
+				if (exists.get(file)) {
+					return link.matched(0);
+				}
+
+				var docs = Path.join([outputPath, "docs"]) + "/";
+				if (StringTools.startsWith(file, docs)) {
+					var anchor = target.length > 1 ? "#" + target[1] : "";
+					var name = Path.withExtension(file.substr(docs.length), "md");
+					return '<a ${link.matched(1)}href="$website/blob/main/docs/$name$anchor"${link.matched(3)}>${link.matched(4)}</a>';
+				}
+				return link.matched(4);
+			});
+			if (finished != html) {
+				File.saveContent(page, finished);
+			}
+		}
+	}
+
+	static function collectPages(directory:String, into:Array<String>):Void {
+		for (entry in FileSystem.readDirectory(directory)) {
+			var path = Path.join([directory, entry]);
+			if (FileSystem.isDirectory(path)) {
+				collectPages(path, into);
+			}
+			else if (StringTools.endsWith(entry, ".html")) {
+				into.push(path);
+			}
 		}
 	}
 
