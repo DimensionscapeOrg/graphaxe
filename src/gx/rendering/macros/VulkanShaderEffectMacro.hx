@@ -399,13 +399,16 @@ class VulkanShaderEffectMacro
 		try
 		{
 			var process = new Process(compiler.path, args);
-			process.stdout.readAll();
+			// glslangValidator says there what is wrong with a shader, glslc with its errors
+			var output = process.stdout.readAll().toString();
 			var error = process.stderr.readAll().toString();
 			var exitCode = process.exitCode();
 			process.close();
 			if (exitCode != 0 || !FileSystem.exists(outputPath))
 			{
-				errors.push(compiler.path + " failed for `" + owner + "`: " + trimWarning(error));
+				// The file is gone when this is read
+				var said = StringTools.replace(output + error, sourcePath, Path.withoutDirectory(sourcePath));
+				errors.push(compiler.path + " failed for `" + owner + "`: " + trimWarning(said));
 				return null;
 			}
 			return Base64.encode(File.getBytes(outputPath));
