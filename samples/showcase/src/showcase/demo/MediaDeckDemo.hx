@@ -2426,9 +2426,9 @@ class MediaDeckDemo extends BaseShowcaseDemo
 	{
 		if (!root.visible || runtime == null || runtime.audio == null) return;
 		#if (cpp || hl)
-		AudioEngine.requestAutoRecovery(runtime.audio, leadVideo != null ? leadVideo.nativeVideo : null);
+		AudioEngine.requestAutoRecovery(leadVideo != null ? leadVideo.nativeVideo : null);
 		#else
-		AudioEngine.requestAutoRecovery(runtime.audio);
+		AudioEngine.requestAutoRecovery();
 		#end
 	}
 

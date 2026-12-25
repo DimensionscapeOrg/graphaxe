@@ -1,6 +1,7 @@
 package;
 
 import gx._internal.lime.assets.LimeAssetBackend;
+import gx.assets.AssetManager;
 import gx.display.BitmapData;
 import gx.errors.AssetError;
 import gx.textures.Texture;
@@ -13,9 +14,9 @@ import sys.io.File;
 
 /**
 	On native targets pictures are read and decoded away from the thread that asks for them, and handed to it later, as a
-	browser does: the call returns before the picture is there, and the picture is the one in the file. A missing file,
-	and a callback that throws, reach the error callback. Built with hxcpp and Lime's native library
-	(test-native-decode.hxml).
+	browser does: the call returns before the picture is there, and the picture is the one in the file. A missing file
+	reaches the error callback, and so does what the game's own callback throws, or it comes out of the application's
+	update when nobody listens. Built with hxcpp and Lime's native library (test-native-decode.hxml).
 **/
 class NativeImageDecodeTestMain {
 	static var failures = 0;
@@ -60,9 +61,17 @@ class NativeImageDecodeTestMain {
 			"a missing file is an asset error that names it: " + errors);
 
 		errors = [];
-		backend.loadTexture(picture, _ -> throw "the game's own fault", errors.push);
+		var assets = new AssetManager(backend);
+		assets.loadTexture("told", picture, _ -> throw "the game's own fault", errors.push);
 		pumpUntil(() -> errors.length > 0);
 		check(errors.length == 1 && Std.string(errors[0]) == "the game's own fault", "what the callback throws reaches the error callback: " + errors);
+
+		var thrown:Dynamic = null;
+		assets.loadTexture("untold", picture, _ -> throw "nobody was told");
+		pumpUntil(() -> thrown != null, error -> thrown = error);
+		check(Std.string(thrown) == "nobody was told", "without one it comes out of the update: " + thrown);
+		check(assets.getTexture("untold") != null, "and the texture is there all the same");
+		assets.dispose();
 
 		FileSystem.deleteFile(picture);
 		Sys.println(failures == 0 ? "native image decoding: all passed" : 'native image decoding: $failures failed');
@@ -83,10 +92,13 @@ class NativeImageDecodeTestMain {
 		return (pixels.get(index * 4) << 24) | (pixels.get(index * 4 + 1) << 16) | (pixels.get(index * 4 + 2) << 8) | pixels.get(index * 4 + 3);
 
 	/** Lets the application update, as its loop would, until `done` or five seconds have gone. **/
-	static function pumpUntil(done:Void->Bool):Void {
+	static function pumpUntil(done:Void->Bool, ?onThrown:Dynamic->Void):Void {
 		var until = Sys.time() + 5;
 		while (!done() && Sys.time() < until) {
-			app.onUpdate.dispatch(16);
+			if (onThrown == null)
+				app.onUpdate.dispatch(16);
+			else
+				try app.onUpdate.dispatch(16) catch (error:Dynamic) onThrown(error);
 			Sys.sleep(0.002);
 		}
 		check(done(), "it was there within five seconds");

@@ -4,6 +4,9 @@
 -lib lime
 -lib emitter
 -D graphaxe_generated_project_runtime
+# As Lime builds every native application
+-D lime-threads
+-D lime-threads-deque
 -main NativeImageDecodeTestMain
 -cpp bin/test/native-decode
 --cmd bin\test\native-decode\NativeImageDecodeTestMain.exe
