@@ -30,6 +30,22 @@ class CompilesTest extends Test {
 		Assert.isTrue(found > 0, "No C++ of its own is in it");
 	}
 
+	/** Two games may each have an effect of the same name, and be built at the same time: neither may get the other's shader. */
+	@:timeout(300000)
+	public function testEachBuildHasItsOwnShaderFiles():Void {
+		var paths = [for (build in ["one", "other"]) {
+			var file = '$OUT/$build.js';
+			if (!built(["-cp", "tests", "-js", file, "-D", "html5", "-D", "graphaxe_require_vulkan_shaders", "-D",
+				"graphaxe_vulkan_glslang_module=" + FileSystem.absolutePath("tests/support/glslang-that-tells-the-path.js"), "support.NamedEffect"])) return;
+			var shader = ~/NamedEffect\.__graphaxeVulkanShaderArtifact = new [^"]*"([^"]+)"/;
+			if (!Assert.isTrue(shader.match(File.getContent(file)), "It has no shader for Vulkan")) return;
+			haxe.crypto.Base64.decode(shader.matched(1)).toString();
+		}];
+		Assert.stringContains("support_NamedEffect.fragment.glsl", paths[0]);
+		Assert.notEquals(paths[0], paths[1]);
+		for (path in paths) Assert.isFalse(FileSystem.exists(Path.directory(path)), path + " was left behind");
+	}
+
 	function built(how:Array<String>, ?pos:haxe.PosInfos):Bool {
 		var haxe = new Process("haxe", ["-cp", "src", "-lib", "lime", "-lib", "emitter", "-D", "graphaxe_generated_project_runtime"].concat(how));
 		// One after the other, or it would wait for whoever reads the second

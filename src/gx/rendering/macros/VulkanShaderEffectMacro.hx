@@ -303,25 +303,19 @@ class VulkanShaderEffectMacro
 
 	private static function compileShader(source:String, stage:String, owner:String):String
 	{
-		var tempRoot = Path.join([Sys.getEnv("TEMP") != null ? Sys.getEnv("TEMP") : Sys.getCwd(), "graphaxe-vulkan-shader-macro"]);
-		if (!FileSystem.exists(tempRoot)) FileSystem.createDirectory(tempRoot);
-		var sourcePath = Path.join([tempRoot, sanitize(owner) + "." + stage + ".glsl"]);
+		var folder = makeTemporaryFolder(), name = sanitize(owner) + "." + stage;
+		var sourcePath = Path.join([folder, name + ".glsl"]), outputPath = Path.join([folder, name + ".spv"]);
 		File.saveContent(sourcePath, source);
 
-		var errors:Array<String> = [];
+		var errors:Array<String> = [], spirvBase64:String = null;
 		var modulePath = resolveGlslangModulePath();
-		if (modulePath != null)
-		{
-			var spirvBase64 = compileShaderWithGlslangModule(modulePath, sourcePath, stage, owner, errors);
-			if (spirvBase64 != null && spirvBase64.length > 0) return spirvBase64;
-		}
+		if (modulePath != null) spirvBase64 = compileShaderWithGlslangModule(modulePath, sourcePath, stage, owner, errors);
 
-		var nativeCompiler = resolveNativeShaderCompiler();
-		if (nativeCompiler != null)
-		{
-			var spirvBase64 = compileShaderWithNativeCompiler(nativeCompiler, sourcePath, tempRoot, stage, owner, errors);
-			if (spirvBase64 != null && spirvBase64.length > 0) return spirvBase64;
-		}
+		var nativeCompiler = spirvBase64 == null || spirvBase64.length == 0 ? resolveNativeShaderCompiler() : null;
+		if (nativeCompiler != null) spirvBase64 = compileShaderWithNativeCompiler(nativeCompiler, sourcePath, outputPath, stage, owner, errors);
+
+		deleteTemporaryFolder(folder);
+		if (spirvBase64 != null && spirvBase64.length > 0) return spirvBase64;
 
 		if (shouldRequireVulkanShaderCompile() || Context.defined("graphaxe_vulkan_shaders") || Context.defined("graphaxe-vulkan-shaders"))
 		{
@@ -339,6 +333,33 @@ class VulkanShaderEffectMacro
 			}
 		}
 		return null;
+	}
+
+	/** A folder of this shader's own: other builds may compile one of the same name at the same time. */
+	private static function makeTemporaryFolder():String
+	{
+		var root = Sys.getEnv("TEMP");
+		if (root == null) root = Sys.getEnv("TMPDIR");
+		if (root == null) root = "/tmp";
+		var path:String = null;
+		do
+		{
+			path = Path.join([root, "graphaxe-vulkan-shader-" + StringTools.hex(Std.random(0x3fffffff), 8) + StringTools.hex(Std.random(0x3fffffff), 8)]);
+		}
+		while (FileSystem.exists(path));
+		FileSystem.createDirectory(path);
+		return path;
+	}
+
+	/** What another program still holds, as a virus scanner may, stays in the system's temporary folder. */
+	private static function deleteTemporaryFolder(path:String):Void
+	{
+		try
+		{
+			for (entry in FileSystem.readDirectory(path)) FileSystem.deleteFile(Path.join([path, entry]));
+			FileSystem.deleteDirectory(path);
+		}
+		catch (_:Dynamic) {}
 	}
 
 	private static function compileShaderWithGlslangModule(modulePath:String, sourcePath:String, stage:String, owner:String, errors:Array<String>):String
@@ -371,15 +392,9 @@ class VulkanShaderEffectMacro
 		}
 	}
 
-	private static function compileShaderWithNativeCompiler(compiler:NativeShaderCompiler, sourcePath:String, tempRoot:String, stage:String, owner:String,
+	private static function compileShaderWithNativeCompiler(compiler:NativeShaderCompiler, sourcePath:String, outputPath:String, stage:String, owner:String,
 			errors:Array<String>):String
 	{
-		var outputPath = Path.join([tempRoot, sanitize(owner) + "." + stage + ".spv"]);
-		if (FileSystem.exists(outputPath))
-		{
-			try FileSystem.deleteFile(outputPath) catch (_:Dynamic) {};
-		}
-
 		var args = nativeCompilerArgs(compiler, sourcePath, outputPath, stage);
 		try
 		{
