@@ -24,7 +24,8 @@ class NanoVGBuildMacro
 			"project/nanovg/Build.xml",
 			"project/nanovg/NanoVGBridge.cpp",
 			"project/nanovg/NanoVGBridge.h",
-			"dependencies/nanovg/src/nanovg.c"
+			"dependencies/nanovg/src/nanovg.c",
+			"dependencies/sdl/include/SDL_opengl_glext.h"
 		];
 
 		for (relative in required)
@@ -33,7 +34,7 @@ class NanoVGBuildMacro
 			if (!FileSystem.exists(absolute))
 			{
 				Context.fatalError("graphaxe NanoVG: missing required native file `" + relative
-					+ "`. Make sure the haxelib package includes `project/` and `dependencies/nanovg/src`, and if this is a git checkout run `git submodule update --init --recursive`.", pos);
+					+ "`. Make sure the haxelib package includes `project/` and `dependencies/`, and if this is a git checkout run `git submodule update --init --recursive`.", pos);
 			}
 		}
 
