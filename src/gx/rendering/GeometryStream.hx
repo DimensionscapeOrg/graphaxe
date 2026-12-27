@@ -20,7 +20,7 @@ class GeometryStream {
     static inline var JOIN = 512;
     /** Changes past this many ranges go out as one, from the first of them to the last. */
     static inline var MAX_RANGES = 16;
-    #if (cpp && !cppia)
+    #if (cpp && !cppia && !scriptable)
     /** How many words are compared by one call before the changed one is looked for. */
     static inline var BLOCK = 256;
     #end
@@ -105,7 +105,7 @@ class GeometryStream {
     inline function findRanges(source:Float32Array, common:Int):Void {
         #if js
         var a = words, b = sourceWords;
-        #elseif (cpp && !cppia)
+        #elseif (cpp && !cppia && !scriptable)
         var a = wordsOf(data), b = wordsOf(source);
         #else
         var a = data, b = source;
@@ -156,7 +156,7 @@ class GeometryStream {
         if (end - first < 256) for (i in first...end) words[i] = sourceWords[i];
         else data.set(source.subarray(first, end), first);
     }
-    #elseif (cpp && !cppia)
+    #elseif (cpp && !cppia && !scriptable)
     static inline function wordsOf(floats:Float32Array):cpp.RawPointer<cpp.Int32>
         return cast cpp.Pointer.ofArray(floats.buffer.getData()).add(floats.byteOffset).raw;
 
