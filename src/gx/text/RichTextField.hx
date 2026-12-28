@@ -4823,6 +4823,8 @@ class RichTextField extends TextField {
 	}
 
 	private function this_onFocusOut(event:Event):Void {
+		// Another listener of this event took the field away, or disposed it: all that is done here was done then.
+		if (!_isSetup) return;
 		_endMouseSelection();
 		__clearSelectionDragState();
 		__resetSelectionClickStreak("focusOut");

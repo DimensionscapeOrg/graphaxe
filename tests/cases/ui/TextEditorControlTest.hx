@@ -141,6 +141,50 @@ told");
 		stage.dispose();
 	}
 
+	public function testAFieldMayBeDisposedAsItsFocusLeavesIt():Void
+	{
+		// A form that is made again with what was typed in it: the field goes while it is told of its focus.
+		var stage = new Stage(400, 200);
+		var input = new TextInput("Tom");
+		var kept:Array<String> = [];
+		input.textDisplay.addEventListener(FocusEvent.FOCUS_OUT, function(_)
+		{
+			kept.push(input.text);
+			input.removeFromParent(true);
+		});
+		stage.addChild(input);
+		stage.focus = input.textDisplay;
+		input.textDisplay.appendText("s");
+		stage.focus = null;
+		stage.broadcastEventWith(Event.ENTER_FRAME);
+
+		Assert.same(["Toms"], kept);
+		Assert.isNull(input.parent);
+		Assert.isNull(stage.focus);
+		stage.dispose();
+	}
+
+	public function testAFieldMayBeTakenAwayAsItsFocusLeavesItAndComeBack():Void
+	{
+		var stage = new Stage(400, 200);
+		var input = new TextInput("Tom");
+		var leaves = true;
+		input.textDisplay.addEventListener(FocusEvent.FOCUS_OUT, function(_) if (leaves) input.removeFromParent());
+		stage.addChild(input);
+		stage.focus = input.textDisplay;
+		stage.focus = null;
+		Assert.isNull(input.parent);
+
+		leaves = false;
+		stage.addChild(input);
+		stage.focus = input.textDisplay;
+		input.textDisplay.appendText("s");
+		Assert.equals(input.textDisplay, stage.focus);
+		stage.focus = null;
+		Assert.equals("Toms", input.text);
+		stage.dispose();
+	}
+
 	static function fields(input:TextInput):Array<RichTextField>
 	{
 		var host = input.textDisplay.parent;
