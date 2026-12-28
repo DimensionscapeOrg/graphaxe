@@ -10,6 +10,8 @@ import gx.runtime.Viewport;
 @:dox(hide)
 class VulkanPassState
 {
+	/** How many clips were open. Those of what was drawn into meanwhile are closed with it. */
+	public var clipDepth:Int;
 	public var framebuffer:VKFramebuffer;
 	public var height:Int;
 	public var colorWriteMask:Int;
@@ -31,7 +33,7 @@ class VulkanPassState
 	public function new(framebuffer:VKFramebuffer, renderPass:VKRenderPass, width:Int, height:Int,
 			renderTargetResource:VulkanRenderTargetResource, depthStencilResource:VulkanDepthStencilResource, viewport:Viewport,
 			scissorEnabled:Bool, scissorX:Int, scissorY:Int, scissorWidth:Int, scissorHeight:Int, maskDrawMode:Bool,
-			stencilReference:Int, stencilMode:Int, stencilPipelineReference:Int, colorWriteMask:Int)
+			stencilReference:Int, stencilMode:Int, stencilPipelineReference:Int, colorWriteMask:Int, clipDepth:Int)
 	{
 		this.framebuffer = framebuffer;
 		this.renderPass = renderPass;
@@ -50,5 +52,6 @@ class VulkanPassState
 		this.stencilMode = stencilMode;
 		this.stencilPipelineReference = stencilPipelineReference;
 		this.colorWriteMask = colorWriteMask;
+		this.clipDepth = clipDepth;
 	}
 }

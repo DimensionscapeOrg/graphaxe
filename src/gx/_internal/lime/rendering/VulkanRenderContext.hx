@@ -674,7 +674,7 @@ class VulkanRenderContext implements RenderContext
 		var previous = new VulkanPassState(currentFramebuffer, currentPassRenderPass, currentPassWidth, currentPassHeight,
 			currentRenderTargetResource, currentDepthStencilResource, currentViewport.clone(), currentScissorEnabled,
 			currentScissorX, currentScissorY, currentScissorWidth, currentScissorHeight, currentMaskDrawMode,
-			stencilReference, currentStencilMode, currentStencilReference, currentColorWriteMask);
+			stencilReference, currentStencilMode, currentStencilReference, currentColorWriteMask, clipStateStack.length);
 		externalDrawStateStack.push(previous);
 		resetCommandBindingCache();
 		currentViewport.copyFrom(viewport);
@@ -821,19 +821,8 @@ class VulkanRenderContext implements RenderContext
 	public function endOffscreenPass(interop:Bool = false):Void
 	{
 		markRetainedCaptureUnsupported();
-		while (clipStateStack.length > 0)
-		{
-			popClipRect();
-		}
-
-		while (renderTargetStateStack.length > 0)
-		{
-			popRenderTarget();
-		}
-		if (standaloneOffscreenFrameActive)
-		{
-			suspendStandaloneOffscreenPass();
-		}
+		// This one only. A RenderView that draws what is in it when it is met is in the middle of a frame, or of another target
+		popRenderTarget();
 	}
 
 	public function pushRenderTarget(?target:RenderTarget, ?viewport:Viewport, clearColor:Int = 0, clearAlpha:Float = 0.0, clear:Bool = false):Void
@@ -866,7 +855,8 @@ class VulkanRenderContext implements RenderContext
 			stencilReference,
 			currentStencilMode,
 			currentStencilReference,
-			currentColorWriteMask
+			currentColorWriteMask,
+			clipStateStack.length
 		));
 		rebindRenderPass(target, viewport, clearColor, clearAlpha, clear);
 		resetMaskState();
@@ -884,6 +874,7 @@ class VulkanRenderContext implements RenderContext
 		}
 
 		var previous = renderTargetStateStack.pop();
+		while (clipStateStack.length > previous.clipDepth) popClipRect();
 		endCurrentRenderPass();
 		barrierRenderTargetForSampling(currentRenderTargetResource);
 		if (drawnOntoImage != null)
@@ -960,7 +951,8 @@ class VulkanRenderContext implements RenderContext
 			stencilReference,
 			currentStencilMode,
 			currentStencilReference,
-			currentColorWriteMask
+			currentColorWriteMask,
+			clipStateStack.length
 		));
 
 		endCurrentRenderPass();

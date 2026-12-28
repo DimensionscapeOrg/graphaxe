@@ -121,6 +121,9 @@ class Painter
 	private var maskTextures:FragmentFilter;
 	/** Whose textures a mask can be drawn into, or null if there is none to be had. */
 	private var maskRuntime:GraphaxeRuntime;
+	/** What was being drawn when a target was opened in the middle of it, the outermost first. The first `outerDrawCount` are in use. */
+	private var outerDraws:Array<OuterDraw> = [];
+	private var outerDrawCount:Int = 0;
 	/** The runtime this draws for, if it is one's own. */
 	private final runtime:GraphaxeRuntime;
 	private var filterBoundsScratch:Rectangle;
@@ -528,24 +531,9 @@ class Painter
 		var previousFinalizeInterop = inlineTargetFinalizeInterop;
 		var previousInlineWidth = inlineTargetWidth;
 		var previousInlineHeight = inlineTargetHeight;
-		var previousViewRect = new Rectangle(currentViewRect.x, currentViewRect.y, currentViewRect.width, currentViewRect.height);
-		var previousActiveViewport = activeViewport.clone();
-		var previousMatrixStack = matrixStack;
-		var previousRectStack = rectStack;
-		var previousProjectionStack = projectionStack;
-		var previousPointStack = pointStack;
-		var previousViews = views, previousViewDepth = viewDepth;
-		var previousMaskWays = maskWays, previousMasksOfMasks = masksOfMasks, previousMasksInHand = masksInHand, previousMaskRuntime = maskRuntime;
+		var previousOuterDrawCount = outerDrawCount;
 		var caughtError:Dynamic = null;
 		var targetOpened:Bool = false;
-		matrixStack = [];
-		rectStack = [];
-		projectionStack = [];
-		pointStack = [];
-		views = [new DrawView()];
-		maskWays = [];
-		masksOfMasks = [];
-		masksInHand = [];
 		beginTargetBundle(context, target, width, height, clearColor, clearAlpha, clear);
 		targetOpened = true;
 		try
@@ -569,19 +557,8 @@ class Painter
 			}
 		}
 
-		currentViewRect.copyFrom(previousViewRect);
-		activeViewport.copyFrom(previousActiveViewport);
-		matrixStack = previousMatrixStack;
-		rectStack = previousRectStack;
-		projectionStack = previousProjectionStack;
-		pointStack = previousPointStack;
-		views = previousViews;
-		viewDepth = previousViewDepth;
-		view = views[viewDepth];
-		maskWays = previousMaskWays;
-		masksOfMasks = previousMasksOfMasks;
-		masksInHand = previousMasksInHand;
-		maskRuntime = previousMaskRuntime;
+		// After an error too
+		while (outerDrawCount > previousOuterDrawCount) returnToOuterDraw();
 		inlineTargetActive = previousInlineActive;
 		inlineTargetInterop = previousInlineInterop;
 		inlineTargetFinalizeInterop = previousFinalizeInterop;
@@ -618,9 +595,11 @@ class Painter
 			finishOffscreenPassBatch(context);
 		}
 		configureInlineTarget(width, height, clearColor, clearAlpha, clear, target);
-		copyViewport(activeViewport, offscreenViewport);
 		inlineTargetInterop = interop;
 		context.beginOffscreenPass(offscreenViewport, clearColor, clearAlpha, false, target, interop);
+		leaveOuterDraw();
+		setView(width, height);
+		copyViewport(activeViewport, offscreenViewport);
 		batchProcessor.reset();
 		inlineTargetActive = true;
 	}
@@ -628,9 +607,11 @@ class Painter
 	public function switchTargetBundle(context:RenderContext, target:RenderTarget, width:Int, height:Int, clearColor:Int, clearAlpha:Float, clear:Bool, interop:Bool = false):Void
 	{
 		configureInlineTarget(width, height, clearColor, clearAlpha, clear, target);
-		copyViewport(activeViewport, offscreenViewport);
 		inlineTargetInterop = interop;
 		context.switchOffscreenPass(offscreenViewport, clearColor, clearAlpha, false, target, interop);
+		leaveOuterDraw();
+		setView(width, height);
+		copyViewport(activeViewport, offscreenViewport);
 		batchProcessor.reset();
 		inlineTargetActive = true;
 	}
@@ -639,7 +620,6 @@ class Painter
 	public function resumeTargetBundle(target:RenderTarget, width:Int, height:Int, interop:Bool):Void
 	{
 		configureInlineTarget(width, height, 0, 0, false, target);
-		copyViewport(activeViewport, offscreenViewport);
 		inlineTargetInterop = interop;
 		inlineTargetActive = true;
 	}
@@ -676,7 +656,7 @@ class Painter
 		flushPendingInlineTargetClear(context);
 		finishOffscreenPassBatch(context);
 		resetInlineTargetState();
-		copyViewport(activeViewport, frameViewport);
+		returnToOuterDraw();
 		context.popRenderTarget();
 	}
 
@@ -687,7 +667,58 @@ class Painter
 		finishOffscreenPassBatch(context);
 		inlineTargetFinalizeInterop = inlineTargetInterop;
 		resetInlineTargetState();
-		copyViewport(activeViewport, frameViewport);
+		returnToOuterDraw();
+	}
+
+	/**
+		A target can be opened in the middle of a draw, as by a `RenderView` that draws what is in it when it is met. Where that draw
+		is, which part of its target it can be seen in and which masks are open there is set aside until {@link returnToOuterDraw}.
+	**/
+	private function leaveOuterDraw():Void
+	{
+		if (outerDrawCount == outerDraws.length) outerDraws.push(new OuterDraw());
+		var outer = outerDraws[outerDrawCount++];
+		outer.viewDepth = viewDepth;
+		outer.maskRuntime = maskRuntime;
+		outer.viewRect.copyFrom(currentViewRect);
+		copyViewport(outer.viewport, activeViewport);
+		exchangeStacks(outer);
+	}
+
+	private function returnToOuterDraw():Void
+	{
+		if (outerDrawCount == 0) return;
+		var outer = outerDraws[--outerDrawCount];
+		exchangeStacks(outer);
+		viewDepth = outer.viewDepth;
+		view = views[viewDepth];
+		maskRuntime = outer.maskRuntime;
+		outer.maskRuntime = null;
+		currentViewRect.copyFrom(outer.viewRect);
+		copyViewport(activeViewport, outer.viewport);
+	}
+
+	/** The stacks aren't copied: what is drawn in the middle of a draw has some of its own, which are kept for the next time. */
+	private function exchangeStacks(outer:OuterDraw):Void
+	{
+		var matrices = matrixStack, rects = rectStack, projections = projectionStack, points = pointStack, seen = views;
+		var ways = maskWays, inMasks = masksOfMasks, inHand = masksInHand;
+		matrixStack = outer.matrixStack;
+		rectStack = outer.rectStack;
+		projectionStack = outer.projectionStack;
+		pointStack = outer.pointStack;
+		views = outer.views;
+		maskWays = outer.maskWays;
+		masksOfMasks = outer.masksOfMasks;
+		masksInHand = outer.masksInHand;
+		outer.matrixStack = matrices;
+		outer.rectStack = rects;
+		outer.projectionStack = projections;
+		outer.pointStack = points;
+		outer.views = seen;
+		outer.maskWays = ways;
+		outer.masksOfMasks = inMasks;
+		outer.masksInHand = inHand;
 	}
 
 	public function finalizeTargetBundle(context:RenderContext):Void
@@ -710,7 +741,6 @@ class Painter
 		offscreenViewport.width = width;
 		offscreenViewport.height = height;
 		offscreenViewport.pixelRatio = 1.0;
-		setView(width, height);
 		inlineTargetClearColor = clearColor;
 		inlineTargetClearAlpha = clearAlpha;
 		inlineTargetClearDepthStencil = target != null ? target.useDepthStencil : true;
@@ -2503,6 +2533,25 @@ class Painter
 		target.advancedBlendCompositeUs = advancedBlendCompositeUs;
 	}
 	#end
+}
+
+/** A draw that waits while something is drawn into another target. */
+private final class OuterDraw
+{
+	public var matrixStack:Array<Matrix> = [];
+	public var rectStack:Array<Rectangle> = [];
+	public var projectionStack:Array<Projection3D> = [];
+	public var pointStack:Array<Point> = [];
+	public var views:Array<DrawView> = [new DrawView()];
+	public var viewDepth:Int = 0;
+	public var maskWays:Array<MaskWay> = [];
+	public var masksOfMasks:Array<DisplayObject> = [];
+	public var masksInHand:Array<DisplayObject> = [];
+	public var maskRuntime:GraphaxeRuntime;
+	public final viewRect:Rectangle = new Rectangle();
+	public final viewport:Viewport = new Viewport();
+
+	public function new() {}
 }
 
 /** How an open mask cuts. */
