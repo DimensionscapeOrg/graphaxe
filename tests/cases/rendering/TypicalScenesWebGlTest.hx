@@ -19,8 +19,11 @@ class TypicalScenesWebGlTest extends Test {
 	static inline final WIDTH = 192;
 	static inline final HEIGHT = 128;
 	static inline final PAGE = 128;
-	/** The system's letters aren't the same outside a browser, and some words are of more of them. **/
-	static inline final LETTERS = #if (js && html5) 0 #else 4 #end;
+	/**
+	 * The system's letters aren't the same everywhere. Outside a browser some words are of more of them, and in Windows without
+	 * font smoothing, as over Remote Desktop, a line is higher, so that a row that is scrolled away is drawn for longer.
+	 **/
+	static inline final LETTERS = 4;
 	static final STEPS = [0, 1, 7, 12, 30, 31, 60];
 
 	public function testEveryWayLooksTheSame():Void {
@@ -105,7 +108,7 @@ class TypicalScenesWebGlTest extends Test {
 			var took = play(rig, scene, mode, TileMapRenderMode.SHARED).took, most = MOST[scene.name][i], said = '${scene.name}, $mode, took $took';
 			// Where a draw reads one array only, the pictures of several take as many as they change
 			var draws = GlRig.BINDS_ARRAYS_TOGETHER || mode != TextureBatchMode.ADVANCED ? most.draws : most.quads;
-			Assert.isTrue(took.draws <= draws && took.quads <= most.quads + LETTERS && took.pages <= most.pages, said);
+			Assert.isTrue(took.draws <= draws && took.quads <= most.quads + (scene.name == "interface" ? LETTERS : 0) && took.pages <= most.pages, said);
 			#if (js && html5)
 			Assert.isTrue(took.vertexBytes <= most.vertexBytes * 1.1, said);
 			Assert.isTrue(took.first <= most.first + 4 && took.then <= most.then && took.memory <= most.memory + 4 + layers, '$said, textures there are now: ${rig.meter.sizes()}, before: $were, $others pages of letters elsewhere');
