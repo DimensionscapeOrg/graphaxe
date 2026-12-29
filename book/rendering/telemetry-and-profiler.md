@@ -253,6 +253,8 @@ tracks allocations from the start.
 ### When something does not connect
 
 - `The Graphaxe live profiler needs the crossbyte haxelib`: run `haxelib install crossbyte`.
+- `Could not find include file ".../mbedtls-flags.xml"`: Crossbyte needs more than hxcpp 4.3.2 for native builds. Run
+  `haxelib install libhxcpp`, then `haxelib run libhxcpp setup`.
 - An html5 app does not appear: check that the companion printed `ws://127.0.0.1:17456`. Without a companion
   the browser console shows one failed WebSocket connection per retry; that is expected.
 - A native app crashes at startup with `Could not find primitive lime_...`: Lime's native library is older

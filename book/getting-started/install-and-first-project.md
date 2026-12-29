@@ -18,6 +18,9 @@ Install the library:
 haxelib install graphaxe
 ```
 
+Web builds need nothing more. For Windows and other native targets, also install a C++ compiler and hxcpp
+(`haxelib install hxcpp`).
+
 If you want the convenience CLI, install the optional shim:
 
 ```bash

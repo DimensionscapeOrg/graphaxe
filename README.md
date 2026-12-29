@@ -32,6 +32,13 @@ Graphaxe itself depends only on Lime and Emitter:
 }
 ```
 
+Web builds need nothing more. Native ones go through C++, so they also need a C++ compiler (on Windows, Visual Studio
+with "Desktop development with C++") and one of these:
+
+- hxcpp `4.3.2`: `haxelib install hxcpp`
+- libhxcpp, its continuation, which native builds with the [profiler](./book/rendering/telemetry-and-profiler.md) need:
+  `haxelib install libhxcpp`, then `haxelib run libhxcpp setup`
+
 ## Editor Setup
 
 The repository includes intentional [Haxe atomic compatibility shadows](./docs/compatibility/atomic-shadow.md).
@@ -49,6 +56,8 @@ Install the haxelib:
 ```bash
 haxelib install graphaxe
 ```
+
+To build for Windows or another native target, install hxcpp as well: see [Requirements](#requirements).
 
 Install the optional global CLI shim:
 
@@ -79,8 +88,8 @@ The repository includes a headless test suite based on `utest`, in two halves:
 `haxe test-logic.hxml` runs the part of the runtime tests that needs no browser (events, geometry, motion, math), on
 Neko, in a second.
 
-`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4.0 (from Lime's git
-`develop` branch until it is on haxelib), Emitter 2.0 and `utest`:
+`haxe test.hxml` runs both, stopping after the first half if it fails. The tests need Lime 8.4.0, Emitter 2.0
+and `utest`:
 
 ```bash
 haxelib --always install emitter
@@ -88,6 +97,8 @@ haxelib --always install utest
 ```
 
 GitHub Actions runs these and the profiler tests in [.github/workflows/unit-tests.yml](./.github/workflows/unit-tests.yml) on every push and pull request.
+[.github/workflows/clean-install.yml](./.github/workflows/clean-install.yml) installs the haxelib package into an empty
+setup, and builds a new project with it for the web and for Windows.
 
 For broader smoke coverage of the docs toolchain and sample builds, run:
 
