@@ -66,8 +66,11 @@ class TileMapLayer
 	private var _streamResidencyEnabled:Bool = true;
 	private var _tileset:Tileset;
 	private var seenTextureMoves:Int = 0;
-	/** The tiles of the tileset that changed since the chunks were last looked at, by id: any may have if `allTilesChanged`. */
-	private var changedTiles:Array<Bool> = [];
+	/**
+	 * The tiles of the tileset that changed since the chunks were last looked at, by id, 32 to a number: any may have if
+	 * `allTilesChanged`. A layer that isn't drawn keeps them until it is, and a tileset may have hundreds of thousands of tiles.
+	 */
+	private var changedTiles:Array<Int> = [];
 	private var tilesChanged:Bool = false;
 	private var allTilesChanged:Bool = false;
 	private var _tint:Int = 0xFFFFFF;
@@ -857,8 +860,15 @@ class TileMapLayer
 		if (change == null || change.tileCount == 0) allTilesChanged = true;
 		else if (!allTilesChanged)
 		{
-			while (changedTiles.length < change.firstTileId + change.tileCount) changedTiles.push(false);
-			for (tileId in change.firstTileId...change.firstTileId + change.tileCount) changedTiles[tileId] = true;
+			var first = change.firstTileId, last = first + change.tileCount - 1;
+			while (changedTiles.length <= last >> 5) changedTiles.push(0);
+			for (index in first >> 5...(last >> 5) + 1)
+			{
+				var tiles = -1;
+				if (index == first >> 5) tiles &= -1 << (first & 31);
+				if (index == last >> 5) tiles &= -1 >>> (31 - (last & 31));
+				changedTiles[index] |= tiles;
+			}
 		}
 		if (owner != null) owner.__onLayerTilesChanged();
 	}
@@ -880,7 +890,11 @@ class TileMapLayer
 
 	private function usesChangedTile(chunk:TileMapChunk):Bool
 	{
-		for (tileId in chunk.usedTiles) if (tileId < changedTiles.length && changedTiles[tileId]) return true;
+		for (tileId in chunk.usedTiles)
+		{
+			var index = tileId >> 5;
+			if (index < changedTiles.length && changedTiles[index] & (1 << (tileId & 31)) != 0) return true;
+		}
 		return false;
 	}
 

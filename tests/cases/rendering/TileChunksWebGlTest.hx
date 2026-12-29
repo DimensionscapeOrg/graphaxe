@@ -18,6 +18,7 @@ import utest.Test;
 /** When a tileset changes, only the chunks that show what changed are made again. */
 @:access(lime.graphics.opengl.GL)
 @:access(gx.display.TileMapLayer)
+@:access(gx.textures.TilesetChange)
 class TileChunksWebGlTest extends Test {
 	#if (js && html5)
 	static inline final SIZE = 64;
@@ -93,6 +94,40 @@ class TileChunksWebGlTest extends Test {
 		tiles.addTile(1, pictures[11]);
 		drawn(map);
 		Assert.equals("", madeAgain(layer));
+		map.dispose();
+	}
+
+	/** Many at once, in rows that begin and end anywhere, and tiles far apart. */
+	public function testRowsOfTilesThatChange():Void {
+		if (!drawable()) return;
+		var ends = [0, 1, 30, 31, 32, 33, 62, 63, 64, 65, 95, 96, 99, 127, 128, 200];
+		var tiles = new Tileset(), map = new TileMap(4, 4, 4, 4), layer = map.addLayer("ground", tiles);
+		for (chunk in 0...16) layer.fillRect(chunk % 4 * 4, (chunk >> 2) * 4, 4, 4, ends[chunk]);
+		for (round in 0...200) {
+			seed = round * 7919 + 1;
+			drawn(map);
+			var changed = new Map<Int, Bool>(), told = [];
+			for (_ in 0...1 + random(3)) {
+				var first = ends[random(16)], count = random(4) == 0 ? 1 + random(140) : 1 + random(3);
+				for (tile in first...first + count) changed[tile] = true;
+				told.push(first + "+" + count);
+				tiles.dispatchEventWith(Event.CHANGE, false, new TilesetChange(tiles, first, count, false));
+			}
+			Assert.equals([for (tile in ends) if (changed.exists(tile)) tile].join(" "), madeAgain(layer), told.join(" "));
+		}
+		map.dispose();
+	}
+
+	/** A layer that isn't drawn, as in a room nobody looks into, has nothing made again: what it keeps of the changes stays small. */
+	public function testWhatALayerThatIsNotDrawnKeeps():Void {
+		if (!drawable()) return;
+		var tiles = new Tileset(), map = new TileMap(4, 4, 4, 4), layer = map.addLayer("ground", tiles);
+		layer.fillRect(0, 0, 4, 4, 99999);
+		drawn(map);
+		for (_ in 0...3) for (first in [99990, 5, 0]) tiles.dispatchEventWith(Event.CHANGE, false, new TilesetChange(tiles, first, 100000 - first, false));
+		Assert.isTrue(layer.changedTiles.length <= 100000 / 32, layer.changedTiles.length + " numbers for 100000 tiles");
+		Assert.equals("99999", madeAgain(layer));
+		Assert.equals(0, layer.changedTiles.length);
 		map.dispose();
 	}
 
