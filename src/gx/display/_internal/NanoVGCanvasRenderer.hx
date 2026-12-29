@@ -272,7 +272,8 @@ class NanoVGCanvasRenderer implements CanvasRenderer implements CanvasCommandSin
 		var handle = NanoVGNative.createGL3(NanoVGNative.ANTIALIAS | NanoVGNative.STENCIL_STROKES);
 		if (handle == null) return null;
 
-		resources = new NanoVGSharedResources(handle, NanoVGDrawContext.create(handle));
+		resources = new NanoVGSharedResources(NanoVGDrawContext.create(handle));
+		resources.handle = handle;
 		sharedResourcesByContext.set(context, resources);
 		return resources;
 	}
@@ -412,11 +413,11 @@ private class CanvasBitmapImages
 private class NanoVGSharedResources
 {
 	public var drawContext:NanoVGDrawContext;
+	/** Not an argument of `new`: hxcpp 4.3 doesn't compile a class that is made with a raw pointer. **/
 	public var handle:NanoVGHandle;
 
-	public function new(handle:NanoVGHandle, drawContext:NanoVGDrawContext)
+	public function new(drawContext:NanoVGDrawContext)
 	{
-		this.handle = handle;
 		this.drawContext = drawContext;
 	}
 }
