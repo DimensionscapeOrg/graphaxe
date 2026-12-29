@@ -75,13 +75,17 @@ class TextureArrayProbeState
 		}
 	}
 
+	static function living(texture:GLTexture):GLTexture return texture!=null && GL.isTexture(texture) ? texture : null;
+
 	public function restore():Void
 	{
 		#if !(js && html5)
 		for(attribute in attributes)attribute.restore();
 		#end
 		GL.activeTexture(GL.TEXTURE0);
-		GL.bindTexture(GL.TEXTURE_2D,texture2D);GL.bindTexture(GL.TEXTURE_2D_ARRAY,textureArray);
+		// Chrome goes on naming a deleted array as the bound one, if a 2D texture was unbound after it was bound, and
+		// refuses to bind it again
+		GL.bindTexture(GL.TEXTURE_2D,living(texture2D));GL.bindTexture(GL.TEXTURE_2D_ARRAY,living(textureArray));
 		for(entry in pixelStore)GL.pixelStorei(entry.name,entry.value);
 		GL.clearColor(clearColor[0],clearColor[1],clearColor[2],clearColor[3]);
 		if(isolateVertexArray) {
