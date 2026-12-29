@@ -237,12 +237,15 @@ receive complete ordered compatible submission windows from standard/SDF batch p
 `getTextureEvidenceLimit()` bounds collection. `textureCapacityReached(textures, capacity,
 breaks)` delivers a window only when it contains actual slot-capacity breaks; consecutive
 identical payload uses may be collapsed. The array is borrowed for the callback: do not retain
-or mutate it, pack resources or upload during observation. Sampling/material/order barriers
-end a window, not opportunities to merge across them. Truncated or unsupported windows are
+or mutate it, pack resources or upload during observation. Material/order barriers
+end a window, not opportunities to merge across them. Textures that are sampled in different
+ways share draws, so they can be in one window, but such a window is told only to an observer
+that can be told how each is sampled (below). A plain color is there as the shared white
+pixel, which takes a slot like any picture. Truncated or unsupported windows are
 discarded rather than reported as complete evidence. Caller-authored raw multi-source
 selector packets remain outside this hook; raw SINGLE and explicit source-local runs use
 the ordinary source path. Compatible SDF submissions also report their one-family sampling
-capacity when a single-quad fast path would otherwise hide that boundary. Sampling, material,
+capacity when a single-quad fast path would otherwise hide that boundary. Material,
 render-scale and priority barriers remain barriers. Legacy shadow-only windows are reported only when
 the active context supports source sampling transport; otherwise they are withheld. Identity-only
 aliases cannot establish mixed-region benefit on an unsupported backend.
@@ -258,10 +261,17 @@ region eligibility and a context signature. Texture lists are still borrowed; th
 capability value may be retained. This reports exact base/SDF transport facts only, not policy,
 future GPU time or permission to mutate resources during rendering.
 
+`samplingOf(index)` tells how each texture of the window is sampled, as a number that is the same
+for those sampled alike. It matters to whoever packs them: a texture or an array is sampled one
+way in a draw, so sharp and smooth pictures moved onto one page end the draw at every change from
+one to the other. Pack them apart. The white pixel is `SAMPLED_ANY_WAY` and never placed on a page.
+
 Array slots are zero without renderer array support, one for non-hybrid SDF and the available
 sampler count for base multi-array transport. Family membership alone is not proof of array
 rendering. Mixed 2D/array paths remain barriers. Region eligibility is false for repeating
-sampling, out-of-source UVs and shadows without source-sampling support. Such rich windows can
+sampling, out-of-source UVs and shadows without source-sampling support. `allowsRegion(index)` is
+for one texture, so that a background that repeats says nothing about the sprites on it;
+`allowsRegions` is for all of them. Windows without it can
 still describe legal full-size identity replacements. Legacy observers keep unsupported-shadow
 windows withheld, preserving their earlier conservative contract. Profiles are emitted only for
 complete pressure windows; no rich metadata allocations or UV scans occur without the rich hook.

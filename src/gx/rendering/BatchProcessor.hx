@@ -31,6 +31,9 @@ class BatchProcessor
 	private var evidenceStandardBatchShaders:Bool = false;
 	private var evidenceRegionsEligible:Bool = true;
 	private var evidenceTextures:Array<Texture>;
+	/** How each of `evidenceTextures` is sampled, and whether it could be drawn from a part of a page. */
+	private var evidenceSamplings:Array<Int> = [];
+	private var evidenceRegions:Array<Bool> = [];
 	private var evidenceLimit:Int = 0;
 	private var evidenceBreaks:Int = 0;
 	private var evidenceCapacity:Int = 0;
@@ -45,26 +48,49 @@ class BatchProcessor
 		resetEvidenceCapabilities();
 		evidenceTextures = pressureObserver != null ? [] : null;
 		evidenceLimit = pressureObserver != null ? pressureObserver.getTextureEvidenceLimit() : 0;
+		evidenceSamplings.resize(0); evidenceRegions.resize(0);
 		evidenceBreaks = 0; evidenceTruncated = false; preserveEvidence = false;
 		return value;
 	}
 	private function noteEvidenceTexture(texture:Texture, regionEligible:Bool = true):Void {
 		if (pressureObserver == null || evidenceTruncated) return;
 		if (texture == null || texture.data == null) { evidenceTruncated = true; return; }
-		if (!regionEligible || texture.data.multiBatchPriority != 0) evidenceRegionsEligible = false;
+		if (texture.data.multiBatchPriority != 0) evidenceRegionsEligible = false;
+		var sampling = samplingNumber(joiningSampler, texture);
+		var region = regionEligible && sampling != TextureBatchCapabilities.SAMPLED_ANY_WAY && (joiningSampler == null || !joiningSampler.repeat);
 		var length = evidenceTextures.length;
-		if (length > 0 && evidenceTextures[length-1].data == texture.data) return;
+		if (length > 0 && evidenceTextures[length-1].data == texture.data && evidenceSamplings[length-1] == sampling && evidenceRegions[length-1] == region) return;
 		if (length >= evidenceLimit) { evidenceTruncated = true; return; }
-		evidenceTextures.push(texture);
+		evidenceTextures.push(texture); evidenceSamplings.push(sampling); evidenceRegions.push(region);
+	}
+	/** The texture that something is noted by: a plain color takes the place of a picture in a draw, that of its white pixel. */
+	private static inline function evidenceTexture(source:Texture, material:Material):Texture return source != null ? source : plainTexture(material);
+	/** A number for how a texture is sampled that's the same for all that {@link sampledAlike} would have in one draw. */
+	private static function samplingNumber(sampler:SamplerState, texture:Texture):Int {
+		if (texture.data == Texture.sharedWhitePixel().data) return TextureBatchCapabilities.SAMPLED_ANY_WAY;
+		return sampler == null ? 0 : 1 + sampler.smoothingMode * 2 + (sampler.repeat ? 1 : 0);
+	}
+	private function evidenceIsSampledAlike():Bool {
+		var first = TextureBatchCapabilities.SAMPLED_ANY_WAY;
+		for (sampling in evidenceSamplings) if (sampling != TextureBatchCapabilities.SAMPLED_ANY_WAY) {
+			if (first == TextureBatchCapabilities.SAMPLED_ANY_WAY) first = sampling;
+			else if (sampling != first) return false;
+		}
+		return true;
 	}
 	private function finishEvidence():Void {
 		if (pressureObserver == null) return;
 		if (!evidenceTruncated && evidenceBreaks > 0 && evidenceCapacity > 0) {
-			if (capabilityObserver != null) capabilityObserver.textureCapacityReachedWithCapabilities(evidenceTextures,evidenceCapacity,evidenceBreaks,
-				new TextureBatchCapabilities(evidenceTextureSlots,evidenceArraySlots,evidenceAllowsRegions && evidenceRegionsEligible,evidenceContextKey,evidenceStandardBatchShaders));
-			else pressureObserver.textureCapacityReached(evidenceTextures,evidenceCapacity,evidenceBreaks);
+			if (capabilityObserver != null) {
+				var regions = evidenceAllowsRegions && evidenceRegionsEligible;
+				capabilityObserver.textureCapacityReachedWithCapabilities(evidenceTextures,evidenceCapacity,evidenceBreaks,
+					new TextureBatchCapabilities(evidenceTextureSlots,evidenceArraySlots,regions && !evidenceRegions.contains(false),evidenceContextKey,evidenceStandardBatchShaders,
+						evidenceSamplings.copy(),regions ? evidenceRegions.copy() : null));
+			}
+			// Who can't be told that they are sampled in different ways would take them for alike
+			else if (evidenceIsSampledAlike()) pressureObserver.textureCapacityReached(evidenceTextures,evidenceCapacity,evidenceBreaks);
 		}
-		evidenceTextures.resize(0); evidenceBreaks = 0; evidenceCapacity = 0;
+		evidenceTextures.resize(0); evidenceSamplings.resize(0); evidenceRegions.resize(0); evidenceBreaks = 0; evidenceCapacity = 0;
 		evidenceTruncated = false; preserveEvidence = false;
 		resetEvidenceCapabilities();
 	}
@@ -90,8 +116,8 @@ class BatchProcessor
 				var arraySlots = arrays ? (material.hasExactMaterialClass(SDFMaterial) ? 1 : slots) : 0;
 				var sampling = Std.isOfType(context,ITextureSamplingContext) && (cast context:ITextureSamplingContext).supportsTextureSamplingData();
 				var key = context.getMaxBatchTextureSlots() + ":" + arrays + ":" + sampling;
-				var regions = !material.samplerState.repeat && (!material.hasExactMaterialClass(SDFMaterial)
-					|| (cast material:SDFMaterial).mode != SDFMaterial.MODE_SHADOW || sampling);
+				// Whether one repeats is its own matter: a background that does is drawn along with what is on it
+				var regions = !material.hasExactMaterialClass(SDFMaterial) || (cast material:SDFMaterial).mode != SDFMaterial.MODE_SHADOW || sampling;
 				var standard=material.hasExactMaterialClass(Material);
 				if (evidenceTextureSlots != 0 && (evidenceTextureSlots != slots || evidenceArraySlots != arraySlots
 					|| evidenceContextKey != key || evidenceAllowsRegions != regions || evidenceStandardBatchShaders!=standard)) evidenceTruncated = true;
@@ -375,7 +401,7 @@ class BatchProcessor
 		}
 
 		writeTextureSelectors(mesh, batchVertexCount, context);
-		noteEvidenceTexture(mesh.material.texture, capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
+		noteEvidenceTexture(evidenceTexture(mesh.material.texture, mesh.material), capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
 		batchVertexCount += mesh.numVertices;
 		batchIndexCount += mesh.numIndices;
 		batchQuadCount += mesh.getQuadCountEstimate();
@@ -444,7 +470,7 @@ class BatchProcessor
 			writeCanonicalQuadIndices(batchIndexCount, batchVertexCount);
 		}
 		writeTextureSelectorsForTexture(texture, batchVertexCount);
-		noteEvidenceTexture(sourceTexture);
+		noteEvidenceTexture(evidenceTexture(sourceTexture, quadMaterial));
 		batchVertexCount += 4;
 		batchIndexCount += 6;
 		batchQuadCount++;
@@ -512,7 +538,7 @@ class BatchProcessor
 			writeCanonicalQuadIndices(batchIndexCount, batchVertexCount);
 		}
 		writeTextureSelectorsForTexture(texture, batchVertexCount);
-		noteEvidenceTexture(sourceTexture);
+		noteEvidenceTexture(evidenceTexture(sourceTexture, quadMaterial));
 		batchVertexCount += 4;
 		batchIndexCount += 6;
 		batchQuadCount++;
@@ -774,7 +800,7 @@ class BatchProcessor
 			mesh.material.copyIndexDataToRaw(mesh.indexData, batchIndices, batchIndexCount, batchVertexCount);
 		}
 		writeTextureSelectors(mesh, batchVertexCount, context);
-		noteEvidenceTexture(mesh.material.texture, capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
+		noteEvidenceTexture(evidenceTexture(mesh.material.texture, mesh.material), capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
 
 		batchVertexCount += mesh.numVertices;
 		batchIndexCount += mesh.numIndices;
@@ -825,6 +851,7 @@ class BatchProcessor
 	public function reset():Void
 	{
 		if (evidenceTextures != null) evidenceTextures.resize(0);
+		evidenceSamplings.resize(0); evidenceRegions.resize(0);
 		evidenceBreaks = 0; evidenceCapacity = 0; evidenceTruncated = false; preserveEvidence = false;
 		resetEvidenceCapabilities();
 		batchVertexCount = 0;
@@ -2112,7 +2139,7 @@ class BatchProcessor
 
 	private inline function storePendingSingle(mesh:Mesh, transform:Matrix, alpha:Float, scale:Float):Void
 	{
-		noteEvidenceTexture(mesh.material.texture, capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
+		noteEvidenceTexture(evidenceTexture(mesh.material.texture, mesh.material), capabilityObserver == null || uvsInSourceBounds(mesh.vertexData.rawData,mesh.numVertices,mesh.vertexData.format));
 		pendingSingleMesh = mesh;
 		pendingSingleTransform.copyFrom(transform);
 		pendingSingleAlpha = alpha;
@@ -2602,9 +2629,9 @@ class BatchProcessor
 
 	/** What a quad or mesh is drawn from. A plain color is a white pixel, so that it can be drawn along with what has a picture. */
 	private static function resolveDrawnTexture(texture:Texture, material:Material, context:RenderContext):Texture {
-		if (texture == null && material != null && material.supportsSingleFastPath()) return Texture.sharedWhitePixel();
-		return resolvePlacedTexture(texture, material, context);
+		return texture == null ? plainTexture(material) : resolvePlacedTexture(texture, material, context);
 	}
+	private static inline function plainTexture(material:Material):Texture return material != null && material.supportsSingleFastPath() ? Texture.sharedWhitePixel() : null;
 	/** Packed placement is a submission concern, never a mutation of retained CPU geometry. */
 	private static function resolvePlacedTexture(texture:Texture, material:Material, context:RenderContext):Texture {
 		if (texture == null || texture.data == null || material == null

@@ -345,6 +345,8 @@ class Texture
 		if (sharedWhitePixelTexture == null || sharedWhitePixelTexture.disposed)
 		{
 			sharedWhitePixelTexture = fromColor(1, 1, 0xFFFFFF);
+			// It's drawn along with pictures that are sampled in every way, which it couldn't be from a page
+			sharedWhitePixelTexture.data.automaticBatching = false;
 		}
 
 		return sharedWhitePixelTexture;

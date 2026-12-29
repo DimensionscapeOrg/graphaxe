@@ -326,8 +326,9 @@ class BatchContentsTest extends Test {
 			{name: "beyond the edge", arrays: false, sampling: false, of: [picture(0), picture(1), beyond(2)], told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
 			{name: "distances in one array", arrays: true, sampling: false, of: [for (page in [4, 5]) distances(page, false)], told: null, old: true},
 			{name: "of a priority", arrays: false, sampling: false, of: three.map(picture), told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
+			// A plain color is drawn from a white pixel, which never lies on a page
+			{name: "with a plain color", arrays: false, sampling: false, of: [picture(0), picture(1), plain, picture(2)], told: {textures: 2, arrays: 0, regions: false, standard: true, capacity: 2}, old: true},
 			// Not all of what was used is known then
-			{name: "with a plain color", arrays: false, sampling: false, of: [picture(0), picture(1), plain, picture(2)], told: null, old: true},
 			{name: "with corners that name theirs", arrays: false, sampling: false, of: [both, picture(2)], told: null, old: true}
 		]) for (judges in [true, false]) {
 			for (page in three) pages[page].data.multiBatchPriority = one.name == "of a priority" ? 2 : 0;
@@ -347,6 +348,49 @@ class BatchContentsTest extends Test {
 		}
 		for (page in more) page.dispose();
 		third.dispose();
+	}
+
+	/** Of each picture there was no room for it is told how it's smoothed, and whether it could be drawn from a part of a page. */
+	public function testAWatcherIsToldOfEachPicture():Void {
+		var one = (page:Int, smoothing:TextureSmoothing, ?again:Bool) -> mesh(new Image(pages[page]), new Matrix(), 1, NORMAL, new SamplerState(smoothing, again), null);
+		var sharp = (page:Int) -> one(page, TextureSmoothing.NONE), smooth = (page:Int) -> one(page, TextureSmoothing.BILINEAR);
+		var plain = mesh(new Quad(4, 4), new Matrix(), 1, NORMAL, new SamplerState(), null), white = mesh(new Image(Texture.sharedWhitePixel()), new Matrix(), 1, NORMAL, new SamplerState(), null);
+		var beyond = new Image(pages[1]);
+		beyond.vertexData.setTexCoords(3, 2, 2);
+		var outside = mesh(beyond, new Matrix(), 1, NORMAL, new SamplerState(TextureSmoothing.NONE), null);
+		for (one in [
+			{name: "all alike", of: [sharp(0), sharp(1), sharp(2)], told: [0, 1, 2], alike: [0, 0, 0], parts: [true, true, true], breaks: 1, old: true},
+			{name: "sharp and smooth", of: [sharp(0), smooth(1), sharp(2), smooth(3)], told: [0, 1, 2, 3], alike: [0, 1, 0, 1], parts: [true, true, true, true], breaks: 1, old: false},
+			// As a background is, with sprites on it
+			{name: "one that repeats first", of: [one(0, TextureSmoothing.NONE, true), sharp(1), sharp(2), sharp(3), sharp(1)], told: [0, 1, 2, 3, 1], alike: [0, 1, 1, 1, 1], parts: [false, true, true, true, true], breaks: 2, old: false},
+			{name: "one beyond its edge", of: [sharp(0), outside, sharp(2)], told: [0, 1, 2], alike: [0, 0, 0], parts: [true, false, true], breaks: 1, old: true},
+			{name: "plain colors", of: [plain, sharp(0), sharp(1), white, sharp(2)], told: [-1, 0, 1, -1, 2], alike: [-1, 0, 0, -1, 0], parts: [false, true, true, false, true], breaks: 2, old: true}
+		]) {
+			var judge = new Judge(), ear = new Watcher(), ledger = new DrawLedger(2, false);
+			for (watcher in [(judge : ITextureUsageObserver), ear]) {
+				var batch = new BatchProcessor();
+				batch.textureUsageObserver = watcher;
+				for (thing in one.of) thing(batch, ledger);
+				batch.finish(ledger);
+			}
+			// Who can't be told how they are smoothed isn't told of those that aren't smoothed alike
+			Assert.equals(one.old ? 1 : 0, ear.told.length, one.name);
+			Assert.equals(1, judge.told.length, one.name);
+			if (judge.told.length != 1) continue;
+			var is = judge.told[0], ways:Array<Int> = [], count = one.told.length;
+			Assert.same(one.told, [for (texture in is.textures) pages.indexOf(texture)], one.name);
+			Assert.equals(one.breaks, is.breaks, one.name);
+			Assert.same(one.alike, [for (i in 0...count) {
+				var way = is.card.samplingOf(i);
+				if (way == TextureBatchCapabilities.SAMPLED_ANY_WAY) -1;
+				else {
+					if (!ways.contains(way)) ways.push(way);
+					ways.indexOf(way);
+				}
+			}], one.name);
+			Assert.same(one.parts, [for (i in 0...count) is.card.allowsRegion(i)], one.name);
+			Assert.equals(!one.parts.contains(false), is.card.allowsRegions, one.name);
+		}
 	}
 
 	/** Corners that are said to be plain quads and aren't are drawn as they are all the same. */
@@ -681,7 +725,7 @@ private class Watcher implements ITextureBatchPressureObserver implements ITextu
 
 /** One that wants to know what the card can do as well, and isn't told without that. */
 private class Judge implements ITextureBatchCapabilityObserver implements ITextureUsageObserver {
-	public final told:Array<{capacity:Int, card:TextureBatchCapabilities}> = [];
+	public final told:Array<{textures:Array<Texture>, capacity:Int, breaks:Int, card:TextureBatchCapabilities}> = [];
 	public var plainly:Int = 0;
 
 	public function new() {}
@@ -690,7 +734,8 @@ private class Judge implements ITextureBatchCapabilityObserver implements ITextu
 
 	public function textureCapacityReached(textures:Array<Texture>, capacity:Int, breaks:Int):Void plainly++;
 
-	public function textureCapacityReachedWithCapabilities(textures:Array<Texture>, capacity:Int, breaks:Int, card:TextureBatchCapabilities):Void told.push({capacity: capacity, card: card});
+	public function textureCapacityReachedWithCapabilities(textures:Array<Texture>, capacity:Int, breaks:Int, card:TextureBatchCapabilities):Void
+		told.push({textures: textures.copy(), capacity: capacity, breaks: breaks, card: card});
 
 	public function beforeRender(context:RenderContext):Void {}
 
