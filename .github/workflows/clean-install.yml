@@ -1,0 +1,43 @@
+name: Clean Install
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  clean-install:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.7
+
+      # What someone gets from haxelib: the package, with the libraries it names and nothing else.
+      - name: Install the package
+        shell: bash
+        run: |
+          haxe tools/package-haxelib.hxml --output "$RUNNER_TEMP/graphaxe.zip"
+          haxelib --always install "$RUNNER_TEMP/graphaxe.zip" --quiet
+
+      - name: Make a project and build it for the web
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          haxelib run graphaxe create hello-graphaxe
+          cd hello-graphaxe
+          haxelib run graphaxe build html5
+          test -s bin/html5/bin/hello-graphaxe.js
+
+      # With the hxcpp of haxelib. The other workflows use libhxcpp, which compiles some code that hxcpp doesn't.
+      - name: Build it for Windows
+        shell: bash
+        run: |
+          haxelib --always install hxcpp 4.3.2 --quiet
+          cd "$RUNNER_TEMP/hello-graphaxe"
+          haxelib run graphaxe build windows
+          test -s bin/windows/bin/hello-graphaxe.exe
